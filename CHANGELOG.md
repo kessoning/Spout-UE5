@@ -101,6 +101,66 @@ GeForce RTX 4090), 60 seconds per run, two passes, the machine otherwise idle. D
 - **A review of the editor workflow** in the level editor on UE 5.8; its two defects (no word when the viewport was
   not Realtime, a repeated other-GPU warning) were fixed and tested.
 
+### Release gate
+On the release source, on one desktop (NVIDIA GeForce RTX 4090, Windows 11). Every check passed.
+- **Automation suite:** 202 of 202 tests on UE 5.3 to 5.9, built with the test marker; the native tests pass.
+- **Release archives:** built for all seven engines without the test marker, with no warning from plugin source. The
+  audit finds no test names in the editor libraries, no development switches in the Shipping game libraries and no
+  test marker. The pipeline's own script tests pass.
+- **Fab edition, UE 5.3 to 5.9:**
+  - the package scan finds no problem;
+  - BuildPlugin succeeds on every engine with no warning from plugin source;
+  - the UE 5.3 package compiles against the Windows SDK 10.0.18362 headers that Fab's UE 5.3 builder uses.
+- **Project tests** of the seven ZIPs and the seven Fab packages: all ten checks pass on every engine. The checks
+  are build, launch, Play with a Spout Sender and two Spout Receivers, rebuild, relaunch, then packaged Development
+  and Shipping games.
+- **Shipped binaries** of every ZIP, in a Blueprint-only project:
+  - they load without compiling;
+  - they send a render target that a separate application receives at the right size and colour;
+  - they receive a separate application's sender;
+  - they are unchanged afterwards.
+- **Compatibility, UE 5.3 and 5.9:** a project saved with 1.0.1 opens and runs unchanged on 1.1.0, and its C++
+  compiles unchanged. The project holds placed Spout actors, both example Blueprints, a project copy of the receiver
+  example and C++ code that calls the plugin. The only difference is the documented change to the receiver
+  example's default Spout Name.
+- **Editor streams, UE 5.3 and 5.9:**
+  - before and after Play, the level viewport sender is live outside Unreal and follows the editor camera, and the
+    editor receiver receives;
+  - during Play, Play's sender and receiver take over.
+
+### Final measurement: 1.0.1 against 1.1.0
+This ran on one laptop (NVIDIA GeForce RTX 5080 Laptop GPU, Windows 11), in a packaged UE 5.8 Development test game.
+The 18 performance scenarios ran on 1.0.1, 1.1.0, 1.1.0 and 1.0.1 in turn, 60 seconds each, with the machine
+otherwise idle. The limits were fixed before the runs.
+- **Delivery:** every scenario met its delivery gate on both versions, except `startupshutdown` (a stream closed and
+  reopened twice a second). That case fails its gate by contract at the default retention budget, on 1.0.1 and 1.1.0
+  alike (about 35% delivered).
+- **Frame time and the game, render and GPU threads:** no scenario was slower on 1.1.0 beyond its limit.
+  - The limit is twice the spread between a version's two runs. It is at least 0.05 ms for the mean frame time,
+    0.5 ms for the 99th percentile and 0.1 ms for each thread.
+  - The plugin-free control showed no drift between the runs.
+- **Delivery latency (not gated):** 1.1.0 is 0.7 to 1.4 ms lower in the receiving scenarios and 1.0 to 1.3 ms lower
+  in the sending ones (3.3 to 3.4 ms against 4.4 to 4.7 ms). The exception is the idle receiver, whose sender
+  publishes once a second: it is unchanged.
+- **Dedicated GPU memory of the test game (not gated):**
+  - 22 to 29 MB lower on 1.1.0 with one 1080p stream and with a 4K sender;
+  - about the same with a 4K receiver or four 1080p streams;
+  - higher in the stress cases: 38 MB more with eight streams, about 140 MB more with a stream closed and reopened
+    every two seconds, and about 230 MB more with a stream resized over and over.
+- **30 minutes on 1.1.0, four 1080p streams sent and received at once:**
+  - 431,964 of 431,968 frames delivered, none corrupt;
+  - mean frame time 16.668 ms, 99th percentile 18.210 ms;
+  - dedicated GPU memory of 1003.2 MB (median) in both the first and the last five minutes.
+- **How the run went:**
+  - A fault on the laptop during the first pass crashed both versions and the plugin-free control. Windows logged
+    watchdog dumps and display reconfigurations. That pass was repeated after the fault.
+  - Another application used the GPU during the second pass and the 30-minute run. The frame-time limits were judged
+    on runs it did not disturb: the scenarios it affected were measured again with it closed.
+- **Limits of these numbers:**
+  - The display ran at 165 Hz while the test game paces itself at 60 Hz. The sampled thread times are therefore
+    often not from the frame that did the Spout work, and part of the per-frame Spout cost may not show.
+  - The laptop timings are not compared with the desktop ones.
+
 ### Documentation and repository
 - README, release readiness, limitations, Blueprint and C++ references, guides and the user manual describe the
   editor workflow, the settings page, the new nodes, the examples and the measured performance changes.
