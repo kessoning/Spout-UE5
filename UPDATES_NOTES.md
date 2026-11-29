@@ -82,7 +82,10 @@ Settings, under Plugins > Spout, where you allow it once for the project. In the
 your level viewport, so another app can follow along while you move around and build. A receiver shows the other app's
 picture right in your level as you work. Press Play and the playing copy takes over, then hands everything back when
 you stop. One catch: Unreal only keeps the level moving while the viewport is in Realtime mode. If it isn't, the
-actors now tell you they're paused and how to fix it (Ctrl+R in the viewport).
+actors now tell you they're paused and how to fix it (Ctrl+R in the viewport). A second catch I only found at the very
+end: Unreal also stops the viewport by default whenever it's in the background, like while you're looking at OBS. If
+your editor stream freezes the moment you click away, open Editor Preferences, go to General > Performance and turn
+off "Use Less CPU when in Background". The pause message doesn't point at that setting yet, I'll fix that next.
 
 That same settings page also holds the plugin's limits and a couple of handy defaults, like the name new senders get.
 Before, those were console commands only.

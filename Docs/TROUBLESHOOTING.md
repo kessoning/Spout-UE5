@@ -179,6 +179,12 @@ the current setting.
 - A level viewport must be Realtime. Without one Unreal does not update the level, the actor's Status
   starts with "Paused: no level viewport is Realtime", and the Output Log says it once. Press Ctrl+R
   in the viewport (or use its menu) to turn Realtime on.
+- **They pause whenever Unreal is not the focused window.** Unreal's default Editor Preferences >
+  General > Performance > **Use Less CPU when in Background** takes every level viewport out of
+  Realtime while the editor is in the background, for example while you watch the receiving
+  application. The Status shows the same "Paused: no level viewport is Realtime" message, and Ctrl+R
+  does not help. Turn that setting off to keep editor streams running in the background. Play-mode
+  streams and packaged games are not affected.
 - During Play, Play's copy of a sender takes over its name; the editor's sender continues when Play
   ends.
 

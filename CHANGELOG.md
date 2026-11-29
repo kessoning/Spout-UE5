@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.1.0 - Unreleased
+## 1.1.0 - 2026-11-29
 
 The editor-workflow release: a settings page, streams while the level is edited, a sender list, clearer reasons when
 a receive is refused, examples that connect out of the box, and four measured performance changes. Nothing that
@@ -75,6 +75,14 @@ GeForce RTX 4090), 60 seconds per run, two passes, the machine otherwise idle. D
 - Measured and left out of 1.1.0: a whole-window viewport send without the render-thread wait (it lost frames under
   GPU load) and a pause for Async Receive workers nobody reads (a receiver read once a second or less got no new
   image).
+
+### Known issue
+- **Editor streams pause while Unreal is in the background.** Unreal's default Editor Preferences > General >
+  Performance > Use Less CPU when in Background takes every level viewport out of Realtime while the editor is not
+  the focused window. Send In Editor and Receive In Editor streams then pause, and their Status shows "Paused: no
+  level viewport is Realtime" with the Ctrl+R hint, which does not help in this case. Turning the setting off keeps
+  them running. Play-mode streams and packaged games are not affected. Found in the final review on a laptop with
+  the default setting; `Docs/TROUBLESHOOTING.md` describes it. The archives' own docs do not mention it.
 
 ### Removed
 - **Shipping builds** no longer register the development switches (`r.Spout.Dev.*`) and carry no send outcome log.
