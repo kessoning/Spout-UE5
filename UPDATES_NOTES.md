@@ -132,8 +132,9 @@ stream freezes the moment you click over to another app? The actors now say exac
 Realtime, which doesn't help in that case, the status line tells you Unreal is in the background and names the
 setting to turn off: Editor Preferences, General > Performance, "Use Less CPU when in Background". The stream still
 pauses until you change that setting yourself, I'm not going to flip your editor preferences behind your back, but
-you no longer have to guess why. This is in the source on GitHub; the downloads from release day still show the old
-hint there. I also fixed one line of code that older versions of Visual Studio refused to build. If you just download
+you no longer have to guess why. The downloads on GitHub are rebuilt with it, so grab yours again if you got it on release day.
+They now come for Unreal 5.6 to 5.9. For 5.3 to 5.5 there's no ready-made download of this version anymore, only the
+source. I also fixed one line of code that older versions of Visual Studio refused to build. If you just download
 the plugin and use it, you'd never have noticed that one.
 
 ## OCTOBER 2026 UPDATES

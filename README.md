@@ -74,7 +74,7 @@ The full list is in the [changelog](https://github.com/kessoning/Spout-UE5/blob/
 
 ## Status and testing
 
-1.1.0 passed its release checks: the full automated test suite on every supported engine version (UE 5.3 to 5.9), the release archives built and audited, a test project built from each download, and projects saved with 1.0.x opened and run unchanged. 1.0.1 passed the full automated test suite on every supported engine version. 1.0.0 was tested on every supported engine version, with automated tests and packaged Development and Shipping test games. The two newest additions (the actors and Game Viewport Only) received focused checks. Testing used Spout's own demo applications and an independent native test sender on NVIDIA GPUs.
+1.1.0 passed its release checks: the full automated test suite on every supported engine version (UE 5.3 to 5.9), the release archives built and audited, a test project built from each download, and projects saved with 1.0.x opened and run unchanged. Its downloads were rebuilt on 2026-11-30 with two small changes, for UE 5.6 to 5.9 (see the [changelog](CHANGELOG.md)); the full automated test suite passed with those changes on these four versions. 1.0.1 passed the full automated test suite on every supported engine version. 1.0.0 was tested on every supported engine version, with automated tests and packaged Development and Shipping test games. The two newest additions (the actors and Game Viewport Only) received focused checks. Testing used Spout's own demo applications and an independent native test sender on NVIDIA GPUs.
 
 Not covered by the automated release tests:
 
@@ -92,10 +92,10 @@ The plugin is free.
 | Option | Best for | Where |
 |---|---|---|
 | **Fab** | Installing from the marketplace into your engine | Coming soon: the listing is awaiting Fab's review. Its link will be added here once it is live. |
-| **GitHub Releases** | Free precompiled ZIPs, one per engine version | [v1.1.0 release](https://github.com/kessoning/Spout-UE5/releases/tag/v1.1.0) |
+| **GitHub Releases** | Free precompiled ZIPs for UE 5.6 to 5.9, one per engine version | [v1.1.0 release](https://github.com/kessoning/Spout-UE5/releases/tag/v1.1.0) |
 | **Source** | Custom builds and modifications | https://github.com/kessoning/Spout-UE5 |
 
-A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_1.1.0_UE5.7_Win64.zip` for UE 5.7).
+A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_1.1.0_UE5.7_Win64.zip` for UE 5.7). There is no precompiled 1.1.0 ZIP for UE 5.3, 5.4 and 5.5: on those versions, build the plugin from source.
 
 ## Installation
 

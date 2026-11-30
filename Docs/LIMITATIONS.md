@@ -506,7 +506,7 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
   - Unreal also takes every level viewport out of Realtime while the editor is in the background and Editor
     Preferences > General > Performance > Use Less CPU when in Background is on, which is Unreal's default. The
     editor streams pause then too. Their Status starts with "Paused: Unreal is in the background" and names that
-    setting, and the Output Log says it once per editor session. In the 1.1.0 archives published with the release,
+    setting, and the Output Log says it once per editor session. In a 1.1.0 archive downloaded before 2026-11-30,
     the Status shows the Realtime message in this case too. The plugin does not change the setting: turn it off to
     keep editor streams running while another
     application has the focus. Which of the two messages is shown is decided from the last check made while Unreal

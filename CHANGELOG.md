@@ -88,11 +88,13 @@ GeForce RTX 4090), 60 seconds per run, two passes, the machine otherwise idle. D
   review on a laptop with the default setting; `Docs/TROUBLESHOOTING.md` describes it.
 
 ### Updated after the release
-Two changes made to the source after the 1.1.0 archives were built. The archives published with the release do not
-contain them, and their own docs do not mention the known issue above.
-- **A paused editor stream names its cause.** In the archives, a stream paused because Unreal is in the background
-  shows "Paused: no level viewport is Realtime", whose Ctrl+R hint does not help there. The source now tells the
-  two cases apart:
+Two changes made on 2026-11-30, after the first 1.1.0 archives. The archives for UE 5.6 to 5.9 were rebuilt with them
+and replace the first ones. A 1.1.0 archive downloaded before that date does not contain them, and its own docs do
+not mention the known issue above. Precompiled 1.1.0 archives for UE 5.3, 5.4 and 5.5 are no longer published: on
+those versions the plugin is built from source, and the two changes were not checked there.
+- **A paused editor stream names its cause.** In the first archives, a stream paused because Unreal is in the
+  background shows "Paused: no level viewport is Realtime", whose Ctrl+R hint does not help there. The two cases are
+  now told apart:
   - **No level viewport is Realtime:** "Paused: no level viewport is Realtime", with the Ctrl+R hint, as before.
   - **Unreal is in the background** with Use Less CPU when in Background on: "Paused: Unreal is in the background,
     where Editor Preferences > General > Performance > Use Less CPU when in Background stops the level viewports.

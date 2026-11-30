@@ -52,7 +52,8 @@ not change. The engines are those described for 1.0.1 and 1.0.0 below.
 
 **Source changes after the release.** Two changes were made to the source after the 1.1.0 archives were built (the
 changelog lists them under "Updated after the release"): a paused editor stream names its cause, and the editor
-module compiles with MSVC 14.34 and 14.35. The archives published with the release do not contain them. They were
+module compiles with MSVC 14.34 and 14.35. The archives for UE 5.6 to 5.9 were rebuilt with them on 2026-11-30 and
+replace the first ones; precompiled 1.1.0 archives for UE 5.3, 5.4 and 5.5 are no longer published. The changes were
 checked on one laptop (NVIDIA GeForce RTX 5080 Laptop GPU, Windows 11) with UE 5.6, 5.7, 5.8 and 5.9:
 
 - The complete automation suite, built with the test marker: 203 tests, all passed on each of the four engines. One
@@ -67,8 +68,11 @@ checked on one laptop (NVIDIA GeForce RTX 5080 Laptop GPU, Windows 11) with UE 5
   Less CPU when in Background and the log says it once; with that setting off they stream, and with Realtime off
   their Status names Realtime.
 
-Not checked for these two changes: UE 5.3, 5.4 and 5.5, the release archives (they were not rebuilt), and Realtime
-switched off in a focused editor that then goes to the background, which only the automation test covers.
+Before the rebuilt archives are published: the release script's audit of each archive, and a test project built from
+each archive, with Play and with Development and Shipping packages run.
+
+Not checked for these two changes: UE 5.3, 5.4 and 5.5, and Realtime switched off in a focused editor that then goes
+to the background, which only the automation test covers.
 
 ## Release 1.0.1
 
