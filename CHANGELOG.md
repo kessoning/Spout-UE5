@@ -23,6 +23,10 @@ by default. Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12.
   - Without a Realtime level viewport Unreal does not update the level in the editor, so the editor streams pause.
     Their Status starts with "Paused: no level viewport is Realtime" and says how to resume (Ctrl+R in the viewport);
     the Output Log says it once.
+  - Unreal also stops the level viewports while it is in the background and Editor Preferences > General >
+    Performance > Use Less CPU when in Background is on, which is Unreal's default. The Status then starts with
+    "Paused: Unreal is in the background" and names that setting, and the Output Log says it once per editor session
+    (see "Known issue" and "Updated after the release" below).
 - **List Spout Senders** (`FSpoutSenderInfo`): name, size, format and bits per channel, source application, whether
   this game publishes it, and whether its texture is on Unreal's graphics card (`ESpoutSenderGpu`, with the other
   GPU's name). **Get Max Spout Senders**, a pure node. The Spout Receiver actor's Choose Running Sender shows each
@@ -79,10 +83,30 @@ GeForce RTX 4090), 60 seconds per run, two passes, the machine otherwise idle. D
 ### Known issue
 - **Editor streams pause while Unreal is in the background.** Unreal's default Editor Preferences > General >
   Performance > Use Less CPU when in Background takes every level viewport out of Realtime while the editor is not
-  the focused window. Send In Editor and Receive In Editor streams then pause, and their Status shows "Paused: no
-  level viewport is Realtime" with the Ctrl+R hint, which does not help in this case. Turning the setting off keeps
-  them running. Play-mode streams and packaged games are not affected. Found in the final review on a laptop with
-  the default setting; `Docs/TROUBLESHOOTING.md` describes it. The archives' own docs do not mention it.
+  the focused window. Send In Editor and Receive In Editor streams then pause. Turning the setting off keeps them
+  running; the plugin does not change it. Play-mode streams and packaged games are not affected. Found in the final
+  review on a laptop with the default setting; `Docs/TROUBLESHOOTING.md` describes it.
+
+### Updated after the release
+Two changes made to the source after the 1.1.0 archives were built. The archives published with the release do not
+contain them, and their own docs do not mention the known issue above.
+- **A paused editor stream names its cause.** In the archives, a stream paused because Unreal is in the background
+  shows "Paused: no level viewport is Realtime", whose Ctrl+R hint does not help there. The source now tells the
+  two cases apart:
+  - **No level viewport is Realtime:** "Paused: no level viewport is Realtime", with the Ctrl+R hint, as before.
+  - **Unreal is in the background** with Use Less CPU when in Background on: "Paused: Unreal is in the background,
+    where Editor Preferences > General > Performance > Use Less CPU when in Background stops the level viewports.
+    Turn that setting off to keep streaming while another application has the focus." The Output Log says it once
+    per editor session.
+  - The cause is decided from the last check made while Unreal had the focus. With Realtime off and Unreal in the
+    background, the Status keeps naming Realtime.
+  - `ASpoutSenderActor::ShowPausedInEditor` and `ASpoutReceiverActor::ShowPausedInEditor` (editor builds) take an
+    optional `bEditorInBackground`, false by default; existing callers compile unchanged.
+- **Compile error C3779 with MSVC 14.34 and 14.35** (Visual Studio 2022 17.4 and 17.5), "a function that returns
+  'auto' cannot be used before it is defined": `SpoutPluginEditorModule.cpp` called a helper with a deduced return
+  type above the line that defined it. MSVC 14.36 and later accept that; the two older compilers do not. The helper
+  is now defined before its first use. It only matters when compiling the plugin from source with one of those two
+  compilers; the precompiled archives are not affected.
 
 ### Removed
 - **Shipping builds** no longer register the development switches (`r.Spout.Dev.*`) and carry no send outcome log.

@@ -99,9 +99,10 @@ public:
 	/**
 	 * While no level viewport is Realtime, Unreal does not tick the level in the editor, so this actor neither sends nor
 	 * updates its Status. The editor calls this then; when the actor works in the level editor, its Status says it is
-	 * paused (until its next tick) and true is returned.
+	 * paused (until its next tick) and true is returned. bEditorInBackground: the viewports are not Realtime because
+	 * Unreal is in the background with Use Less CPU when in Background on, and the Status names that setting.
 	 */
-	bool ShowPausedInEditor();
+	bool ShowPausedInEditor(bool bEditorInBackground = false);
 #endif
 
 private:

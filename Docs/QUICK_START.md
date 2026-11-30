@@ -21,7 +21,9 @@ in the Details panel.
 5. Optional, to stream while you edit the level without Play: set Edit > Project Settings > Plugins > Spout >
    Startup Policy to **Editor and Play**, and turn on **Send In Editor** on the sender or **Receive In Editor** on the
    receiver. In the editor, the sender's Game Viewport Only sends the active level viewport. The level viewport must
-   be Realtime (Ctrl+R); otherwise the actors' Status says they are paused.
+   be Realtime (Ctrl+R); otherwise the actors' Status says they are paused. They also pause while Unreal is in the
+   background, unless you turn off Editor Preferences > General > Performance > **Use Less CPU when in Background**;
+   the Status names that setting.
 
 ## 1. Send the game viewport
 

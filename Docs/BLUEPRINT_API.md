@@ -363,6 +363,9 @@ functions above; everything here can also be read and set from Blueprint.
 Settings > Plugins > Spout > Startup Policy is **Editor and Play** (otherwise Status says so). Unreal updates the
 level in the editor only while a level viewport is Realtime: without one, the editor streams pause, Status starts
 with "Paused: no level viewport is Realtime" and the Output Log says it once; Ctrl+R in the viewport resumes them.
+They also pause while Unreal is in the background with Editor Preferences > General > Performance > Use Less CPU when
+in Background on (Unreal's default); Status then starts with "Paused: Unreal is in the background" and
+names that setting.
 When Play starts, Play's copy of a sender takes the name over and the editor's sender continues when Play ends; Play's
 copy of a receiver shares the editor receiver's stream. Closing a level closes the streams its actors used.
 

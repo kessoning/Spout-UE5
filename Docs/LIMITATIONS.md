@@ -503,6 +503,15 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
     streams pause: their Status starts with "Paused: no level viewport is Realtime", and the Output Log says it once.
     Turn Realtime on (Ctrl+R in the viewport) to resume. A sender whose viewport is not Realtime also notes that its
     image changes only when the viewport redraws.
+  - Unreal also takes every level viewport out of Realtime while the editor is in the background and Editor
+    Preferences > General > Performance > Use Less CPU when in Background is on, which is Unreal's default. The
+    editor streams pause then too. Their Status starts with "Paused: Unreal is in the background" and names that
+    setting, and the Output Log says it once per editor session. In the 1.1.0 archives published with the release,
+    the Status shows the Realtime message in this case too. The plugin does not change the setting: turn it off to
+    keep editor streams running while another
+    application has the focus. Which of the two messages is shown is decided from the last check made while Unreal
+    had the focus, so with Realtime off and Unreal in the background the Status names Realtime. Play and packaged
+    games are not affected.
   - In the editor, Game Viewport Only sends the level editor's active viewport and Game Viewport (Whole Window) the
     level editor's window; a render target is sent as during Play. With several viewport panes, the active one is
     sent. Switching the active pane while sending is not covered by the automated tests.

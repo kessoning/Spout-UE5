@@ -5,8 +5,9 @@
 /**
  * Adds a "Spout" category to the Place Actors panel holding the Spout Sender and Spout Receiver actors, gives both
  * classes the plugin's icon, tells the runtime module which level viewport a Spout Sender actor sends while it sends in
- * the editor, and has those actors say in their Status when the editor pauses them (no Realtime level viewport). Editor
- * only; nothing here is part of a packaged game.
+ * the editor, and has those actors say in their Status when the editor pauses them (no Realtime level viewport, or
+ * Unreal in the background with Use Less CPU when in Background on). Editor only; nothing here is part of a packaged
+ * game.
  */
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
@@ -20,18 +21,32 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Brushes/SlateImageBrush.h"
 #include "Editor.h"
+#include "Editor/EditorPerformanceSettings.h"
 #include "LevelEditorViewport.h"
+#include "Misc/App.h"
 #include "Misc/EngineVersionComparison.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/SViewport.h"
 #include "SpoutModule.h"
 #include "SpoutSenderActor.h"
 #include "SpoutReceiverActor.h"
+#include "SpoutEditorPauseCause.h"
 
 #define LOCTEXT_NAMESPACE "SpoutPluginEditor"
 
 class FSpoutPluginEditorModule : public IModuleInterface
 {
+	// UE 5.8 replaced the delegate member with an accessor; UE 5.3-5.7 only have the member. Defined above its first
+	// use: its return type is deduced, and compilers before MSVC 14.36 refuse a call that comes before the definition.
+	static auto& PostEngineInit()
+	{
+#if UE_VERSION_OLDER_THAN(5, 8, 0)
+		return FCoreDelegates::OnPostEngineInit;
+#else
+		return FCoreDelegates::GetOnPostEngineInit();
+#endif
+	}
+
 public:
 	virtual void StartupModule() override
 	{
@@ -91,12 +106,18 @@ private:
 	 * While no viewport showing the level is Realtime, Unreal ticks the level in the editor with time only: actors do
 	 * not tick, so the Spout actors working there stop streaming and cannot update their Status. Checked a few times a
 	 * second; each of them then says so in its Status, and the log says it once.
+	 *
+	 * Unreal also takes every viewport out of Realtime while it is in the background and Editor Preferences > General >
+	 * Performance > Use Less CPU when in Background is on (UEditorEngine::Tick). The Status and the log then name that
+	 * setting instead: turning Realtime on does not help there.
 	 */
 	bool ShowEditorPause(float)
 	{
 		UWorld* World = GEditor && !GEditor->PlayWorld ? GEditor->GetEditorWorldContext().World() : nullptr;
 		const double Now = FPlatformTime::Seconds();
-		if (!World || LevelTicksInEditor(World))
+		const bool bLevelTicks = !World || LevelTicksInEditor(World);
+		const bool bFromBackground = World && PauseCause.Observe(IsThrottledInBackground(), bLevelTicks);
+		if (bLevelTicks)
 		{
 			// A later pause is logged again only once Realtime has stayed on for a while: brief redraws (selecting an
 			// actor redraws a few frames) do not log it again.
@@ -106,14 +127,29 @@ private:
 		}
 		LevelTickingSince = 0.0;
 		int32 Paused = 0;
-		for (TActorIterator<ASpoutSenderActor> It(World); It; ++It) Paused += It->ShowPausedInEditor() ? 1 : 0;
-		for (TActorIterator<ASpoutReceiverActor> It(World); It; ++It) Paused += It->ShowPausedInEditor() ? 1 : 0;
-		if (Paused > 0 && !bPauseLogged)
+		for (TActorIterator<ASpoutSenderActor> It(World); It; ++It) Paused += It->ShowPausedInEditor(bFromBackground) ? 1 : 0;
+		for (TActorIterator<ASpoutReceiverActor> It(World); It; ++It) Paused += It->ShowPausedInEditor(bFromBackground) ? 1 : 0;
+		if (Paused > 0 && bFromBackground)
+		{
+			// Once per editor session: it happens at every switch to another application.
+			if (!bBackgroundPauseLogged)
+			{
+				bBackgroundPauseLogged = true;
+				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout: Unreal is in the background, where Editor Preferences > General > Performance > Use Less CPU when in Background stops the level viewports: %d Spout actor(s) sending or receiving in the level editor are paused until Unreal has the focus again. Turn that setting off to keep them streaming. (Said once per editor session.)"), Paused);
+			}
+		}
+		else if (Paused > 0 && !bPauseLogged)
 		{
 			bPauseLogged = true;
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout: no level viewport is Realtime, so Unreal does not update the level in the editor: %d Spout actor(s) sending or receiving there are paused. Turn Realtime on (Ctrl+R in a level viewport) to resume."), Paused);
 		}
 		return true;
+	}
+
+	/** As the editor decides each frame (UEditorEngine::Tick): no focus, and Use Less CPU when in Background is on. */
+	static bool IsThrottledInBackground()
+	{
+		return !FApp::HasFocus() && GetDefault<UEditorPerformanceSettings>()->bThrottleCPUWhenNotForeground;
 	}
 
 	/** As the editor decides each frame (UEditorEngine::Tick): the level's actors tick while a viewport showing it is Realtime. */
@@ -124,16 +160,6 @@ private:
 			if (Client && Client->GetScene() == World->Scene && Client->IsRealtime()) return true;
 		}
 		return false;
-	}
-
-	// UE 5.8 replaced the delegate member with an accessor; UE 5.3-5.7 only have the member.
-	static auto& PostEngineInit()
-	{
-#if UE_VERSION_OLDER_THAN(5, 8, 0)
-		return FCoreDelegates::OnPostEngineInit;
-#else
-		return FCoreDelegates::GetOnPostEngineInit();
-#endif
 	}
 
 	void RegisterStyle()
@@ -193,6 +219,8 @@ private:
 	FTSTicker::FDelegateHandle PauseCheckHandle;
 	double LevelTickingSince = 0.0;
 	bool bPauseLogged = false;
+	bool bBackgroundPauseLogged = false;
+	FSpoutEditorPauseCause PauseCause;
 };
 
 IMPLEMENT_MODULE(FSpoutPluginEditorModule, SpoutPluginEditor)

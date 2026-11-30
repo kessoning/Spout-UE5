@@ -192,6 +192,17 @@ bool FSpoutEditorStreamsPaused::RunTest(const FString&)
 	TestFalse(TEXT("and it is not publishing"), Sender->bPublishing);
 	TestTrue(*FString::Printf(TEXT("the receiver's Status says why (%s)"), *Receiver->Status), Receiver->Status.StartsWith(TEXT("Paused")) && Receiver->Status.Contains(TEXT("Realtime")));
 	TestTrue(TEXT("a second call keeps it"), Sender->ShowPausedInEditor() && Sender->Status.StartsWith(TEXT("Paused")));
+
+	// Unreal in the background with Use Less CPU when in Background on: the Status names that setting, not Realtime
+	// (Ctrl+R does not resume the streams there).
+	const TCHAR* Setting = TEXT("Use Less CPU when in Background");
+	TestTrue(TEXT("the sender takes the background pause"), Sender->ShowPausedInEditor(true));
+	TestTrue(TEXT("the receiver takes the background pause"), Receiver->ShowPausedInEditor(true));
+	TestTrue(*FString::Printf(TEXT("the sender's Status names the setting (%s)"), *Sender->Status), Sender->Status.StartsWith(TEXT("Paused")) && Sender->Status.Contains(Setting) && !Sender->Status.Contains(TEXT("Ctrl+R")));
+	TestTrue(*FString::Printf(TEXT("the receiver's Status names the setting (%s)"), *Receiver->Status), Receiver->Status.StartsWith(TEXT("Paused")) && Receiver->Status.Contains(Setting) && !Receiver->Status.Contains(TEXT("Ctrl+R")));
+	TestFalse(TEXT("and the sender is still not publishing"), Sender->bPublishing);
+	TestTrue(TEXT("back in the foreground without Realtime, the Status says Realtime again"), Sender->ShowPausedInEditor(false) && Sender->Status.Contains(TEXT("Realtime")) && !Sender->Status.Contains(Setting));
+	TestFalse(TEXT("a sender that does not send in the editor is left alone in the background too"), Idle->ShowPausedInEditor(true));
 	const FString IdleBefore = Idle->Status;
 	TestFalse(TEXT("a sender that does not send in the editor is left alone"), Idle->ShowPausedInEditor());
 	TestEqual(TEXT("its Status unchanged"), Idle->Status, IdleBefore);

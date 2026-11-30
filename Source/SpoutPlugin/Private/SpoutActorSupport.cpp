@@ -117,9 +117,11 @@ namespace SpoutActorSupport
 		return World && World->WorldType == EWorldType::Editor;
 	}
 
-	const TCHAR* PausedInEditorStatus()
+	const TCHAR* PausedInEditorStatus(bool bEditorInBackground)
 	{
-		return TEXT("Paused: no level viewport is Realtime, so Unreal does not update the level in the editor. Turn Realtime on (Ctrl+R in the viewport) to resume.");
+		return bEditorInBackground
+			? TEXT("Paused: Unreal is in the background, where Editor Preferences > General > Performance > Use Less CPU when in Background stops the level viewports. Turn that setting off to keep streaming while another application has the focus.")
+			: TEXT("Paused: no level viewport is Realtime, so Unreal does not update the level in the editor. Turn Realtime on (Ctrl+R in the viewport) to resume.");
 	}
 
 	void ReleaseSenderName(FName Name, const AActor* Actor)

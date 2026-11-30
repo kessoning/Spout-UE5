@@ -38,6 +38,9 @@ namespace SpoutActorSupport
 	bool IsPlaySessionRunning();
 	/** True when the actor is in the level editor's world: not Play, and not a Blueprint editor's preview. */
 	bool IsInLevelEditorWorld(const AActor* Actor);
-	/** The Status of a sender or receiver in the level editor while no level viewport is Realtime. */
-	const TCHAR* PausedInEditorStatus();
+	/**
+	 * The Status of a sender or receiver in the level editor while Unreal does not update the level there: no level
+	 * viewport is Realtime, or (bEditorInBackground) Unreal is in the background with Use Less CPU when in Background on.
+	 */
+	const TCHAR* PausedInEditorStatus(bool bEditorInBackground);
 }

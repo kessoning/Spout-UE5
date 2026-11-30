@@ -22,8 +22,10 @@ Editor and Play and turn on the actor's **Send In Editor**. In the editor, Game 
 active viewport, Game Viewport (Whole Window) the level editor's window, and a Texture Render Target is sent as during
 Play. When you press Play, Play's copy of the actor takes the name over; the editor's sender continues when Play
 ends. Unreal updates the level only while a level viewport is Realtime: without one the stream pauses, and the
-actor's Status and the Output Log say so (Ctrl+R in the viewport resumes it). The Spout Sender node itself still
-sends only while the game runs.
+actor's Status and the Output Log say so (Ctrl+R in the viewport resumes it). The stream also pauses while Unreal is
+in the background with Editor Preferences > General > Performance > Use Less CPU when in Background on (Unreal's
+default); the Status then names that setting, and turning it off keeps the stream running. The Spout Sender node
+itself still sends only while the game runs.
 
 ## Sources
 

@@ -7,6 +7,40 @@
 #include "IPlacementModeModule.h"
 #include "SpoutReceiverActor.h"
 #include "SpoutSenderActor.h"
+#include "SpoutEditorPauseCause.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutEditorPauseCauseTest, "SpoutPlugin.EditorStreams.PauseCauseBackgroundOrRealtime",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutEditorPauseCauseTest::RunTest(const FString&)
+{
+	// Observe(bInBackground, bLevelTicks) answers: is the level paused now because Unreal is in the background with
+	// Use Less CPU when in Background on? In that state every viewport reports "not Realtime", so the answer comes
+	// from the last check made in the foreground.
+	{
+		FSpoutEditorPauseCause Cause;
+		TestFalse(TEXT("foreground, level ticking: no pause"), Cause.Observe(false, true));
+		TestTrue(TEXT("then in the background and stopped: the background setting is the cause"), Cause.Observe(true, false));
+		TestTrue(TEXT("and it stays the cause while in the background"), Cause.Observe(true, false));
+		TestFalse(TEXT("back in the foreground, ticking again: no pause"), Cause.Observe(false, true));
+	}
+	{
+		FSpoutEditorPauseCause Cause;
+		TestFalse(TEXT("foreground, Realtime off: a pause, but not from the background"), Cause.Observe(false, false));
+		TestFalse(TEXT("then in the background: Realtime is still the cause"), Cause.Observe(true, false));
+		TestFalse(TEXT("foreground again with Realtime on: no pause"), Cause.Observe(false, true));
+		TestTrue(TEXT("and the next time in the background, the setting is the cause"), Cause.Observe(true, false));
+	}
+	{
+		FSpoutEditorPauseCause Cause;
+		TestTrue(TEXT("an editor started in the background: the setting is the cause (viewports are Realtime by default)"), Cause.Observe(true, false));
+	}
+	{
+		FSpoutEditorPauseCause Cause;
+		TestFalse(TEXT("in the background but the level ticks (an engine that keeps the viewports Realtime): no pause"), Cause.Observe(true, true));
+		TestFalse(TEXT("the setting off, no focus, Realtime off: Realtime is the cause"), Cause.Observe(false, false));
+	}
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutActorsPlacementCategory, "SpoutPlugin.Actors.PlaceActorsCategory",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

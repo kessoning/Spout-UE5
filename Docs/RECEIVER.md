@@ -16,7 +16,9 @@ settings of the receive nodes plus the screen's. See the README section "Drag-an
 **Receiving while you edit the level (since 1.1.0).** Set Edit > Project Settings > Plugins > Spout > Startup Policy
 to Editor and Play and turn on the actor's **Receive In Editor**: its screen then shows the stream in the level
 viewport without Play. During Play, Play's copy of the actor shares the same stream. The level viewport must be
-Realtime (Ctrl+R); without it, receiving pauses and the actor's Status and the Output Log say so.
+Realtime (Ctrl+R); without it, receiving pauses and the actor's Status and the Output Log say so. Receiving also
+pauses while Unreal is in the background with Editor Preferences > General > Performance > Use Less CPU when in
+Background on (Unreal's default); the Status then names that setting, and turning it off keeps the stream running.
 
 The example Blueprint `BP_SpoutReceiverExample` receives `UESpout_Test_Example`, the name the sender example sends, so
 the two connect when both are placed and you press Play. Change its **Spout Name** to receive another sender. Its

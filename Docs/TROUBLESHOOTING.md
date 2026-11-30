@@ -182,9 +182,11 @@ the current setting.
 - **They pause whenever Unreal is not the focused window.** Unreal's default Editor Preferences >
   General > Performance > **Use Less CPU when in Background** takes every level viewport out of
   Realtime while the editor is in the background, for example while you watch the receiving
-  application. The Status shows the same "Paused: no level viewport is Realtime" message, and Ctrl+R
-  does not help. Turn that setting off to keep editor streams running in the background. Play-mode
-  streams and packaged games are not affected.
+  application. The Status then starts with "Paused: Unreal is in the background" and names that
+  setting, and the Output Log says it once per editor session. Ctrl+R does not help here. In the
+  1.1.0 archives published with the release, the Status shows the Realtime message in this case
+  too. Turn that setting off to keep editor streams running in the background. Play-mode streams
+  and packaged games are not affected.
 - During Play, Play's copy of a sender takes over its name; the editor's sender continues when Play
   ends.
 

@@ -615,7 +615,7 @@ void ASpoutReceiverActor::PostEditChangeProperty(FPropertyChangedEvent& Property
 	ApplyDisplay();
 }
 
-bool ASpoutReceiverActor::ShowPausedInEditor()
+bool ASpoutReceiverActor::ShowPausedInEditor(bool bEditorInBackground)
 {
 	FString Reason;
 	if (!SpoutActorSupport::IsInLevelEditorWorld(this) || (!bConnected && !(bEnabled && MayReceiveInEditor(Reason))))
@@ -627,7 +627,7 @@ bool ASpoutReceiverActor::ShowPausedInEditor()
 		bShowingEditorPause = true;
 		StatusBeforeEditorPause = Status;
 	}
-	Status = SpoutActorSupport::PausedInEditorStatus();
+	Status = SpoutActorSupport::PausedInEditorStatus(bEditorInBackground);
 	return true;
 }
 #endif

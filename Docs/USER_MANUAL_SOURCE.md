@@ -11,7 +11,7 @@ manual and the documentation cannot say different things.
 - Engine target: Unreal Engine 5.3 - 5.9 (Win64)
 - Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutPluginEditor (Editor)
 - Platform: Windows 64-bit, DirectX 12 RHI
-- Documentation date: 2026-11-20
+- Documentation date: 2026-11-30
 
 ---
 

@@ -332,7 +332,7 @@ void ASpoutSenderActor::UpdateSending()
 }
 
 #if WITH_EDITOR
-bool ASpoutSenderActor::ShowPausedInEditor()
+bool ASpoutSenderActor::ShowPausedInEditor(bool bEditorInBackground)
 {
 	FString Reason;
 	if (!SpoutActorSupport::IsInLevelEditorWorld(this) || (!bClaimed && !(bEnabled && MaySendInEditor(Reason))))
@@ -345,7 +345,7 @@ bool ASpoutSenderActor::ShowPausedInEditor()
 		StatusBeforeEditorPause = Status;
 		bPublishingBeforeEditorPause = bPublishing;
 	}
-	Status = SpoutActorSupport::PausedInEditorStatus();
+	Status = SpoutActorSupport::PausedInEditorStatus(bEditorInBackground);
 	bPublishing = false;
 	return true;
 }

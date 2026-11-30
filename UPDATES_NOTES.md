@@ -85,7 +85,7 @@ you stop. One catch: Unreal only keeps the level moving while the viewport is in
 actors now tell you they're paused and how to fix it (Ctrl+R in the viewport). A second catch I only found at the very
 end: Unreal also stops the viewport by default whenever it's in the background, like while you're looking at OBS. If
 your editor stream freezes the moment you click away, open Editor Preferences, go to General > Performance and turn
-off "Use Less CPU when in Background". The pause message doesn't point at that setting yet, I'll fix that next.
+off "Use Less CPU when in Background".
 
 That same settings page also holds the plugin's limits and a couple of handy defaults, like the name new senders get.
 Before, those were console commands only.
@@ -126,6 +126,15 @@ sending and receiving tests. 1.1.0 wasn't measurably slower in any of them, pict
 thousandth of a second sooner, and a half-hour run with four streams at once lost 4 pictures out of about 432,000.
 One thing I'll be upfront about: in the stress tests that resize or restart a stream over and over, 1.1.0 keeps a bit
 more graphics memory around, up to about a quarter of a gigabyte.
+
+One small follow-up right after the release, still as part of 1.1.0. Remember the catch from above, where an editor
+stream freezes the moment you click over to another app? The actors now say exactly that. Instead of the hint about
+Realtime, which doesn't help in that case, the status line tells you Unreal is in the background and names the
+setting to turn off: Editor Preferences, General > Performance, "Use Less CPU when in Background". The stream still
+pauses until you change that setting yourself, I'm not going to flip your editor preferences behind your back, but
+you no longer have to guess why. This is in the source on GitHub; the downloads from release day still show the old
+hint there. I also fixed one line of code that older versions of Visual Studio refused to build. If you just download
+the plugin and use it, you'd never have noticed that one.
 
 ## OCTOBER 2026 UPDATES
 
