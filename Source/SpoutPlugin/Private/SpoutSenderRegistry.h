@@ -151,6 +151,14 @@ public:
 	ESpoutColorSpace EstablishedColorSpace = ESpoutColorSpace::Auto;
 
 	/**
+	 * Receiver role only: what this session does with the alpha of each new frame, fixed by its first accepted receive
+	 * like the colour space (a receive asking for another one is refused until Close). Game thread; the render command
+	 * receives a copy.
+	 */
+	bool bAlphaEstablished = false;
+	ESpoutReceiveAlpha EstablishedAlpha = ESpoutReceiveAlpha::Use;
+
+	/**
 	 * Receiver role only, a session that decodes (Color Space sRGB on a 10-bit sender), on the paths that do not decode
 	 * straight from a shared slot (the legacy wrap and the CPU readback): the frame's 10-bit texels are written here in
 	 * place of the received texture, and the decode pass reads them into the received texture in the same render
@@ -158,6 +166,16 @@ public:
 	 */
 	FTextureRHIRef DecodeSource;
 	TSharedPtr<FSpoutResourceReservation, ESPMode::ThreadSafe> DecodeSourceReservation;
+
+	/**
+	 * Sender role, a send whose output options change its frames (SpoutSendConversion.h): the texture the conversion
+	 * pass writes and the send then publishes, in place of the source. Created on first use, recreated on a size or
+	 * format change, released with the entry. SendConvertLogged is the plan last written to the log, so a change is
+	 * logged once. Render thread only.
+	 */
+	FTextureRHIRef SendConvertTexture;
+	TSharedPtr<FSpoutResourceReservation, ESPMode::ThreadSafe> SendConvertReservation;
+	FString SendConvertLogged;
 
 	/**
 	 * Receiver role only: what the most recent render-thread receive actually used, written there and read on the

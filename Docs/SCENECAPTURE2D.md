@@ -3,6 +3,11 @@
 A `SceneCapture2D` actor is the usual way to produce a render target to send through Spout.
 This page covers the capture settings that matter and the most common failure (a black image).
 
+**To send a camera's view, the camera sender is simpler (since 1.2.0):** a Spout Sender actor with Send From Camera,
+or a Spout Camera Sender component on the camera, sets up and drives its own capture, follows the camera (Cine Camera
+filmback, lens and post-process included) and publishes what the viewport would show. See the
+[sender guide](SENDER.md#camera-sender-since-120). This page is for a capture you set up yourself.
+
 ## Setup
 
 1. Add a `SceneCapture2D` actor to the level and frame it on what you want to send.
@@ -19,9 +24,13 @@ Set Capture Source to:
 - **Final Color (HDR) in Linear Working Color Space**
 
 Other capture sources, including SceneColor HDR, require qualification of the capture pipeline,
-exposure, post-processing, alpha and target format. The plugin copies the source bytes and does not
-select a capture mode, tone-map HDR, or convert its color space. A black output is not enough to
-attribute a failure to the capture mode alone.
+exposure, post-processing, alpha and target format. The plugin does not select a capture mode or
+tone-map HDR, and without output options it copies the source bytes unchanged. A black output is not
+enough to attribute a failure to the capture mode alone.
+
+Output options (since 1.2.0) help with what the capture writes: with a 16-bit float render target, Publish As
+8-bit or Color sRGB sends display values that other applications show correctly; a capture's alpha is inverse
+opacity (0 where something was drawn), which Alpha Invert turns into opacity, and Alpha Opaque ignores.
 
 ## Black-output checklist
 

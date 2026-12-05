@@ -48,7 +48,7 @@ runtime default.
 
 ## sRGB and linear notes
 
-- The plugin shares the texture as-is. It applies no colour conversion on the send path: the
+- Without output options the plugin shares the texture as-is. It applies no colour conversion on the send path: the
   pixel bytes and alpha are copied unchanged. Every 8-bit source (BGRA8 or RGBA8, sRGB or linear,
   typed or typeless) is published as the plain `_UNORM` format, never `_UNORM_SRGB`, because
   Spout 2.007's OpenGL receivers, such as the Spout Demo Receiver 2.007.015, refuse
@@ -74,5 +74,9 @@ runtime default.
   Color Space as the SceneCapture2D Capture Source paired with an RGBA8 sRGB render target.
 - If colors look washed out or too dark in the external application, revisit the render target
   format and the SceneCapture2D Capture Source before anything else.
+- Since 1.2.0 the sender can also change the published format and values (Spout Sender With Options, the Spout
+  Sender actor's Output section): Publish As 8-bit, 16-bit Float or Same As Source, and Color Auto, sRGB (match the
+  viewport) or Linear. A 16-bit float render target published as 8-bit with Color Auto carries sRGB display values,
+  so other applications show it as Unreal does. See the [sender guide](SENDER.md#output-options-since-120).
 
 See [SCENECAPTURE2D.md](SCENECAPTURE2D.md) for capture setup and the black-output cause.

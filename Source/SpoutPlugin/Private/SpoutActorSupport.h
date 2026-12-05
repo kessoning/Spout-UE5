@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class UObject;
 
 namespace SpoutActorSupport
 {
@@ -28,16 +29,28 @@ namespace SpoutActorSupport
 
 
 	/**
-	 * Process-wide claims of sender names by sender actors (game thread). Claim fails when another live actor holds
-	 * the name; claiming a name the actor already holds succeeds. Release is idempotent and only drops the actor's own
-	 * claim.
+	 * Process-wide claims of sender names by the Spout Sender actors and Spout Camera Sender components (game thread).
+	 * Claim fails when another live holder holds the name; claiming a name the holder already holds succeeds. Release is
+	 * idempotent and only drops the holder's own claim.
 	 */
-	bool ClaimSenderName(FName Name, const AActor* Actor, const AActor*& OutHolder);
-	void ReleaseSenderName(FName Name, const AActor* Actor);
+	bool ClaimSenderName(FName Name, const UObject* Holder, const UObject*& OutHolder);
+	void ReleaseSenderName(FName Name, const UObject* Holder);
+	/**
+	 * True when a holder of this game released the name less than Seconds ago. Its unregistration may still be completing,
+	 * so the name can still be listed by Spout without belonging to another application.
+	 */
+	bool WasSenderNameReleasedWithin(FName Name, double Seconds);
 	/** True while a Play In Editor or Simulate session runs (any PIE world exists). False outside the editor. */
 	bool IsPlaySessionRunning();
-	/** True when the actor is in the level editor's world: not Play, and not a Blueprint editor's preview. */
-	bool IsInLevelEditorWorld(const AActor* Actor);
+	/**
+	 * A sender name for Self (a Spout Sender actor or a Spout Camera Sender component) in its level editor's world: Name
+	 * itself when no other sender actor or camera component there uses it, otherwise Base, then "Base 2", "Base 3"...
+	 * Outside the level editor, Name unchanged.
+	 */
+	FName UniqueSenderNameInEditor(const UObject* Self, FName Name, const FString& Base);
+
+	/** True when the actor or component is in the level editor's world: not Play, and not a Blueprint editor's preview. */
+	bool IsInLevelEditorWorld(const UObject* Object);
 	/**
 	 * The Status of a sender or receiver in the level editor while Unreal does not update the level there: no level
 	 * viewport is Realtime, or (bEditorInBackground) Unreal is in the background with Use Less CPU when in Background on.

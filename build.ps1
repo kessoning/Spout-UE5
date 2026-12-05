@@ -643,7 +643,7 @@ function Test-ReleaseArchive
         }
         if ($descriptor -and @($descriptor.Modules | Where-Object { $_.Name -eq 'SpoutPluginShaders' }).Count -gt 0)
         {
-            foreach ($shaderEntry in @('Source/SpoutPluginShaders/SpoutPluginShaders.Build.cs', 'Shaders/Private/SpoutColorDecode.usf'))
+            foreach ($shaderEntry in @('Source/SpoutPluginShaders/SpoutPluginShaders.Build.cs', 'Shaders/Private/SpoutColorDecode.usf', 'Shaders/Private/SpoutSendConvert.usf'))
             {
                 if (-not (Test-Entry $entries $shaderEntry))
                 {
@@ -656,16 +656,19 @@ function Test-ReleaseArchive
             }
         }
 
-        # Shipped example content and the plugin icon. BuildPlugin stages Content/ (the descriptor
-        # declares CanContainContent) and Resources/ by default, so their absence means the filter
-        # or staging behaviour changed.
+        # Shipped example content, the plugin icon and the editor's class icons. BuildPlugin stages
+        # Content/ (the descriptor declares CanContainContent) and Resources/ by default, so their
+        # absence means the filter or staging behaviour changed.
         if (-not (Test-EntryPrefix $entries 'Content/'))
         {
             [void] $problems.Add('missing Content/ example assets')
         }
-        if (-not (Test-Entry $entries 'Resources/Icon128.png'))
+        foreach ($icon in 'Resources/Icon128.png', 'Resources/Spout_16.svg', 'Resources/Spout_64.svg')
         {
-            [void] $problems.Add('missing Resources/Icon128.png')
+            if (-not (Test-Entry $entries $icon))
+            {
+                [void] $problems.Add("missing $icon")
+            }
         }
 
         # Module binary.
@@ -1179,7 +1182,7 @@ try
             # BuildPlugin only copies /ThirdParty/... when Config/FilterPlugin.ini asks for it, and
             # consuming projects compile from the shipped Source/, where SpoutPlugin.Build.cs reads
             # all three of these from the plugin root. UBT hard-fails if any is missing. Content/
-            # and Resources\Icon128.png are staged by BuildPlugin's default behaviour, and are
+            # and the Resources icons are staged by BuildPlugin's default behaviour, and are
             # checked here so that their absence cannot ship unnoticed.
             $requiredInOutput = @(
                 (Join-Path $buildOut 'Source\ThirdParty\Spout\include'),
@@ -1192,12 +1195,15 @@ try
                 (Join-Path $buildOut 'README.md'),
                 (Join-Path $buildOut 'Intermediate\Build'),
                 (Join-Path $buildOut 'Content'),
-                (Join-Path $buildOut 'Resources\Icon128.png')
+                (Join-Path $buildOut 'Resources\Icon128.png'),
+                (Join-Path $buildOut 'Resources\Spout_16.svg'),
+                (Join-Path $buildOut 'Resources\Spout_64.svg')
             )
             # The shader module maps the plugin's Shaders folder; BuildPlugin stages it by default.
             if (Test-Path -LiteralPath (Join-Path $PluginRoot 'Source\SpoutPluginShaders'))
             {
                 $requiredInOutput += (Join-Path $buildOut 'Shaders\Private\SpoutColorDecode.usf')
+                $requiredInOutput += (Join-Path $buildOut 'Shaders\Private\SpoutSendConvert.usf')
             }
 
             $outputMissing = $false

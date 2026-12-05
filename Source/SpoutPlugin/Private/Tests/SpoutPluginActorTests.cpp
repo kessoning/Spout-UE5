@@ -18,6 +18,13 @@
 #include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Materials/Material.h"
+#if WITH_EDITOR
+#include "SpoutCameraSenderComponent.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+#include "Styling/SlateBrush.h"
+#include "Styling/SlateIconFinder.h"
+#endif
 
 #define ActorTestFlags (EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
@@ -142,7 +149,7 @@ bool FSpoutActorsSenderNameClaims::RunTest(const FString&)
 	const FName Name(TEXT("SpoutActorsTest_Claim_7c21"));
 	const AActor* First = GetDefault<ASpoutSenderActor>();
 	const AActor* Second = GetDefault<ASpoutReceiverActor>();
-	const AActor* Holder = nullptr;
+	const UObject* Holder = nullptr;
 	TestTrue(TEXT("first claim succeeds"), SpoutActorSupport::ClaimSenderName(Name, First, Holder));
 	TestFalse(TEXT("a second actor cannot take the name"), SpoutActorSupport::ClaimSenderName(Name, Second, Holder));
 	TestTrue(TEXT("and is told who holds it"), Holder == First);
@@ -189,6 +196,30 @@ bool FSpoutActorsDefaults::RunTest(const FString&)
 #endif
 	return true;
 }
+
+#if WITH_EDITOR
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutActorsEditorIcons, "SpoutPlugin.Actors.EditorIcons", ActorTestFlags)
+bool FSpoutActorsEditorIcons::RunTest(const FString&)
+{
+	// The editor module gives the actors and the camera component the plugin's flat vector mark, and the class lookup
+	// the Outliner and Place Actors use finds it (not an engine parent's icon, such as the Scene Capture's).
+	if (!TestTrue(TEXT("the SpoutPluginEditor module is loaded"), FModuleManager::Get().IsModuleLoaded(TEXT("SpoutPluginEditor")))) return false;
+	for (const UClass* Class : { ASpoutSenderActor::StaticClass(), ASpoutReceiverActor::StaticClass(), USpoutCameraSenderComponent::StaticClass() })
+	{
+		for (const TCHAR* Kind : { TEXT("ClassIcon"), TEXT("ClassThumbnail") })
+		{
+			const FString What = FString::Printf(TEXT("%s.%s"), Kind, *Class->GetName());
+			const FSlateBrush* Brush = FSlateIconFinder::FindIcon(*What).GetIcon();
+			if (!TestNotNull(What + TEXT(" is registered"), Brush)) continue;
+			const FString Path = Brush->GetResourceName().ToString();
+			TestTrue(What + TEXT(" is a vector image"), Brush->GetImageType() == ESlateBrushImageType::Vector);
+			TestTrue(FString::Printf(TEXT("%s is the plugin's mark (%s)"), *What, *Path), FPaths::GetCleanFilename(Path).StartsWith(TEXT("Spout_")) && FPaths::FileExists(Path));
+			TestTrue(What + TEXT(" is what the class lookup finds"), FSlateIconFinder::FindCustomIconBrushForClass(Class, Kind) == Brush);
+		}
+	}
+	return true;
+}
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutActorsSessionMembershipAndIdentity, "SpoutPlugin.Actors.SessionMembershipAndIdentity", ActorTestFlags)
 bool FSpoutActorsSessionMembershipAndIdentity::RunTest(const FString&)

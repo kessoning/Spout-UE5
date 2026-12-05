@@ -41,9 +41,20 @@ public:
 	 *
 	 * WorldContext: the object whose world the stream belongs to (the Spout Sender actor passes itself); without one the
 	 * calling world is worked out (USpoutSubsystem).
+	 *
+	 * Options: the name's output options (SpoutSendConversion.h), or null for none, which is the same as the defaults. A
+	 * frame the frame-rate cap skips returns true with nothing queued. Send From Camera is refused: the actor and the
+	 * camera component send their camera's render target as Texture Render Target 2D, with Alpha Auto already resolved.
 	 */
 	static bool Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, UTextureRenderTarget2D* TextureRenderTarget2D,
-		ESpoutViewportTarget ViewportTarget = ESpoutViewportTarget::Game, const UObject* WorldContext = nullptr);
+		ESpoutViewportTarget ViewportTarget = ESpoutViewportTarget::Game, const UObject* WorldContext = nullptr,
+		const FSpoutSendOptions* Options = nullptr);
+
+	/**
+	 * Whether the frame-rate cap would let a frame of this name through now (always with no cap). Lets a camera sender
+	 * skip rendering a frame that would not be sent. Game thread.
+	 */
+	static bool IsFrameDue(FName SpoutName, float MaxFrameRate);
 
 	/**
 	 * Closes one sender.

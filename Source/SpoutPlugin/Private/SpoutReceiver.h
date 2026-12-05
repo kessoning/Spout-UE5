@@ -55,6 +55,8 @@ struct FSpoutReceiverSessionState
 	bool bAsyncReceive = true;
 	bool bColorSpaceEstablished = false;
 	ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto;
+	bool bAlphaEstablished = false;
+	ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use;
 	int32 ManagedConsumers = 0;
 	bool bUnmanagedConsumer = false;
 	/** Whether the consumer passed to GetSessionState is itself a registered (accepted) managed consumer of this session. */
@@ -105,9 +107,13 @@ public:
 	 * ManagedConsumer: null for the Blueprint/C++ entry points, which mark the session as used by an unmanaged caller
 	 * once a receive is ACCEPTED (a refused call marks nothing). A placeable receiver actor passes itself; it is then
 	 * recorded as a lease, released with ReleaseManagedConsumer. OutResult, when given, says why a call was refused.
+	 *
+	 * Alpha belongs to the session like the colour space: the first accepted call fixes it, a later call asking for
+	 * another one is refused (AlphaConflict) until Close. Ignore and Invert rewrite the alpha of each new frame in the
+	 * received texture (SpoutSendConvert::ApplyReceivedAlpha), so the output render target gets it too.
 	 */
 	static bool Receive(const FName SpoutName, UMaterialInterface* InputMaterial, FName TextureParameterName, UMaterialInstanceDynamic*& OutMat, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto, bool bAsyncReceive = true,
-		const UObject* ManagedConsumer = nullptr, ESpoutReceiveResult* OutResult = nullptr);
+		const UObject* ManagedConsumer = nullptr, ESpoutReceiveResult* OutResult = nullptr, ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
 	// Removes the receiver's registry entry, releasing its opened shared texture and cached wraps.
 	static void Close(const FName SpoutName);
 

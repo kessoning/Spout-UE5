@@ -11,6 +11,7 @@ functions and are not callable from Blueprints.
 | Node | Returns | Category |
 |---|---|---|
 | Spout Sender | `bool` | Spout |
+| Spout Sender With Options | `bool` | Spout |
 | Close Sender | `void` | Spout |
 | Spout Receiver With Material | `bool` | Spout |
 | Spout Receiver | `bool` | Spout |
@@ -50,6 +51,28 @@ game thread.
 - Call it: every frame on Tick or on a timer, continuously, to request continuous frame updates.
 - Common mistakes: leaving the render target empty while using the TextureRenderTarget2D source;
   calling it once instead of continuously; using a name that does not match the receiver.
+- `Camera` (since 1.2.0) is refused with `false` and a throttled warning: it is a source of the Spout Sender actor
+  and the Spout Camera Sender component (below), and a node call names no camera.
+
+## Spout Sender With Options
+
+```cpp
+static bool SpoutSenderWithOptions(FName SpoutName,
+                                   ESpoutSendTextureFrom SendTextureFrom,
+                                   UTextureRenderTarget2D* TextureRenderTarget2D,
+                                   const FSpoutSendOptions& Options);
+```
+
+Since 1.2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a
+frame-rate cap ([FSpoutSendOptions](#struct-fspoutsendoptions)). Everything else is as Spout Sender. Leave Options
+unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout Sender; any other value adds
+one GPU pass per published frame for this name. See the [sender guide](SENDER.md#output-options-since-120).
+
+- Returns: as Spout Sender. A frame the frame-rate cap skips returns `true` with nothing queued, and receivers keep
+  the last frame.
+- Changing the options of a running name takes effect on the next published frame. A `GameViewport` (whole window)
+  name whose options start or stop changing its frames is closed and published again, so a receiver sees it restart
+  once.
 
 ## Close Sender
 
@@ -69,7 +92,8 @@ static bool SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic*
     FName TextureParameterName, UTexture2D*& OutTexture,
     UTextureRenderTarget2D* OptionalOutputRenderTarget = nullptr,
     ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto,
-    bool bAsyncReceive = true);
+    bool bAsyncReceive = true,
+    ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
 static bool ReleaseReceiverMaterialBinding(FName SpoutName,
     UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName);
 ```
@@ -86,7 +110,9 @@ Unchanged targets skip repeat copies. Same-name consumers must agree on resolved
 from both); conflicting calls return false without changing the existing output. Close the receiver before
 changing interpretation, or let a source pixel-format change establish a new interpretation.
 The advanced `Async Receive` input (`bAsyncReceive`, default true) follows the same per-name rule;
-see [Async Receive](#async-receive).
+see [Async Receive](#async-receive). So does the advanced `Alpha` input (since 1.2.0; `Use`, `Ignore` or
+`Invert`, see [ESpoutReceiveAlpha](#espoutreceivealpha)): a call asking for another Alpha than the session's is
+refused as `AlphaConflict` until Close Receiver.
 
 `ReleaseReceiverMaterialBinding` removes one MID/parameter binding and keeps the receiver open.
 It restores the previous texture (or the engine default) only while the parameter still points
@@ -103,11 +129,14 @@ static bool SpoutReceiver(const FName SpoutName,
                           UTexture2D*& OutTexture,
                           UTextureRenderTarget2D* OptionalOutputRenderTarget = nullptr,
                           ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto,
-                          bool bAsyncReceive = true);
+                          bool bAsyncReceive = true,
+                          ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
 ```
 
-Receives a stream and updates the outputs. `OptionalOutputRenderTarget`, `ColorSpace` and
-`Async Receive` (`bAsyncReceive`, on by default) are advanced-display pins (hidden until expanded).
+Receives a stream and updates the outputs. `OptionalOutputRenderTarget`, `ColorSpace`,
+`Async Receive` (`bAsyncReceive`, on by default) and `Alpha` (since 1.2.0, `Use` by default) are advanced-display pins
+(hidden until expanded). `Alpha` `Ignore` makes each received frame opaque and `Invert` turns its alpha into 1 - alpha,
+in the received texture and the output render target; it belongs to the session like the colour space.
 
 - Inputs: `SpoutName` (must match the sender); `InputMaterial` (optional base material to create
   a dynamic instance from); `TextureParameterName` (texture parameter to bind, defaults to
@@ -309,7 +338,7 @@ A pure node describing the receiver session of a name and the outcome of the las
 caller (Spout Receiver, Spout Receiver With Material, a Spout Receiver actor). Use it to show why a receiver stays
 black.
 
-- `bSessionOpen`, and the session's `ReceiveMode` and `ColorSpace` (fixed by its first accepted receive).
+- `bSessionOpen`, and the session's `ReceiveMode`, `ColorSpace` and `Alpha` (fixed by its first accepted receive).
 - `ReceiverActors` (Spout Receiver actors using it) and `bUsedByBlueprintOrCode`.
 - `bHasLastResult`, `LastResult` (`ESpoutReceiveResult`) and `LastResultText`, the outcome in words naming the
   setting to change. Among the outcomes:
@@ -317,6 +346,7 @@ black.
     default). Each consumer makes one, so a fifth consumer of one stream is refused until the limit is raised
     (Project Settings > Plugins > Spout). It is also logged once in a while.
   - `OtherGpu`: the sender's texture is on another graphics card than Unreal's.
+  - `AlphaConflict` (since 1.2.0): the call asked for another Alpha than the session's, fixed until Close Receiver.
 
 ## Create Texture Render Target 2D
 
@@ -357,7 +387,8 @@ Blueprint instead of an asset.
 
 Two actors in the Place Actors panel (category **Spout**) that send and receive while the game plays, with no
 Blueprint, and, since 1.1.0, also while the level is edited (Send In Editor, Receive In Editor). They call the
-functions above; everything here can also be read and set from Blueprint.
+functions above; everything here can also be read and set from Blueprint. Since 1.2.0 a component, the Spout Camera
+Sender, sends a camera's view the same way (below).
 
 **Streams in the editor.** Send In Editor and Receive In Editor are off by default and work only while Project
 Settings > Plugins > Spout > Startup Policy is **Editor and Play** (otherwise Status says so). Unreal updates the
@@ -378,6 +409,9 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
 | Send From | Game Viewport Only | Spout Sender: Send Texture From |
 | Texture Render Target (shown for the render-target mode) | none | Spout Sender: Texture Render Target 2D |
 | Send In Editor | off | (actor) - also send while the level is edited (above). In the editor, Game Viewport Only sends the level editor's active viewport and Game Viewport (Whole Window) the level editor's window |
+| Paused (since 1.2.0) | off | (actor) - keeps the name published but sends no new frames; receivers keep the last one |
+| Output Options (since 1.2.0): Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate | the defaults of [FSpoutSendOptions](#struct-fspoutsendoptions); Alpha is Auto for a sender placed or spawned since 1.2.0 whose Blueprint class or template leaves it at Unchanged | Spout Sender With Options: Options |
+| Camera, Camera Resolution (1920x1080), Match Camera Aspect Ratio (on), Camera Show Only Actors, Camera Hidden Actors (shown for Send From Camera, since 1.2.0) | - | (actor) - the camera sent and how it is rendered (see the Spout Camera Sender) |
 | Status, Publishing (read-only, Play, and in the editor with Send In Editor) | - | Get Spout Stream Status |
 
 - Sends every frame while playing (Tick, after the frame's game work), and in the editor with Send In Editor; stops
@@ -389,7 +423,36 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
   the same name later is not detected, and the actor's close would end that stream too.
 - Status separates a request the plugin accepted from frames actually published (Publishing is true only while the
   published frame count advances).
-- Blueprint: Set Enabled, Set Spout Name, Set Source (they apply immediately). Use Enabled rather than toggling tick.
+- Blueprint: Set Enabled, Set Spout Name, Set Source, Set Paused (they apply immediately), Set Send Options and Set Camera
+  (from the next frame). Use Enabled rather than toggling tick.
+- Send From Camera without a camera, or with an actor that has no camera component: nothing is sent; Status, one log
+  warning and a Map Check error say so.
+
+### Spout Camera Sender (`USpoutCameraSenderComponent`)
+
+Since 1.2.0. A component (Add > Spout Camera Sender) for a camera actor, or any actor or Blueprint with a camera
+component: it sends that camera's view by itself. It is a Scene Capture 2D that follows the camera every frame
+(location, rotation, field of view from a Cine Camera's filmback and focal length, orthographic width, post-process
+settings with focus and depth of field) and renders into its own 16-bit float render target, Final Color (with tone
+curve). Its Scene Capture settings (Show Only and Hidden actors, show flags) apply.
+
+| Details setting | Default | Notes |
+|---|---|---|
+| Enabled | on | off stops and closes the stream at once |
+| Spout Name | `UE Spout Camera`, made unique in the level | |
+| Camera | empty: the camera of the component's actor | another actor with a camera component |
+| Resolution | 1920x1080 | the width and height rendered |
+| Match Camera Aspect Ratio | on | the height is the width divided by the camera's aspect ratio |
+| Paused, Send In Editor | off | as on the Spout Sender actor |
+| Output Options | Alpha Auto, the rest at their defaults | Publish As Same As Source publishes 8-bit display values (what the viewport shows); 16-bit Float publishes the linear values |
+| Status, Publishing (read-only) | - | as on the Spout Sender actor |
+
+- It claims its name, hands it to Play, pauses with the level viewport and reports Status exactly as the Spout Sender
+  actor does.
+- The scene is rendered once more for it, at its Resolution, only for the frames it publishes (Max Frame Rate renders
+  less often).
+- Blueprint: Set Enabled, Set Spout Name, Set Paused; Get Camera Render Target returns the render target it renders
+  into.
 
 ### Spout Receiver (`ASpoutReceiverActor`)
 
@@ -400,6 +463,7 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
 | Choose Running Sender (editor) | - | List Spout Senders (fills Sender Name; shows each sender's size and format and marks senders on another GPU) |
 | Receive In Editor | off | (actor) - also receive, and show the screen, while the level is edited (above) |
 | Color Space | Auto | Color Space |
+| Alpha (since 1.2.0) | Use | Alpha |
 | Async Receive (advanced) | on | Async Receive |
 | Output Render Target | none | Optional Output Render Target |
 | Show Display, Display Height (180 cm), Keep Aspect Ratio, When Sender Is Lost (Hold Last Frame), Brightness | - | (actor screen) |
@@ -418,7 +482,7 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
   says what to change, logged once, retried every 2 s).
 - Sender lost: the screen holds the last frame (or shows No-Signal), the actor waits for the same sender and resumes
   when it returns. Resolution or format changes: the screen follows the new aspect ratio.
-- Color Space and Async Receive belong to the stream, shared by all its consumers. If another consumer opened it with
+- Color Space, Alpha and Async Receive belong to the stream, shared by all its consumers. If another consumer opened it with
   other settings, the actor joins with the settings in effect and Status says yours were not applied (also while its
   own receive is refused for another reason, such as the consumer limit). If the actor is
   the stream's only user, changing them reopens the stream (a frame or two of No-Signal).
@@ -449,6 +513,7 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
 | `GameViewport` (0), shown as "Game Viewport (Whole Window)" | Uses the whole back buffer of the window that shows the game viewport. In Play In Editor that is the whole editor window. |
 | `TextureRenderTarget2D` (1) | Uses a user-provided `UTextureRenderTarget2D`. |
 | `GameViewportOnly` (2), shown as "Game Viewport Only" | Uses only the game viewport's rectangle of that back buffer, copied on the GPU: no editor toolbars or panels in Play In Editor; the scene, HUD and UMG widgets on the viewport are included. Sends only while the game is running. |
+| `Camera` (3, since 1.2.0) | A camera's view, rendered for the stream: a source of the Spout Sender actor (Send From) and of the Spout Camera Sender component. The Spout Sender nodes refuse it. |
 
 `GameViewportOnly` was appended: the existing numeric values are unchanged. The display name of `GameViewport` changed,
 to tell it apart from the new value.
@@ -479,6 +544,37 @@ the `Async Receive` input; see [Async Receive](#async-receive).
 |---|---|
 | `Synchronous` | The render thread takes the sender's texture and waits for the copy. Selected by turning Async Receive off. Also what the status reports for a name with no receiver session. |
 | `AsyncBeta` (shown as Async Receive) | Async Receive, the default: a worker thread takes the sender's texture and waits for the copy; the render thread queues a copy of the newest completed image. The value keeps its earlier name so that saved Blueprint values stay valid. |
+
+### ESpoutReceiveAlpha
+
+Since 1.2.0. What a receiver does with the alpha of each received frame (the Alpha input of both receive nodes, the
+Spout Receiver actor's Alpha). One per receiver session, like the colour space.
+
+| Value | Meaning |
+|---|---|
+| `Use` | Alpha as the sender publishes it (the default). |
+| `Ignore` | Alpha 1: the received picture is opaque. |
+| `Invert` | 1 - alpha, for a sender that publishes inverse opacity (a Scene Capture's). |
+
+## Struct: FSpoutSendOptions
+
+Since 1.2.0. How a sender publishes its frames: the Options input of Spout Sender With Options, the Output section of
+the Spout Sender actor and of the Spout Camera Sender component. Make it with Make Spout Send Options. The defaults
+send the source as it is, with no extra work; any other value adds one GPU pass per published frame for that name.
+See the [sender guide](SENDER.md#output-options-since-120).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `Alpha` | `ESpoutSendAlpha` | `Unchanged` | `Unchanged`; `Opaque` (alpha 1); `Invert` (1 - alpha, for a Scene Capture's inverse opacity); `Premultiply` (colour multiplied by alpha); `Auto` (opaque for viewport and camera sources, unchanged for render targets). |
+| `PublishAs` | `ESpoutSendFormat` | `SameAsSource` | `SameAsSource`; `Bgra8` (8-bit BGRA, accepted by every receiver); `Rgba16Float` (16-bit float RGBA). |
+| `Color` | `ESpoutSendColor` | `Auto` | `Auto` (8-bit carries sRGB display values, 16-bit float linear values, Same As Source unchanged); `SRGB` (display values, what the viewport shows: linear sources are encoded with the sRGB curve); `Linear` (display sources are decoded). |
+| `Size` | `ESpoutSendSize` | `SameAsSource` | `SameAsSource`; `Percentage` (`SizePercentage`, 1 to 400, default 50); `Fixed` (`FixedSize`, default 1920x1080). A reduction is filtered. |
+| `bFlipVertically` | `bool` | `false` | Publishes the picture upside down. |
+| `MaxFrameRate` | `float` | `0` | The most frames published per second; 0 publishes every frame. Frames may come up to 40% of an interval early, so a game whose frame times jitter does not lose frames to the cap. |
+
+A source holds display values when it is a viewport or an 8-bit render target with its sRGB flag (Force Linear
+Gamma off), and linear values otherwise (8-bit with Force Linear Gamma, 10-bit, 16-bit float). A camera publishes 8-bit
+display values when Publish As is Same As Source.
 
 ## Struct: FSenderStruct
 

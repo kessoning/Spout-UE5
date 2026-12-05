@@ -126,7 +126,8 @@ public class SpoutPlugin : ModuleRules
         PrivateDependencyModuleNames.AddRange(new string[]
         {
             // "Projects" provides IPluginManager, used for startup Spout.dll diagnostics.
-            // "SpoutPluginShaders" decodes 10-bit frames received with Color Space = sRGB (SpoutColorDecode.h).
+            // "SpoutPluginShaders" decodes 10-bit frames received with Color Space = sRGB (SpoutColorDecode.h), and runs
+            // the passes behind a sender's output options and a receiver's Alpha (SpoutSendConvert.h).
             "ApplicationCore", "Slate", "SlateCore", "Projects", "SpoutPluginShaders"
         });
         if (Target.bBuildEditor && bTests)

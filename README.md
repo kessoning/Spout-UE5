@@ -13,23 +13,34 @@ Hi, I'm Kesson, a new media artist and creative technologist. I built this plugi
 
 The plugin shares live GPU textures between Unreal Engine and other Windows applications through [Spout](https://spout.zeal.co/), with no disk or network transfer: send Unreal's game view or any render target out, and bring other applications' streams in.
 
-**Version 1.1.0** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
+**Version 1.2.0** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
 
 In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category Rendering).
 
 ## Features
 
 - **Drag-and-drop actors:** a Spout Sender and a Spout Receiver in the Place Actors panel. No Blueprint needed.
-- **Send** the game view, with or without the editor around it in Play In Editor, or any render target.
+- **Send** the game view, with or without the editor around it in Play In Editor, any render target, or a camera's view.
+- **Output options:** opaque or inverted alpha, 8-bit or 16-bit float, the viewport's colours or linear values, a size, a flip and a frame-rate cap, per sender.
 - **Receive** into a texture, your own material, a render target, or the receiver actor's built-in screen.
 - **Stream while you edit:** the actors can also send and receive while the level is edited, without Play.
 - **Project Settings page** (Plugins > Spout) for the startup policy, the default sender name and the stream limits.
-- **Colour control:** a per-receiver Color Space setting (Auto, sRGB, Linear), including exact decoding of Unreal viewport streams.
+- **Colour control:** a per-receiver Color Space setting (Auto, sRGB, Linear), including exact decoding of Unreal viewport streams, and a per-receiver Alpha setting (Use, Ignore, Invert).
 - **Formats:** BGRA8, RGBA8, RGB10A2 and RGBA16F.
 - **GPU to GPU:** the plugin bridges Unreal's DirectX 12 renderer and Spout's DirectX 11 shared textures.
 - **Blueprint nodes and a C++ API**, with example content and a full user manual (PDF) in every download.
 
-## What's new in 1.1.0
+## What's new in 1.2.0
+
+Camera, alpha and colour. Nothing that existing Blueprints, C++ callers or saved assets rely on was removed or renamed, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources.
+
+- **Output options for senders:** the Spout Sender actor's new **Output** section, and the new **Spout Sender With Options** node, choose how frames are published: **Alpha** (Unchanged, Opaque, Invert, Premultiply, Auto), **Publish As** (Same As Source, 8-bit, 16-bit Float), **Color** (Auto, sRGB to match the viewport, Linear), **Output Size** (a percentage or a fixed size, with a filtered reduction), **Flip Vertically** and **Max Frame Rate**. With the defaults nothing extra runs; any other value adds one GPU pass per published frame.
+- **Opaque by default for new senders:** a standard scene writes alpha 0, which many applications show as transparent. A Spout Sender placed from now on starts with Alpha Auto (opaque for viewport and camera sources). Existing senders and the Spout Sender node are unchanged.
+- **The viewport's colours in any application:** a 16-bit float or 10-bit render target published as 8-bit, or with Color sRGB, carries the values the viewport shows, so it no longer looks too dark elsewhere. 8-bit also suits applications that take 8-bit streams only.
+- **Camera sender:** Send From **Camera** on the Spout Sender actor, or a **Spout Camera Sender** component on a camera, sends that camera's view: it follows a Cine Camera's lens, filmback, focus and post-process settings, at the resolution you choose, with Show Only and Hidden actor lists. It renders the scene once more.
+- **Paused** on the Spout Sender actor (and the camera component) keeps the name published while sending nothing: receivers keep the last frame.
+- **Alpha on receive:** the receive nodes and the Spout Receiver actor take **Alpha** (Use, Ignore, Invert).
+
 
 Editor workflow, clearer answers when a receiver stays black, and lighter streams. No Blueprint node, actor setting or asset was removed or renamed, and the new editor features stay off until you turn them on.
 

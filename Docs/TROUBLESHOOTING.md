@@ -197,9 +197,12 @@ the current setting.
 
 ## Wrong colors or gamma
 
-- The plugin does not color-correct on send. Adjust the render target format and the
+- Without output options the plugin does not color-correct on send. Adjust the render target format and the
   SceneCapture2D Capture Source. The tested combination is Final Color (HDR) in Linear Working
   Color Space with an RGBA8 sRGB render target.
+- Since 1.2.0 the sender can convert: a 16-bit float or 10-bit render target that looks too dark in another
+  application holds linear values; send it with Publish As 8-bit, or with Color sRGB (match the viewport), from Spout
+  Sender With Options or the Spout Sender actor's Output section (see the [sender guide](SENDER.md#output-options-since-120)).
 - Try RGBA8 sRGB first; if you see banding, try RGB10A2.
 - The shared format does not say whether 8-bit bytes are sRGB or linear: the sender publishes
   plain `_UNORM` for both, so receivers follow the Spout convention that 8-bit bytes are
@@ -213,6 +216,21 @@ the current setting.
   bright: the viewport is sent as display (sRGB-encoded) values in 10 bits, which Auto reads as
   linear. Set the Spout Receiver node's Color Space to sRGB. An Optional Output Render Target must
   then be RGBA16f.
+
+## The picture is transparent, empty or black in the receiving application
+
+- A standard Unreal scene writes alpha 0 into the viewport, and many applications show alpha 0 as transparent. Set the
+  sender's Alpha to Opaque (Spout Sender With Options, or the Spout Sender actor's Output section; a Spout Sender
+  placed since 1.2.0 starts with Alpha Auto, which is opaque for viewport and camera sources). On the receiving side
+  in Unreal, set the Spout Receiver's Alpha to Ignore.
+- A Scene Capture 2D writes inverse opacity (alpha 0 where something was drawn): use Alpha Invert on the sender, or on
+  the receiving Unreal.
+
+## The receiving application shows nothing for a 10-bit or float stream
+
+- Some applications accept 8-bit streams only (the OBS Spout2 plugin, for example, is reported to). Unreal's viewport
+  is 10-bit by default. Send it with Publish As 8-bit (most compatible): Spout Sender With Options, the Spout Sender
+  actor's Output section, or the Spout Camera Sender, which publishes 8-bit by default.
 
 ## Stream name mismatch
 

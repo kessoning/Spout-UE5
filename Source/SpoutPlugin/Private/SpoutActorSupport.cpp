@@ -7,7 +7,11 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "EngineUtils.h"
 #include "SpoutBPFunctionLibrary.h"
+#include "SpoutCameraSenderComponent.h"
+#include "SpoutSenderActor.h"
+#include "UObject/UObjectIterator.h"
 #include "SpoutD3DContext.h"
 #include "SpoutSdkSafety.h"
 #include "SpoutSenderRegistry.h"
@@ -17,10 +21,17 @@ namespace SpoutActorSupport
 {
 	namespace
 	{
-		TMap<FName, TWeakObjectPtr<const AActor>>& SenderClaims()
+		TMap<FName, TWeakObjectPtr<const UObject>>& SenderClaims()
 		{
-			static TMap<FName, TWeakObjectPtr<const AActor>> Claims;
+			static TMap<FName, TWeakObjectPtr<const UObject>> Claims;
 			return Claims;
+		}
+
+		/** When each name was last released by its holder (FPlatformTime::Seconds). */
+		TMap<FName, double>& SenderReleases()
+		{
+			static TMap<FName, double> Releases;
+			return Releases;
 		}
 	}
 
@@ -81,17 +92,17 @@ namespace SpoutActorSupport
 		return false;
 	}
 
-	bool ClaimSenderName(FName Name, const AActor* Actor, const AActor*& OutHolder)
+	bool ClaimSenderName(FName Name, const UObject* Claimant, const UObject*& OutHolder)
 	{
 		check(IsInGameThread());
 		OutHolder = nullptr;
-		TWeakObjectPtr<const AActor>& Holder = SenderClaims().FindOrAdd(Name);
-		if (Holder.IsValid() && Holder.Get() != Actor)
+		TWeakObjectPtr<const UObject>& Holder = SenderClaims().FindOrAdd(Name);
+		if (Holder.IsValid() && Holder.Get() != Claimant)
 		{
 			OutHolder = Holder.Get();
 			return false;
 		}
-		Holder = Actor;
+		Holder = Claimant;
 		return true;
 	}
 
@@ -111,12 +122,47 @@ namespace SpoutActorSupport
 		return false;
 	}
 
-	bool IsInLevelEditorWorld(const AActor* Actor)
+	bool IsInLevelEditorWorld(const UObject* Object)
 	{
-		const UWorld* World = Actor ? Actor->GetWorld() : nullptr;
+		const UWorld* World = Object ? Object->GetWorld() : nullptr;
 		return World && World->WorldType == EWorldType::Editor;
 	}
 
+	bool WasSenderNameReleasedWithin(FName Name, double Seconds)
+	{
+		check(IsInGameThread());
+		const double* Released = SenderReleases().Find(Name);
+		return Released && FPlatformTime::Seconds() - *Released < Seconds;
+	}
+
+	FName UniqueSenderNameInEditor(const UObject* Self, FName Name, const FString& Base)
+	{
+		UWorld* World = Self ? Self->GetWorld() : nullptr;
+		if (!World || World->IsGameWorld())
+		{
+			return Name;
+		}
+		TSet<FName> Used;
+		for (TActorIterator<ASpoutSenderActor> It(World); It; ++It)
+		{
+			if (*It != Self) Used.Add(It->SpoutName);
+		}
+		for (TObjectIterator<USpoutCameraSenderComponent> It; It; ++It)
+		{
+			// Registered ones only: a Blueprint's construction script destroys and unregisters the components it remakes.
+			if (*It != Self && IsValid(*It) && It->IsRegistered() && It->GetWorld() == World) Used.Add(It->SpoutName);
+		}
+		if (!Name.IsNone() && !Used.Contains(Name))
+		{
+			return Name;
+		}
+		FName Candidate(*Base);
+		for (int32 Index = 2; Used.Contains(Candidate); ++Index)
+		{
+			Candidate = FName(*FString::Printf(TEXT("%s %d"), *Base, Index));
+		}
+		return Candidate;
+	}
 	const TCHAR* PausedInEditorStatus(bool bEditorInBackground)
 	{
 		return bEditorInBackground
@@ -124,14 +170,15 @@ namespace SpoutActorSupport
 			: TEXT("Paused: no level viewport is Realtime, so Unreal does not update the level in the editor. Turn Realtime on (Ctrl+R in the viewport) to resume.");
 	}
 
-	void ReleaseSenderName(FName Name, const AActor* Actor)
+	void ReleaseSenderName(FName Name, const UObject* Claimant)
 	{
 		check(IsInGameThread());
-		if (const TWeakObjectPtr<const AActor>* Holder = SenderClaims().Find(Name))
+		if (const TWeakObjectPtr<const UObject>* Holder = SenderClaims().Find(Name))
 		{
-			if (!Holder->IsValid() || Holder->Get() == Actor)
+			if (!Holder->IsValid() || Holder->Get() == Claimant)
 			{
 				SenderClaims().Remove(Name);
+				SenderReleases().Add(Name, FPlatformTime::Seconds());
 			}
 		}
 	}

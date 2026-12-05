@@ -9,8 +9,8 @@ Reference; the C++ signatures there are the source of truth and are not repeated
 
 | Module | Type | What it is for you |
 |---|---|---|
-| `SpoutPlugin` | Runtime | The public API: `USpoutBPFunctionLibrary`, `ASpoutSenderActor`, `ASpoutReceiverActor`, `USpoutSettings`, the enums and structs. Depend on this module. |
-| `SpoutPluginShaders` | Runtime | Global shaders (the 10-bit sRGB decode). Internal; no public API. |
+| `SpoutPlugin` | Runtime | The public API: `USpoutBPFunctionLibrary`, `ASpoutSenderActor`, `ASpoutReceiverActor`, `USpoutCameraSenderComponent`, `USpoutSettings`, the enums and structs. Depend on this module. |
+| `SpoutPluginShaders` | Runtime | Global shaders (the 10-bit sRGB decode, the passes behind send options and receive alpha). Internal; no public API. |
 | `SpoutPluginEditor` | Editor | Registers the two actors in the Place Actors panel and runs their editor streams. Internal; no public API. |
 
 All three modules are Windows 64-bit only (`PlatformAllowList` Win64 in `SpoutPlugin.uplugin`).
@@ -36,6 +36,7 @@ if (Target.Platform == UnrealTargetPlatform.Win64)
 #include "SpoutBPFunctionLibrary.h"   // functions, enums, FSenderStruct, status structs
 #include "SpoutSenderActor.h"         // ASpoutSenderActor
 #include "SpoutReceiverActor.h"       // ASpoutReceiverActor
+#include "SpoutCameraSenderComponent.h" // USpoutCameraSenderComponent (since 1.2.0)
 ```
 
 The module's public dependencies are Core, CoreUObject, Engine, RHI and RenderCore. Its public headers do not include
@@ -63,9 +64,10 @@ Blueprint node name, the C++ function and the parameters correspond one to one.
 | Blueprint node | C++ function | Returns |
 |---|---|---|
 | Spout Sender | `SpoutSender(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom = ESpoutSendTextureFrom::GameViewportOnly, UTextureRenderTarget2D* TextureRenderTarget2D = nullptr)` | `bool` |
+| Spout Sender With Options | `SpoutSenderWithOptions(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, UTextureRenderTarget2D* TextureRenderTarget2D, const FSpoutSendOptions& Options)` (since 1.2.0) | `bool` |
 | Close Sender | `CloseSender(FName SpoutName)` | `void` |
-| Spout Receiver With Material | `SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace, bool bAsyncReceive)` (the last three have defaults) | `bool` |
-| Spout Receiver | `SpoutReceiver(const FName SpoutName, UMaterialInterface* InputMaterial, FName TextureParameterName, UMaterialInstanceDynamic*& OutMat, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace, bool bAsyncReceive)` (the last three have defaults) | `bool` |
+| Spout Receiver With Material | `SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace, bool bAsyncReceive, ESpoutReceiveAlpha Alpha)` (the last four have defaults; `Alpha` since 1.2.0) | `bool` |
+| Spout Receiver | `SpoutReceiver(const FName SpoutName, UMaterialInterface* InputMaterial, FName TextureParameterName, UMaterialInstanceDynamic*& OutMat, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace, bool bAsyncReceive, ESpoutReceiveAlpha Alpha)` (the last four have defaults; `Alpha` since 1.2.0) | `bool` |
 | Release Receiver Material Binding | `ReleaseReceiverMaterialBinding(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName)` | `bool` |
 | Close Receiver | `CloseReceiver(FName SpoutName, UTexture2D*& ReceivedTexture, UMaterialInstanceDynamic*& ReceivedMaterial)` | `void` |
 | Get Spout Stream Status | `GetSpoutStreamStatus(FName SpoutName, ESpoutType Type)` | `FSpoutStreamStatus` |
@@ -98,12 +100,14 @@ C++-specific notes:
 
 ## Types
 
-All types are declared in `SpoutBPFunctionLibrary.h` (the receiver actor's two enums in `SpoutReceiverActor.h`). The
-Blueprint API Reference describes every value.
+All types are declared in `SpoutBPFunctionLibrary.h`, the send and receive options in `SpoutSendOptions.h` (which it includes)
+and the receiver actor's two enums in `SpoutReceiverActor.h`. The Blueprint API Reference describes every value.
 
 | Type | Values or fields |
 |---|---|
-| `ESpoutSendTextureFrom` | `GameViewport` (Game Viewport (Whole Window)), `TextureRenderTarget2D`, `GameViewportOnly` (the default) |
+| `ESpoutSendTextureFrom` | `GameViewport` (Game Viewport (Whole Window)), `TextureRenderTarget2D`, `GameViewportOnly` (the default), `Camera` (actor and camera component only, since 1.2.0) |
+| `FSpoutSendOptions` (since 1.2.0) | `Alpha` (`ESpoutSendAlpha`: `Unchanged`, `Opaque`, `Invert`, `Premultiply`, `Auto`), `PublishAs` (`ESpoutSendFormat`: `SameAsSource`, `Bgra8`, `Rgba16Float`), `Color` (`ESpoutSendColor`: `Auto`, `SRGB`, `Linear`), `Size` (`ESpoutSendSize`: `SameAsSource`, `Percentage`, `Fixed`), `SizePercentage`, `FixedSize`, `bFlipVertically`, `MaxFrameRate` |
+| `ESpoutReceiveAlpha` (since 1.2.0) | `Use`, `Ignore`, `Invert` |
 | `ESpoutColorSpace` | `Auto`, `SRGB`, `Linear` |
 | `ESpoutReceiveMode` | `Synchronous`, `AsyncBeta` (shown as Async Receive) |
 | `ESpoutType` | `Sender`, `Receiver` |
@@ -114,8 +118,8 @@ Blueprint API Reference describes every value.
 | `ESpoutReceiverActorState` | `Disabled`, `Waiting`, `RequestAccepted`, `Receiving`, `Refused` |
 | `FSpoutSenderInfo` | `Name`, `Width`, `Height`, `Format`, `BitsPerChannel`, `SourceApplication`, `bFromThisGame`, `Gpu`, `OtherGpuName` (filled by List Spout Senders) |
 | `ESpoutSenderGpu` | `Unknown`, `SameAsUnreal`, `Other` |
-| `FSpoutReceiverSessionInfo` | `bSessionOpen`, `ReceiveMode`, `ColorSpace`, `ReceiverActors`, `bUsedByBlueprintOrCode`, `bHasLastResult`, `LastResult`, `LastResultText` |
-| `ESpoutReceiveResult` | `Accepted`, `InvalidName`, `Unavailable`, `NoSender`, `BadMetadata`, `FrameTooLarge`, `ColorSpaceUnsupported`, `Busy`, `ModeConflict`, `ColorConflict`, `ConsumerLimit`, `TextureFailed`, `StreamQueueFull`, `OtherGpu` |
+| `FSpoutReceiverSessionInfo` | `bSessionOpen`, `ReceiveMode`, `ColorSpace`, `Alpha` (since 1.2.0), `ReceiverActors`, `bUsedByBlueprintOrCode`, `bHasLastResult`, `LastResult`, `LastResultText` |
+| `ESpoutReceiveResult` | `Accepted`, `InvalidName`, `Unavailable`, `NoSender`, `BadMetadata`, `FrameTooLarge`, `ColorSpaceUnsupported`, `Busy`, `ModeConflict`, `ColorConflict`, `ConsumerLimit`, `TextureFailed`, `StreamQueueFull`, `OtherGpu`, `AlphaConflict` (since 1.2.0) |
 | `ESpoutStartupPolicy` (`SpoutSettings.h`) | `PlayOnly`, `EditorAndPlay` |
 
 ## Example: send the game viewport

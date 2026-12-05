@@ -11,7 +11,7 @@
 window.SPOUT = {};
 
 SPOUT.facts = {
-  version: "1.1.0",
+  version: "1.2.0",
   engine: "UE 5.3 - 5.9",
   module: "SpoutPlugin (Runtime)",
   platform: "Windows 64-bit",

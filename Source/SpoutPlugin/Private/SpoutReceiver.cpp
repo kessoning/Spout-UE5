@@ -38,6 +38,7 @@
 #include "SpoutModule.h"
 #include "SpoutValidation.h"
 #include "SpoutColorDecode.h"
+#include "SpoutSendConvert.h"
 #include "Runtime/Launch/Resources/Version.h"
 
 #include "Materials/MaterialInstanceDynamic.h"
@@ -1276,7 +1277,7 @@ UMaterialInstanceDynamic* SpoutReceiverInternal::ResolveConsumerMaterial(
 }
 
 bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMaterial, FName TextureParameterName, UMaterialInstanceDynamic*& OutMat, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace, bool bAsyncReceive,
-	const UObject* ManagedConsumer, ESpoutReceiveResult* OutResult)
+	const UObject* ManagedConsumer, ESpoutReceiveResult* OutResult, ESpoutReceiveAlpha Alpha)
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_Receive);
@@ -1490,6 +1491,20 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 		}
 	}
 
+	// One session has one alpha option, the one its first accepted receive asked for: every consumer of the name shares
+	// one received texture, whose alpha the option rewrites.
+	if (Receiver->bAlphaEstablished && Receiver->EstablishedAlpha != Alpha)
+	{
+		if (Receiver->FormatLogThrottle.ShouldLog())
+		{
+			UE_LOG(LogSpoutPlugin, Warning,
+				TEXT("Spout receiver '%s': refused a receive asking for Alpha %s, because the open receiver for this name uses %s. ")
+				TEXT("Every consumer of one Spout name shares one received texture. Use the same Alpha for every consumer of the name, or Close Receiver and receive again to change it."),
+				*SpoutName.ToString(), *UEnum::GetDisplayValueAsText(Alpha).ToString(), *UEnum::GetDisplayValueAsText(Receiver->EstablishedAlpha).ToString());
+		}
+		return Refuse(ESpoutReceiveResult::AlphaConflict);
+	}
+
 	// The destination is whatever this plugin owns for this receiver name, not whatever the caller
 	// happened to pass in. Ownership decides which object the receive path writes into and which
 	// object the close path may release; a caller variable is an output rather than the authority.
@@ -1617,6 +1632,17 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 				*SpoutName.ToString(), *SpoutFormatPolicy::DescribeDxgiFormat(static_cast<uint32>(Format)));
 		}
 	}
+	if (!Receiver->bAlphaEstablished)
+	{
+		Receiver->bAlphaEstablished = true;
+		Receiver->EstablishedAlpha = Alpha;
+		if (Alpha != ESpoutReceiveAlpha::Use)
+		{
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': Alpha %s; each new frame's alpha is rewritten in the received texture."),
+				*SpoutName.ToString(), *UEnum::GetDisplayValueAsText(Alpha).ToString());
+		}
+	}
+	const ESpoutReceiveAlpha SessionAlpha = Receiver->EstablishedAlpha;
 	const bool bAsyncRequested = Receiver->bAsyncReceiveRequested;
 	// Accepted: record who uses the session (and the compatible output target), only now, so a refused call never
 	// keeps a session from being released by the placeable actors.
@@ -1636,7 +1662,7 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	}
 	FSpoutSession::Get().MarkQueued(Token);
 	ENQUEUE_RENDER_COMMAND(SpoutRecvCmd)(
-		[Token, Receiver, TextureResource, OutputResource, OutputIdentity, W, H, SharedHandle, Format, PixelFormat, StreamPixelFormat, bDecodeSrgb, bUseGPUPath, bAsyncRequested, QueuedWork, PreviousOutputReservation](FRHICommandListImmediate& RHICmdList)
+		[Token, Receiver, TextureResource, OutputResource, OutputIdentity, W, H, SharedHandle, Format, PixelFormat, StreamPixelFormat, bDecodeSrgb, bUseGPUPath, bAsyncRequested, QueuedWork, PreviousOutputReservation, SessionAlpha](FRHICommandListImmediate& RHICmdList)
 		{
 			if (!FSpoutSession::Get().IsCurrent(Token))
 			{
@@ -1710,6 +1736,19 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the sRGB decode pass could not be recorded for this frame."), *Receiver->Name.ToString());
 				}
 			}
+			if (SessionAlpha != ESpoutReceiveAlpha::Use && PreviousFrame != Receiver->ReceivedFrameNumber)
+			{
+				// Once per new frame, after every path above wrote it and before the output target copies it. Recorded
+				// behind the upload of the CPU readback, so it applies to the uploaded frame.
+				const SpoutRHIState::FCopyBracket TextureBracket = SpoutRHIState::GetCopyBracket(SpoutRHIState::EResourceRole::ReceiverTexture);
+				const SpoutSendConvert::EReceivedAlphaOp AlphaOp = SessionAlpha == ESpoutReceiveAlpha::Invert
+					? SpoutSendConvert::EReceivedAlphaOp::Invert : SpoutSendConvert::EReceivedAlphaOp::Ignore;
+				if (!SpoutSendConvert::ApplyReceivedAlpha(RHICmdList, TextureRHI, TextureBracket.EntryBefore, TextureBracket.ExitAfter, AlphaOp)
+					&& Receiver->OpenLogThrottle.ShouldLog())
+				{
+					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the alpha pass could not be recorded for this frame."), *Receiver->Name.ToString());
+				}
+			}
 			if (PreviousFrame != Receiver->ReceivedFrameNumber) Receiver->ReceivedFrame = TextureRHI;
 			for (auto It = Receiver->DestinationDeliveries.CreateIterator(); It; ++It)
 			{
@@ -1778,6 +1817,7 @@ FString FSpoutReceiver::DescribeResult(ESpoutReceiveResult Result)
 	case ESpoutReceiveResult::TextureFailed: return TEXT("Refused: the texture the stream is received into could not be created (see the Output Log).");
 	case ESpoutReceiveResult::StreamQueueFull: return TEXT("Refused: this stream already has r.Spout.MaxPendingPerStream receive calls queued in this frame. Each consumer makes one call: raise the limit for more consumers of one stream.");
 	case ESpoutReceiveResult::OtherGpu: return TEXT("Refused: the sender's texture is on another graphics card than Unreal's. Spout shares textures on one GPU only: run the sending application on the same GPU.");
+	case ESpoutReceiveResult::AlphaConflict: return TEXT("Refused: this receiver session uses another Alpha option, fixed until Close Receiver.");
 	default: return FString();
 	}
 }
@@ -1818,6 +1858,8 @@ FSpoutReceiverSessionState FSpoutReceiver::GetSessionState(const FName SpoutName
 		Info.bAsyncReceive = Entry->bAsyncReceiveRequested;
 		Info.bColorSpaceEstablished = Entry->bColorSpaceEstablished;
 		Info.ColorSpace = Entry->EstablishedColorSpace;
+		Info.bAlphaEstablished = Entry->bAlphaEstablished;
+		Info.Alpha = Entry->EstablishedAlpha;
 		Info.ManagedConsumers = Entry->ManagedConsumers.Num();
 		Info.bUnmanagedConsumer = Entry->bUnmanagedConsumer;
 	}

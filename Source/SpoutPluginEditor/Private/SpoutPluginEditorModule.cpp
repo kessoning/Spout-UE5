@@ -4,7 +4,7 @@
 
 /**
  * Adds a "Spout" category to the Place Actors panel holding the Spout Sender and Spout Receiver actors, gives both
- * classes the plugin's icon, tells the runtime module which level viewport a Spout Sender actor sends while it sends in
+ * classes and the Spout Camera Sender component the Spout icon, tells the runtime module which level viewport a Spout Sender actor sends while it sends in
  * the editor, and has those actors say in their Status when the editor pauses them (no Realtime level viewport, or
  * Unreal in the background with Use Less CPU when in Background on). Editor only; nothing here is part of a packaged
  * game.
@@ -27,7 +27,9 @@
 #include "Misc/EngineVersionComparison.h"
 #include "Slate/SceneViewport.h"
 #include "Widgets/SViewport.h"
+#include "SpoutCameraSenderComponent.h"
 #include "SpoutModule.h"
+#include "UObject/UObjectIterator.h"
 #include "SpoutSenderActor.h"
 #include "SpoutReceiverActor.h"
 #include "SpoutEditorPauseCause.h"
@@ -129,6 +131,10 @@ private:
 		int32 Paused = 0;
 		for (TActorIterator<ASpoutSenderActor> It(World); It; ++It) Paused += It->ShowPausedInEditor(bFromBackground) ? 1 : 0;
 		for (TActorIterator<ASpoutReceiverActor> It(World); It; ++It) Paused += It->ShowPausedInEditor(bFromBackground) ? 1 : 0;
+		for (TObjectIterator<USpoutCameraSenderComponent> It; It; ++It)
+		{
+			if (It->GetWorld() == World) Paused += It->ShowPausedInEditor(bFromBackground) ? 1 : 0;
+		}
 		if (Paused > 0 && bFromBackground)
 		{
 			// Once per editor session: it happens at every switch to another application.
@@ -166,16 +172,19 @@ private:
 	{
 		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("SpoutPlugin"));
 		if (!Plugin.IsValid()) return;
-		const FString Icon = Plugin->GetBaseDir() / TEXT("Resources/Icon128.png");
+		// Flat white vector marks, like the editor's own class icons, so they sit on the Outliner's rows without a
+		// background of their own. Icon128.png stays the plugin's icon in the Plugins window.
+		const FString Icon16Path = Plugin->GetBaseDir() / TEXT("Resources/Spout_16.svg");
+		const FString Icon64Path = Plugin->GetBaseDir() / TEXT("Resources/Spout_64.svg");
 		Style = MakeShared<FSlateStyleSet>(TEXT("SpoutPluginEditorStyle"));
 		const FVector2D Icon16(16.0, 16.0);
 		const FVector2D Icon64(64.0, 64.0);
-		for (const TCHAR* ClassName : { TEXT("SpoutSenderActor"), TEXT("SpoutReceiverActor") })
+		for (const TCHAR* ClassName : { TEXT("SpoutSenderActor"), TEXT("SpoutReceiverActor"), TEXT("SpoutCameraSenderComponent") })
 		{
-			Style->Set(*FString::Printf(TEXT("ClassIcon.%s"), ClassName), new FSlateImageBrush(Icon, Icon16));
-			Style->Set(*FString::Printf(TEXT("ClassThumbnail.%s"), ClassName), new FSlateImageBrush(Icon, Icon64));
+			Style->Set(*FString::Printf(TEXT("ClassIcon.%s"), ClassName), new FSlateVectorImageBrush(Icon16Path, Icon16));
+			Style->Set(*FString::Printf(TEXT("ClassThumbnail.%s"), ClassName), new FSlateVectorImageBrush(Icon64Path, Icon64));
 		}
-		Style->Set(TEXT("SpoutPlugin.PlacementCategory"), new FSlateImageBrush(Icon, Icon16));
+		Style->Set(TEXT("SpoutPlugin.PlacementCategory"), new FSlateVectorImageBrush(Icon16Path, Icon16));
 		FSlateStyleRegistry::RegisterSlateStyle(*Style);
 	}
 

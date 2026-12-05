@@ -4,6 +4,40 @@ Hey! These are my casual, plain-English notes on what I've been changing in the 
 
 ---
 
+## DECEMBER 2026 UPDATES
+
+I started on the next version, 1.2.0, and it's all about how the picture looks once it leaves Unreal. It isn't out
+yet: these notes are what's working on my machine so far.
+
+The thing people asked about most: other apps showing your Unreal stream as see-through, or not at all. Unreal leaves
+the "transparency" part of the picture empty, and a lot of apps take that literally. Senders now have an Alpha
+setting, and a Spout Sender you place from now on makes the picture solid by default. The ones already in your levels
+stay exactly as they were, and so do your Blueprints, so nothing changes under your feet.
+
+There's a new Output section on the Spout Sender with a few more knobs. You can send 8-bit, which is the format every
+app understands (some, like OBS, reportedly only take 8-bit), or high-precision 16-bit. You can ask for the colours
+Unreal shows on screen, so a high-quality render target no longer looks too dark in TouchDesigner or Resolume. You can
+also shrink or resize the picture, flip it upside down for apps that want it that way, and cap how many frames per
+second go out, which saves work when the other app doesn't need every frame. Leave everything as it is and the sender
+works exactly like before, with no extra cost. Blueprint users get the same options in a new "Spout Sender With
+Options" node.
+
+My favourite new bit: camera senders. Set a Spout Sender to send from a camera, or add a "Spout Camera Sender" to a
+Cine Camera, and that camera's view goes out over Spout. It follows the camera's lens, zoom, focus and look settings,
+at whatever size you pick, and you can choose which objects it sees. Fair warning: it draws your scene a second time,
+so it costs about as much as a second screen would. The frame cap helps here too.
+
+Senders can also be paused now: the stream stays up and the other app keeps showing the last picture, instead of
+losing the connection. And on the receiving side, Unreal can ignore or flip the transparency of what it receives.
+
+A small one that bugged me: the Spout actors had a chunky black square as their icon in the Outliner. They now get a
+clean white Spout logo that blends in with Unreal's own icons, and the new camera sender gets it too.
+
+I tested all of this on my laptop with Unreal 5.6 to 5.9. My desktop is out of action for now, so the older versions
+(5.3 to 5.5) still have to be checked before this goes out.
+
+---
+
 ## NOVEMBER 2026 UPDATES
 
 This is the big one: the plugin's first proper release, version 1.0.0, is out. It's a free download on GitHub for

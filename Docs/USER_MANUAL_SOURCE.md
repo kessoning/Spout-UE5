@@ -6,12 +6,12 @@ that document as a chapter. The included documents are the same pages shipped an
 manual and the documentation cannot say different things.
 
 - Plugin: SpoutPlugin (Spout Plugin)
-- Version: 1.1.0 (must match `SpoutPlugin.uplugin`; `Scripts/Validate-Documentation.ps1` fails the
+- Version: 1.2.0 (must match `SpoutPlugin.uplugin`; `Scripts/Validate-Documentation.ps1` fails the
   release when it does not)
 - Engine target: Unreal Engine 5.3 - 5.9 (Win64)
 - Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutPluginEditor (Editor)
 - Platform: Windows 64-bit, DirectX 12 RHI
-- Documentation date: 2026-11-30
+- Documentation date: 2026-12-04
 
 ---
 
@@ -43,7 +43,7 @@ Three ways to use it:
 - **Drag-and-drop actors.** Place a Spout Sender or a Spout Receiver from the Place Actors panel (category Spout) and
   press Play. The receiver shows the stream on its own unlit screen, sized to the stream. With Send In Editor or
   Receive In Editor, and the project's Startup Policy at Editor and Play, they also stream while the level is
-  edited.
+  edited. A Spout Camera Sender component, added to a camera, sends that camera's view by itself.
 - **Blueprint nodes.** Spout Sender, Spout Receiver With Material, Close Sender, Close Receiver and the other nodes in
   the Spout category, for full control from any Blueprint.
 - **C++.** The same functions and actors from your own C++ code.
@@ -52,14 +52,16 @@ The plugin's settings are in Edit > Project Settings > Plugins > Spout: the star
 actors get, the access wait and the stream and memory limits.
 
 The sender has three sources: Game Viewport Only (the default: the game view without the editor around it),
-Game Viewport (Whole Window) and Texture Render Target 2D.
+Game Viewport (Whole Window) and Texture Render Target 2D. The Spout Sender actor has a fourth, Camera, which renders a
+camera's view for the stream. Output options change how frames are published: alpha, 8-bit or 16-bit float, sRGB or
+linear values, size, vertical flip and a frame-rate cap.
 
 The technical problem it solves: Spout shares DirectX 11 textures, while Unreal Engine 5 runs on the DirectX 12 RHI.
 The plugin bridges Unreal's D3D12 textures to Spout's D3D11 shared textures on the GPU. You do not interact with this
 directly; it is why DirectX 12 is required and why the plugin is Windows-only.
 
 What it does not do: it is not a video codec, not a network streaming solution and not a colour-management system.
-It does not apply gamma or colour correction when sending.
+It applies no gamma or colour change when sending, unless an output option asks for the sRGB encode or decode.
 
 ## Requirements
 
@@ -84,8 +86,10 @@ These rules apply everywhere in the plugin; the chapters that follow explain the
   nothing is published or received for that frame. Unsupported formats are never reinterpreted as B8G8R8A8, and no
   conversion is invented, because advertising a layout the source does not have produces silently garbled frames
   instead of an honest failure.
-- **Sending changes no pixels.** The sender copies the bytes unchanged. Every 8-bit source is published as plain
-  `_UNORM`, never `_UNORM_SRGB`, because Spout's OpenGL receivers refuse `_UNORM_SRGB`.
+- **Sending changes no pixels unless asked.** With the default output options the sender copies the bytes unchanged.
+  Every 8-bit source is published as plain `_UNORM`, never `_UNORM_SRGB`, because Spout's OpenGL receivers refuse
+  `_UNORM_SRGB`. Output options can make alpha opaque or invert it, publish 8-bit or 16-bit float, encode linear
+  values as sRGB display values (what the viewport shows) or decode them, scale, flip and cap the frame rate.
 - **Receiving: the Color Space setting.** The receive functions take an `ESpoutColorSpace ColorSpace` parameter (the
   actor's Color Space setting), with the values ESpoutColorSpace: Auto, sRGB and Linear. Auto follows the format convention: 8-bit decodes as sRGB, while 10-bit and 16-bit
   float are read as linear. Linear applies no decoding, for an 8-bit sender of linear values (such as a Force Linear
@@ -129,12 +133,12 @@ see them.
 ```
 SpoutPlugin.uplugin
 Source/SpoutPlugin/          runtime module: public API (Public/), implementation (Private/)
-Source/SpoutPluginShaders/   runtime module: global shaders (10-bit sRGB decode)
+Source/SpoutPluginShaders/   runtime module: global shaders (10-bit sRGB decode, send options, receive alpha)
 Source/SpoutPluginEditor/    editor module: Place Actors registration, editor streams
 Source/ThirdParty/Spout/     Spout SDK headers, Spout.lib, Spout.dll
 Shaders/                     shader source
 Content/                     examples and the receiver actor's screen material
-Resources/                   plugin icon
+Resources/                   plugin icon, and the editor's icons of the Spout actors and component
 Docs/                        documentation and this manual
 ```
 

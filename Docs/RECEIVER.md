@@ -114,6 +114,19 @@ cannot tell the receiver which one it is. Auto follows the Spout convention that
 gamma-encoded, which is correct for an sRGB source. For a sender that publishes linear 8-bit data,
 such as a Force Linear Gamma render target, set Color Space to Linear.
 
+## Alpha (since 1.2.0)
+
+The Alpha pin of both receive nodes (advanced) and the Spout Receiver actor's **Alpha** decide what happens to the
+alpha of each received frame: **Use** (the default) keeps it, **Ignore** makes it 1 (opaque), for senders whose alpha
+is not an opacity, and **Invert** makes it 1 - alpha, for a sender that publishes inverse opacity (a Scene Capture's,
+for example). Ignore and Invert rewrite the alpha of each new frame in the received texture with one small GPU pass,
+so the material and the Optional Output Render Target get it too; the colour is not touched.
+
+Alpha belongs to the receiver session, like Color Space: the first accepted receive for a name decides it, and a call
+asking for another one is refused as Alpha Conflict until Close Receiver. A Spout Receiver actor sharing a stream with
+another consumer joins the settings in effect and says so in its Status. A sender can also fix alpha at the source
+with its own Alpha option (see the [sender guide](SENDER.md#output-options-since-120)).
+
 ## Shared-texture access
 
 Each copy takes Spout's cross-process access lock for the shared texture, so a frame is never read

@@ -48,14 +48,48 @@ pixels between them, chosen once per process:
 
 - GPU and CPU receiver paths accept BGRA8, RGBA8, RGB10A2 and RGBA16F, including supported
   typeless aliases. Sources must be single-mip, single-sample 2D textures. Other layouts are refused.
-- No tone mapping, exposure correction or gamut conversion is performed, and the sender converts
-  no pixel values. The sender publishes every 8-bit source as plain `_UNORM` (`B8G8R8A8_UNORM` or
+- No tone mapping, exposure correction or gamut conversion is performed. Without output options (below) the sender
+  converts no pixel values. The sender publishes every 8-bit source as plain `_UNORM` (`B8G8R8A8_UNORM` or
   `R8G8B8A8_UNORM`) with its bytes and alpha unchanged, and never publishes `_UNORM_SRGB`, which
   Spout 2.007's OpenGL receivers (the Spout Demo Receiver 2.007.015 among them) refuse. RGB10A2 and
   RGBA16F render targets store linear values and are published unchanged. The viewport sender
   publishes the back buffer unchanged: by default in Unreal Engine 5 that is `R10G10B10A2_UNORM`
   holding display (sRGB-encoded) values, with the alpha Unreal wrote (0 in a standard scene; it is
   sent as it is, not made opaque).
+- Output options (since 1.2.0; Spout Sender With Options, the Spout Sender actor's Output section, the Spout Camera
+  Sender) are applied by one GPU pass per published frame for that name, into a plugin texture of the output's size
+  and format that is then published like a render target:
+  - With every option at its default no pass runs and nothing changes. Any other value costs the pass and one more
+    texture of the output's size (counted in `r.Spout.MaxRetainedMiB`, released when the options go back to the
+    defaults or the name closes). Measured on one RTX 5080 laptop (UE 5.8,
+    D3D12 timestamp queries, medians of 100), the pass took about as long as a plain copy of the frame: 12 µs at
+    1920x1080 and 40 to 41 µs at 3840x2160 into 8-bit (a copy: 11 and 36 µs), 8 and 27 µs for a 50% reduction, and
+    16 and 64 µs for a 10-bit frame decoded into 16-bit float. Qualify it in your own workload. On a viewport source the pass reads a copy of
+    the viewport: Game Viewport Only already makes one; Game Viewport (Whole Window) makes one for its names with
+    options, because a back buffer cannot be read by a shader.
+  - Colour conversion uses the exact sRGB curve (IEC 61966-2-1) in 32-bit float. Encoding clamps negative values to 0;
+    an 8-bit or 10-bit output clamps to 1, a 16-bit float output keeps values above 1. Which values a source holds is
+    the plugin's convention (display: viewports and 8-bit sRGB render targets; linear: everything else); a render
+    target whose content breaks it (display values in a 16-bit float target, for example) needs the Color option set
+    to match. HDR back buffers (PQ, scRGB) are treated as display values and are not decoded.
+  - An 8-bit sRGB render target is read through its sRGB view, which the graphics card decodes. That decode is within
+    half an 8-bit step of the exact curve (0.43 of a step at worst, measured on an RTX 5080), so a 16-bit float output
+    of such a source carries the card's decode; an 8-bit display output gives back every source byte exactly.
+  - A reduction (Output Size below the source) averages up to 8 x 8 bilinear samples per pixel; an enlargement is
+    bilinear. A Fixed Size of another aspect ratio stretches the picture.
+  - A frame skipped by Max Frame Rate is not copied (a camera sender does not render it either); the call still
+    returns true. Frames may come up to 40% of an interval early, so a game whose frame times jitter is not capped
+    below the rate asked for.
+  - A Game Viewport (Whole Window) name whose options start or stop changing its frames is published again: its plain
+    frames go through the viewport path and its converted frames through the render-target path, and one name stays
+    on one path.
+- Receive Alpha (since 1.2.0): Ignore and Invert rewrite only the alpha of each new received frame, in place, with
+  fixed-function blending (one small pass); RGB10A2 keeps its 2-bit alpha codes (inverted code by code). One Alpha per
+  receiver session, like the colour interpretation.
+- The camera sender (since 1.2.0) renders the scene again, at its own resolution, with a Scene Capture 2D: Final Color
+  (with tone curve), linear 16-bit float, with temporal history kept between its renders. What it shows follows the
+  Scene Capture's own rules (show flags, post-process volumes, Show Only and Hidden lists); a Scene Capture is not
+  always identical to the main viewport (some screen-space effects and the HUD and UMG widgets are not in it).
 - Spout 2.007 carries a frame's format, size, handle and a free-text description, and no colour
   information. A 10-bit frame of display values (a viewport) and one of linear values (a render
   target) look the same to a receiver, and Auto does not guess from pixel values or names.

@@ -21,6 +21,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/ScopeExit.h"
 #include "RenderingThread.h"
+#include "TextureResource.h"
 #include "UObject/StrongObjectPtr.h"
 #include "Widgets/SWidget.h"
 
@@ -304,6 +305,86 @@ bool FSpoutEditorStreamsLevelClosed::RunTest(const FString&)
 		// The level closes without deleting its actors first, as when the editor opens another level.
 	}
 	TestFalse(TEXT("closing the level closes its stream"), IsSending(Name));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutEditorStreamsReceiverAlpha, "SpoutPlugin.EditorStreams.ReceiverAlphaChangeKeepsThePicture", EditorStreamTestFlags)
+bool FSpoutEditorStreamsReceiverAlpha::RunTest(const FString&)
+{
+	// Changing Alpha on a receiving actor reopens its session. The screen must show the picture again, with the new
+	// alpha in the received texture and in Applied Settings, also while the sender is paused (a paused sender stays
+	// published, so the reopened session gets its last frame).
+	ExpectContextWarning(*this);
+	FScopedStartupPolicy Policy(ESpoutStartupPolicy::EditorAndPlay);
+	FScopedWorld Editor(EWorldType::Editor);
+	constexpr int32 W = 64, H = 32;
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(USpoutBPFunctionLibrary::CreateTextureRenderTarget2D(W, H, PF_B8G8R8A8, true));
+	TStrongObjectPtr<UTextureRenderTarget2D> Output(USpoutBPFunctionLibrary::CreateTextureRenderTarget2D(W, H, PF_B8G8R8A8, true));
+	if (!TestNotNull(TEXT("source target"), Source.Get()) || !TestNotNull(TEXT("output target"), Output.Get())) return false;
+	Source->ClearColor = FLinearColor(0.8f, 0.4f, 0.2f, 0.5f); // half alpha, so Use, Ignore and Invert all differ
+	Source->UpdateResourceImmediate(true);
+	auto ReadFirst = [](UTextureRenderTarget2D* Target)
+	{
+		TArray<FColor> Pixels;
+		FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
+		return Resource && Resource->ReadPixels(Pixels) && Pixels.Num() > 0 ? Pixels[0] : FColor(0, 0, 0, 0);
+	};
+	const FColor Sent = ReadFirst(Source.Get());
+
+	const FName Name(TEXT("SpoutEditorTest_ReceiverAlpha_3b8e"));
+	ASpoutSenderActor* Sender = SpawnRenderTargetSender(Editor.World, Name, Source.Get());
+	ASpoutReceiverActor* Receiver = Editor.World->SpawnActor<ASpoutReceiverActor>();
+	if (!TestNotNull(TEXT("sender placed"), Sender) || !TestNotNull(TEXT("receiver placed"), Receiver)) return false;
+	Receiver->SenderName = Name;
+	Receiver->bReceiveInEditor = true;
+	Receiver->OutputRenderTarget = Output.Get();
+
+	auto ShowsPicture = [Receiver]()
+	{
+		UMaterialInstanceDynamic* Display = Receiver->GetDisplayMaterialInstance();
+		UTexture2D* Received = Receiver->GetReceivedTexture();
+		return Receiver->State == ESpoutReceiverActorState::Receiving && Display && Received
+			&& Display->K2_GetScalarParameterValue(TEXT("HasSignal")) == 1.f
+			&& Display->K2_GetTextureParameterValue(Receiver->TextureParameterName) == Received;
+	};
+	auto Matches = [&](ESpoutReceiveAlpha Alpha)
+	{
+		const FColor Got = ReadFirst(Output.Get());
+		const int32 WantA = Alpha == ESpoutReceiveAlpha::Use ? Sent.A : Alpha == ESpoutReceiveAlpha::Ignore ? 255 : 255 - Sent.A;
+		return Got.R == Sent.R && Got.G == Sent.G && Got.B == Sent.B && FMath::Abs(Got.A - WantA) <= 1;
+	};
+	auto Settle = [&](ESpoutReceiveAlpha Alpha)
+	{
+		for (int32 Attempt = 0; Attempt < 300; ++Attempt)
+		{
+			Step(Sender, Receiver);
+			if (USpoutBPFunctionLibrary::GetSpoutReceiverSessionInfo(Name).Alpha == Alpha && ShowsPicture() && Matches(Alpha)) return true;
+			FPlatformProcess::Sleep(0.005f);
+		}
+		return false;
+	};
+
+	if (!TestTrue(*FString::Printf(TEXT("receiving with Alpha Use first (status: %s)"), *Receiver->Status), Settle(ESpoutReceiveAlpha::Use))) return false;
+	for (const bool bPaused : { false, true })
+	{
+		Sender->SetPaused(bPaused);
+		for (const ESpoutReceiveAlpha Alpha : { ESpoutReceiveAlpha::Invert, ESpoutReceiveAlpha::Ignore, ESpoutReceiveAlpha::Use })
+		{
+			const FString What = FString::Printf(TEXT("%s%s"), *UEnum::GetDisplayValueAsText(Alpha).ToString(), bPaused ? TEXT(", sender paused") : TEXT(""));
+			Receiver->Alpha = Alpha;
+			const bool bSettled = Settle(Alpha);
+			const FColor Got = ReadFirst(Output.Get());
+			TestTrue(*FString::Printf(TEXT("%s: the screen shows the picture with the new alpha (status: %s; sent %s, got %s)"),
+				*What, *Receiver->Status, *Sent.ToString(), *Got.ToString()), bSettled);
+			const bool bNamed = Alpha == ESpoutReceiveAlpha::Use
+				? !Receiver->AppliedSettings.Contains(TEXT("Alpha"))
+				: Receiver->AppliedSettings.Contains(FString::Printf(TEXT("Alpha %s"), *UEnum::GetDisplayValueAsText(Alpha).ToString()));
+			TestTrue(*FString::Printf(TEXT("%s: Applied Settings says so (%s)"), *What, *Receiver->AppliedSettings), bNamed);
+		}
+	}
+	Receiver->Destroy();
+	Sender->Destroy();
+	FlushRenderingCommands();
 	return true;
 }
 #endif

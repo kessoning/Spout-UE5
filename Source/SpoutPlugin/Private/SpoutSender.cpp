@@ -18,6 +18,8 @@
 #include "SpoutRHIState.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutModule.h"
+#include "SpoutSendConversion.h"
+#include "SpoutSendConvert.h"
 #include "SpoutSession.h"
 #include "SpoutSubsystem.h"
 #include "SpoutValidation.h"
@@ -167,6 +169,154 @@ namespace
 
 	bool EnsureSharedSenderTexture(FSpoutSharedSender& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context);
 	ComPtr<ID3D11Texture2D> GetWrappedResource(FSpoutSharedSender& Sender, ID3D12Resource* NativeResource, SpoutRHIState::EWrapState WrapState);
+
+	/** Game thread: the frame-rate cap of each name that has one (FSpoutSendOptions::MaxFrameRate). */
+	TMap<FName, FSpoutFramePacer>& FramePacers()
+	{
+		static TMap<FName, FSpoutFramePacer> Pacers;
+		return Pacers;
+	}
+
+	/**
+	 * Game thread: whether each Game Viewport (Whole Window) name was last sent with options that convert. Its plain
+	 * frames are the back buffer itself, sent on the viewport path, and its converted frames a plugin texture, sent on
+	 * the render-target path; one name stays on one path, so a change between the two closes the name first.
+	 */
+	TMap<FName, bool>& WholeWindowConversion()
+	{
+		static TMap<FName, bool> Conversion;
+		return Conversion;
+	}
+
+	FSpoutLogThrottle GConvertLogThrottle(5.0);
+
+	/** Game thread: the names whose last send had output options that convert. */
+	TSet<FName>& ConvertingNames()
+	{
+		static TSet<FName> Names;
+		return Names;
+	}
+
+	/**
+	 * Game thread, at each send: a name whose options stop converting gives back its conversion texture and the budget it
+	 * reserved, behind the frames already queued, instead of keeping them until it closes.
+	 */
+	void NoteConversion(FName SpoutName, bool bConverts)
+	{
+		if (bConverts)
+		{
+			ConvertingNames().Add(SpoutName);
+			return;
+		}
+		if (ConvertingNames().Remove(SpoutName) > 0)
+		{
+			ENQUEUE_RENDER_COMMAND(SpoutReleaseSendConvert)([SpoutName](FRHICommandListImmediate&)
+			{
+				if (const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Sender))
+				{
+					Entry->SendConvertTexture.SafeRelease();
+					Entry->SendConvertReservation.Reset();
+					Entry->SendConvertLogged.Reset();
+				}
+			});
+		}
+	}
+
+	/**
+	 * Render thread: a send's output options applied to Source for one name (SpoutSendConversion.h). Returns what to
+	 * publish: Source itself when the options change nothing for this source, the name's conversion texture once the pass
+	 * is recorded, or null when nothing can be published this frame (the reason is logged, throttled). Source is in
+	 * SourceBefore when called and in SRVMask afterwards if the pass ran.
+	 */
+	FTextureRHIRef ConvertForSend(const FSpoutStreamToken& Token, const FTextureRHIRef& Source, ERHIAccess SourceBefore,
+		const FSpoutSendOptions& Options, SpoutSendConversion::ESource SourceKind, FRHICommandListImmediate& RHICmdList)
+	{
+		check(IsInRenderingThread());
+		if (!Source.IsValid())
+		{
+			return nullptr;
+		}
+		const FRHITextureDesc& SourceDesc = Source->GetDesc();
+		const SpoutSendConversion::FPlan Plan = SpoutSendConversion::Resolve(Options, SourceKind, SourceDesc.Format,
+			EnumHasAnyFlags(SourceDesc.Flags, ETextureCreateFlags::SRGB), SourceDesc.Extent);
+		if (!Plan.bConvert)
+		{
+			return Source;
+		}
+		TSharedPtr<FSpoutSharedSender> Entry;
+		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Entry = FSpoutSenderRegistry::Get().FindOrAdd(Token.Name, ESpoutType::Sender); }) || !Entry)
+		{
+			return nullptr;
+		}
+		const SpoutValidation::EResult SizeResult = SpoutValidation::ValidateDimensions(Plan.OutputSize.X, Plan.OutputSize.Y);
+		if (SizeResult != SpoutValidation::EResult::Ok)
+		{
+			if (GConvertLogThrottle.ShouldLog())
+			{
+				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the output size %dx%d is not allowed (%s); nothing was published. Check Output Size in its options."),
+					*Token.Name.ToString(), Plan.OutputSize.X, Plan.OutputSize.Y, SpoutValidation::ToString(SizeResult));
+			}
+			return nullptr;
+		}
+		FTextureRHIRef& Output = Entry->SendConvertTexture;
+		if (!Output.IsValid() || Output->GetDesc().Extent != Plan.OutputSize || Output->GetDesc().Format != Plan.OutputFormat)
+		{
+			// Released with its last use already recorded: the RHI keeps a texture alive until the GPU is done with it.
+			Output.SafeRelease();
+			Entry->SendConvertReservation.Reset();
+			int64 Bytes = 0;
+			if (!SpoutLimits::FrameBytes(Plan.OutputSize.X, Plan.OutputSize.Y, Plan.OutputFormat, Bytes))
+			{
+				return nullptr;
+			}
+			TSharedPtr<FSpoutResourceReservation, ESPMode::ThreadSafe> Reservation = FSpoutResourceReservation::TryReserve(Bytes);
+			if (!Reservation)
+			{
+				if (GConvertLogThrottle.ShouldLog())
+				{
+					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the retained-memory budget (r.Spout.MaxRetainedMiB) has no room for the %dx%d frame its output options need; nothing is published until it has."),
+						*Token.Name.ToString(), Plan.OutputSize.X, Plan.OutputSize.Y);
+				}
+				return nullptr;
+			}
+			// Render-targetable for the pass, which also makes the RHI track its state for the send's copy bracket.
+			const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("SpoutSendConvert"), Plan.OutputSize.X, Plan.OutputSize.Y, Plan.OutputFormat)
+				.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable)
+				.SetInitialState(ERHIAccess::SRVMask);
+#if UE_VERSION_OLDER_THAN(5, 4, 0)
+			Output = RHICreateTexture(Desc); // UE 5.3 has no command-list CreateTexture
+#else
+			Output = RHICmdList.CreateTexture(Desc);
+#endif
+			if (!Output.IsValid())
+			{
+				return nullptr;
+			}
+			Entry->SendConvertReservation = Reservation;
+		}
+		const FString Description = SpoutSendConversion::Describe(Plan);
+		if (Entry->SendConvertLogged != Description)
+		{
+			Entry->SendConvertLogged = Description;
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout sender '%s': publishing %s (output options)."), *Token.Name.ToString(), *Description);
+		}
+		if (!SpoutSendConvert::Convert(RHICmdList, Source, SourceBefore, Output, ERHIAccess::Unknown, ERHIAccess::SRVMask, Plan.Params))
+		{
+			if (GConvertLogThrottle.ShouldLog())
+			{
+				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the output options' pass could not be recorded; this frame was not published."), *Token.Name.ToString());
+			}
+			return nullptr;
+		}
+		return Output;
+	}
+
+	/** One name of a viewport send whose options convert, with the options it was queued with. */
+	struct FSpoutConvertedSend
+	{
+		FSpoutStreamToken Token;
+		FSpoutSendOptions Options;
+	};
 
 	/** One resolved publication target: the entry that owns the protocol state, and its texture. */
 	struct FSpoutSendDestination
@@ -952,7 +1102,8 @@ namespace
 		{
 		}
 
-		bool QueueSend(const FSpoutStreamToken& Token)
+		/** Options: the name's output options, or null for none; kept per name until the next send of that name. */
+		bool QueueSend(const FSpoutStreamToken& Token, const FSpoutSendOptions* Options)
 		{
 			if (!Token.IsSet() || Token.Name.IsNone())
 			{
@@ -999,6 +1150,14 @@ namespace
 				// through it.
 				TargetWindow = WindowPtr;
 				CropRect = ViewportRect;
+				if (Options && SpoutSendConversion::MayConvert(*Options, SpoutSendConversion::ESource::Viewport))
+				{
+					ConvertOptions.Add(Token.Name, *Options);
+				}
+				else
+				{
+					ConvertOptions.Remove(Token.Name);
+				}
 			}
 
 			PendingSenders.Add(Token);
@@ -1018,6 +1177,10 @@ namespace
 		{
 			check(IsInGameThread());
 			const bool bWasPending = PendingSenders.Remove(SpoutName);
+			{
+				FScopeLock Lock(&WindowMutex);
+				ConvertOptions.Remove(SpoutName);
+			}
 			if (OpenNames.Remove(SpoutName) > 0 && OpenNames.Num() == 0 && SpoutLimits::DevReleaseViewportTextures())
 			{
 				// The producers are process-wide statics: the pointer outlives the command.
@@ -1136,6 +1299,7 @@ namespace
 
 			FScopeLock Lock(&WindowMutex);
 			TargetWindow = nullptr;
+			ConvertOptions.Reset();
 		}
 
 		/** Releases the cached back-buffer wraps. Must run after the render-command flush. */
@@ -1210,8 +1374,11 @@ namespace
 				if (CropLoggedSize == FIntPoint::ZeroValue || Now - CropPendingSince >= CropLogSettleSeconds)
 				{
 					CropLoggedSize = Rect.Size();
+					const TCHAR* Source = Target == ESpoutViewportTarget::LevelEditor
+						? (bCropToViewport ? TEXT("the level editor's viewport") : TEXT("the level editor's window"))
+						: (bCropToViewport ? TEXT("Game Viewport Only") : TEXT("Game Viewport (Whole Window), for its output options,"));
 					UE_LOG(LogSpoutPlugin, Log, TEXT("Spout: %s sends %dx%d at (%d, %d) of a %dx%d back buffer (%s)."),
-						Target == ESpoutViewportTarget::LevelEditor ? TEXT("the level editor's viewport") : TEXT("Game Viewport Only"),
+						Source,
 						Rect.Width(), Rect.Height(), Rect.Min.X, Rect.Min.Y, Extent.X, Extent.Y, GetPixelFormatString(Format));
 				}
 			}
@@ -1408,11 +1575,44 @@ namespace
 						return;
 					}
 
+					// Names whose output options convert get a frame of their own (the pass, then a send of one name);
+					// the others share the plain send of the viewport's image, as before.
+					TArray<FSpoutConvertedSend> ConvertedSends;
+					{
+						FScopeLock Lock(&WindowMutex);
+						if (ConvertOptions.Num() > 0)
+						{
+							TokensToSend.RemoveAll([this, &ConvertedSends](const FSpoutStreamToken& Token)
+							{
+								const FSpoutSendOptions* Options = ConvertOptions.Find(Token.Name);
+								if (Options)
+								{
+									ConvertedSends.Add({ Token, *Options });
+								}
+								return Options != nullptr;
+							});
+						}
+					}
+
 					const FTextureRHIRef BackBufferCopy = BackBuffer;
 
 					ENQUEUE_RENDER_COMMAND(SpoutViewportSend)(
-						[this, TokensToSend = MoveTemp(TokensToSend), BackBufferCopy, RectToSend](FRHICommandListImmediate& RHICmdList)
+						[this, TokensToSend = MoveTemp(TokensToSend), ConvertedSends = MoveTemp(ConvertedSends), BackBufferCopy, RectToSend](FRHICommandListImmediate& RHICmdList)
 						{
+							// Each converted name: its pass from the viewport's copy, then a send of that name alone (like a
+							// render target's, on the name's own slot or asynchronous sender).
+							auto SendConverted = [&ConvertedSends, &RHICmdList](const FTextureRHIRef& ViewportImage)
+							{
+								for (const FSpoutConvertedSend& Converted : ConvertedSends)
+								{
+									const FTextureRHIRef Output = ConvertForSend(Converted.Token, ViewportImage, ERHIAccess::SRVMask, Converted.Options,
+										SpoutSendConversion::ESource::Viewport, RHICmdList);
+									if (Output.IsValid())
+									{
+										SendTextureOnRenderThread(MakeArrayView(&Converted.Token, 1), Output, false, RHICmdList, nullptr, nullptr, nullptr);
+									}
+								}
+							};
 							// Every queued sender publishes the same back buffer, so they share one
 							// transition, one flush and one acquire scope. Tokens that went stale
 							// between the present and this command running are dropped inside.
@@ -1429,30 +1629,47 @@ namespace
 								const FTextureRHIRef Cropped = CropBackBufferOnRenderThread(RHICmdList, BackBufferCopy, RectToSend);
 								if (Cropped.IsValid())
 								{
-									SendTextureOnRenderThread(
-										TokensToSend,
-										Cropped,
-										false,
-										RHICmdList,
-										nullptr,
-										&ViewportSlot,
-										&ViewportSlotRefusedFor
-									);
+									if (TokensToSend.Num() > 0)
+									{
+										SendTextureOnRenderThread(
+											TokensToSend,
+											Cropped,
+											false,
+											RHICmdList,
+											nullptr,
+											&ViewportSlot,
+											&ViewportSlotRefusedFor
+										);
+									}
+									SendConverted(Cropped);
 								}
 							}
 							else
 							{
 								// The viewport's slot is used here and released by ReleaseNativeResources.
 								FScopeLock SlotLock(&ViewportSlotMutex);
-								SendTextureOnRenderThread(
-									TokensToSend,
-									BackBufferCopy,
-									true,
-									RHICmdList,
-									&BackBufferWrapCache,
-									&ViewportSlot,
-									&ViewportSlotRefusedFor
-								);
+								if (TokensToSend.Num() > 0)
+								{
+									SendTextureOnRenderThread(
+										TokensToSend,
+										BackBufferCopy,
+										true,
+										RHICmdList,
+										&BackBufferWrapCache,
+										&ViewportSlot,
+										&ViewportSlotRefusedFor
+									);
+								}
+								if (ConvertedSends.Num() > 0)
+								{
+									// A back buffer is not shader-readable: the pass reads a copy of the whole window.
+									const FTextureRHIRef Whole = CropBackBufferOnRenderThread(RHICmdList, BackBufferCopy,
+										FIntRect(FIntPoint::ZeroValue, BackBufferCopy->GetSizeXY()));
+									if (Whole.IsValid())
+									{
+										SendConverted(Whole);
+									}
+								}
 							}
 							SPOUT_INSTRUMENT(
 								const uint64 TViewport1 = bInstrumentViewport ? SpoutInstrument::Now() : 0;
@@ -1558,6 +1775,9 @@ namespace
 		TSet<FName> OpenNames;
 
 		FCriticalSection WindowMutex;
+		// The output options of each name whose options convert (SpoutSendConversion.h), from its latest send. Written on
+		// the game thread, read by the back-buffer callback. Guarded by WindowMutex.
+		TMap<FName, FSpoutSendOptions> ConvertOptions;
 		// Identity of the game viewport's window, resolved on the game thread. Compared against the
 		// delegate's window and never dereferenced. Guarded by WindowMutex.
 		const SWindow* TargetWindow = nullptr;
@@ -1808,8 +2028,15 @@ namespace
 	}
 }
 
+bool FSpoutSender::IsFrameDue(FName SpoutName, float MaxFrameRate)
+{
+	check(IsInGameThread());
+	const FSpoutFramePacer* Pacer = MaxFrameRate > 0.0f ? FramePacers().Find(SpoutName) : nullptr;
+	return !Pacer || Pacer->IsDue(FPlatformTime::Seconds(), MaxFrameRate);
+}
+
 bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, UTextureRenderTarget2D* TextureRenderTarget2D,
-	ESpoutViewportTarget ViewportTarget, const UObject* WorldContext)
+	ESpoutViewportTarget ViewportTarget, const UObject* WorldContext, const FSpoutSendOptions* Options)
 {
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_Send);
@@ -1830,6 +2057,31 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 		}
 		return false;
 	}
+	if (SendTextureFrom == ESpoutSendTextureFrom::Camera)
+	{
+		// The actor and the camera component send their camera's render target, as Texture Render Target 2D.
+		static FSpoutLogThrottle CameraLogThrottle(5.0);
+		if (CameraLogThrottle.ShouldLog())
+		{
+			UE_LOG(LogSpoutPlugin, Warning,
+				TEXT("SpoutSender: '%s' asks for Send From Camera, which only the Spout Sender actor and the Spout Camera Sender component send (a Blueprint call names no camera). Nothing was sent."),
+				*SpoutName.ToString());
+		}
+		return false;
+	}
+	if (SendTextureFrom == ESpoutSendTextureFrom::GameViewport)
+	{
+		// One name, one path: a change between plain and converted frames publishes the name again (WholeWindowConversion).
+		const bool bConverts = Options && SpoutSendConversion::MayConvert(*Options, SpoutSendConversion::ESource::Viewport);
+		const bool* bConverted = WholeWindowConversion().Find(SpoutName);
+		if (bConverted && *bConverted != bConverts)
+		{
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout sender '%s': its output options now %s the window's image, so the name is published again."),
+				*SpoutName.ToString(), bConverts ? TEXT("change") : TEXT("no longer change"));
+			Close(SpoutName);
+		}
+		WholeWindowConversion().Add(SpoutName, bConverts);
+	}
 	// The world this sender belongs to, so the end of Play closes only its own world's streams.
 	USpoutSubsystem::NoteStreamUse(SpoutName, ESpoutType::Sender, WorldContext);
 
@@ -1842,18 +2094,46 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 		return false;
 	}
 
-	if (SendTextureFrom == ESpoutSendTextureFrom::GameViewport || SendTextureFrom == ESpoutSendTextureFrom::GameViewportOnly)
+	// The frame-rate cap: a frame it skips is accepted with nothing queued, and receivers keep the last one. Checked
+	// once the source is known to be valid (so a refused source is refused on every frame) and counted once the frame
+	// is queued.
+	const double Now = FPlatformTime::Seconds();
+	const float MaxFrameRate = Options ? Options->MaxFrameRate : 0.0f;
+	FSpoutFramePacer* Pacer = nullptr;
+	if (MaxFrameRate > 0.0f)
+	{
+		Pacer = &FramePacers().FindOrAdd(SpoutName);
+	}
+	else if (FramePacers().Num() > 0)
+	{
+		FramePacers().Remove(SpoutName);
+	}
+
+	const bool bViewportSource = SendTextureFrom == ESpoutSendTextureFrom::GameViewport || SendTextureFrom == ESpoutSendTextureFrom::GameViewportOnly;
+	NoteConversion(SpoutName, Options && SpoutSendConversion::MayConvert(*Options,
+		bViewportSource ? SpoutSendConversion::ESource::Viewport : SpoutSendConversion::ESource::RenderTarget));
+
+	if (bViewportSource)
 	{
 		if (ViewportTarget == ESpoutViewportTarget::Game && (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport))
 		{
 			return false;
+		}
+		if (Pacer && !Pacer->IsDue(Now, MaxFrameRate))
+		{
+			return true;
 		}
 
 		// Queue the request; capture happens when the backbuffer is ready to present. Game Viewport Only uses its
 		// own producer, which copies only the viewport's rectangle (see FSpoutViewportSender).
 		FSpoutViewportSender& Producer = FSpoutViewportSender::For(ViewportTarget, SendTextureFrom == ESpoutSendTextureFrom::GameViewportOnly);
 		const FSpoutStreamToken Token = FSpoutSession::Get().OpenStream(SpoutName, ESpoutType::Sender);
-		return Token.IsSet() && Producer.QueueSend(Token);
+		const bool bQueued = Token.IsSet() && Producer.QueueSend(Token, Options);
+		if (bQueued && Pacer)
+		{
+			Pacer->TakeFrame(Now, MaxFrameRate);
+		}
+		return bQueued;
 	}
 
 	FSpoutSendSource SendSource;
@@ -1861,10 +2141,18 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 	{
 		return false;
 	}
+	if (Pacer && !Pacer->IsDue(Now, MaxFrameRate))
+	{
+		return true;
+	}
 
 	const FSpoutStreamToken Token = FSpoutSession::Get().OpenStream(SpoutName, ESpoutType::Sender);
 	const auto QueuedWork = FSpoutSession::Get().TryQueue(Token);
 	if (!QueuedWork) return false;
+	if (Pacer)
+	{
+		Pacer->TakeFrame(Now, MaxFrameRate);
+	}
 	// The copy must run on the render thread to safely touch RHI resources. The token travels with
 	// it so the Send/Close-in-one-frame case stays correct: the command checks the token before it
 	// creates a registry entry or registers the name.
@@ -1873,14 +2161,30 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 	FSpoutSendOrigin Origin;
 	Origin.Tick = static_cast<int64>(GFrameCounter);
 	Origin.Qpc = FPlatformTime::Cycles64();
+	// Output options that may convert travel with the command; the render thread decides from the source what they do.
+	TOptional<FSpoutSendOptions> ConvertOptions;
+	if (Options && SpoutSendConversion::MayConvert(*Options, SpoutSendConversion::ESource::RenderTarget))
+	{
+		ConvertOptions = *Options;
+	}
 	ENQUEUE_RENDER_COMMAND(SpoutSenderCmd)(
-		[Token, SendSource, QueuedWork, Origin](FRHICommandListImmediate& RHICmdList)
+		[Token, SendSource, QueuedWork, Origin, ConvertOptions](FRHICommandListImmediate& RHICmdList)
 		{
 			if (!FSpoutSession::Get().IsCurrent(Token) || !SendSource.Resource)
 			{
 				return;
 			}
-			const FTextureRHIRef SourceRHI = SendSource.Resource->GetRenderTargetTexture();
+			FTextureRHIRef SourceRHI = SendSource.Resource->GetRenderTargetTexture();
+			if (ConvertOptions.IsSet())
+			{
+				SourceRHI = ConvertForSend(Token, SourceRHI,
+					SpoutRHIState::GetCopyBracket(SpoutRHIState::EResourceRole::SenderRenderTarget).EntryBefore,
+					ConvertOptions.GetValue(), SpoutSendConversion::ESource::RenderTarget, RHICmdList);
+				if (!SourceRHI.IsValid())
+				{
+					return;
+				}
+			}
 
 			// Single destination; the sender's own wrap cache is keyed to this source.
 			SendTextureOnRenderThread(
@@ -1938,6 +2242,10 @@ void FSpoutSender::Close(FName SpoutName)
 	// role, so a Receiver with the same FName is untouched.
 	FSpoutSession::Get().CancelStream(SpoutName, ESpoutType::Sender);
 	USpoutSubsystem::NoteStreamClosed(SpoutName, ESpoutType::Sender);
+	// A name sent again starts with no frame-rate history and on either path.
+	FramePacers().Remove(SpoutName);
+	WholeWindowConversion().Remove(SpoutName);
+	ConvertingNames().Remove(SpoutName);
 
 	// Drop the name from the viewport queue, so a closed viewport sender is not published again at
 	// the next present.
@@ -1966,6 +2274,9 @@ void FSpoutSender::DetachProducers()
 void FSpoutSender::ClearPendingWork()
 {
 	FSpoutViewportSender::ForEach([](FSpoutViewportSender& Producer) { Producer.ClearPending(); });
+	FramePacers().Reset();
+	WholeWindowConversion().Reset();
+	ConvertingNames().Reset();
 }
 
 void FSpoutSender::ReleaseNativeResources()

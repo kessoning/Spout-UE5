@@ -2,7 +2,8 @@
 
 The sender publishes a UE texture to other Spout applications as a shared GPU texture. There
 are three sources, selected by the `Send Texture From` pin on the Spout Sender node. The pin defaults to
-Game Viewport Only.
+Game Viewport Only. A fourth value, Camera, is a source of the Spout Sender actor (see
+[Camera sender](#camera-sender-since-120)); the node refuses it.
 
 **Upgrading from a version where Game Viewport was the default:** when an existing node is reconstructed (for
 example when its Blueprint is loaded in the editor), Unreal compares the pin's saved value with its default; it
@@ -26,6 +27,65 @@ actor's Status and the Output Log say so (Ctrl+R in the viewport resumes it). Th
 in the background with Editor Preferences > General > Performance > Use Less CPU when in Background on (Unreal's
 default); the Status then names that setting, and turning it off keeps the stream running. The Spout Sender node
 itself still sends only while the game runs.
+
+**Pausing (since 1.2.0).** The actor's **Paused** keeps the name published but sends no new frames, so receivers keep
+showing the last one and do not lose the stream. **Enabled** off, by contrast, closes the stream.
+
+## Output options (since 1.2.0)
+
+The Spout Sender actor's **Output** section, the Spout Camera Sender component's, and the **Spout Sender With
+Options** node (an Options input of type Spout Send Options) change how frames are published. With every option at
+its default the source is published as it is, exactly as the Spout Sender node does, and nothing extra runs. Any other
+value adds one GPU pass per published frame for that name, which writes a copy of the frame with the options applied
+and publishes that copy.
+
+| Option | Values | What it does |
+|---|---|---|
+| Alpha | Unchanged, Opaque, Invert, Premultiply, Auto | Opaque sends alpha 1: a standard Unreal scene writes alpha 0 into the viewport, which many receivers show as transparent or empty. Invert sends 1 - alpha: a Scene Capture 2D writes inverse opacity. Premultiply multiplies colour by alpha. Auto is opaque for viewport and camera sources and unchanged for render targets. |
+| Publish As | Same As Source, 8-bit (most compatible), 16-bit Float | 8-bit publishes BGRA8, the format every receiver accepts (some, such as the OBS Spout2 plugin, are reported to accept 8-bit only). 16-bit Float publishes RGBA16F. |
+| Color | Auto, sRGB (match the viewport), Linear | The values published. Auto follows the format: 8-bit carries sRGB display values, 16-bit float linear values, Same As Source sends them unchanged. sRGB sends what the Unreal viewport shows, Linear sends linear values. |
+| Output Size | Same As Source, Percentage, Fixed Size | Scales the published frame. A reduction is filtered (several samples per pixel), so it does not shimmer. A fixed size stretches the picture when the aspect ratios differ. |
+| Flip Vertically | on or off | Publishes the picture upside down, for receivers that expect the first row at the bottom. |
+| Max Frame Rate | frames per second, 0 for every frame | Publishes at most that many frames per second. Frames in between are skipped (a skipped frame still returns true): receivers keep the last one, and the copy, or for a camera the scene render, is saved. |
+
+**Display and linear values.** Which values a source holds follows the plugin's convention: viewports and 8-bit
+render targets with their sRGB flag (Force Linear Gamma off) hold sRGB display values; 8-bit render targets with Force
+Linear Gamma, 10-bit and 16-bit float render targets hold linear values. The Color option converts between the two
+with the exact sRGB curve, so a 16-bit float Final Color (HDR) render target published as 8-bit shows in a receiver
+as it does in Unreal, instead of too dark. An 8-bit sRGB render target is read through its sRGB view, which the
+graphics card decodes; publishing it as display values again gives back every byte exactly.
+
+**Newly placed actors.** A Spout Sender placed or spawned since 1.2.0 starts with Alpha Auto, so a viewport stream is
+opaque, unless its Blueprint class or spawn template sets another Alpha. Spout Senders saved with an earlier version keep
+Unchanged, and the Spout Sender node is unchanged. Reset to Default on Alpha sets Unchanged, the class default.
+
+**Viewport sources.** The pass reads a copy of the viewport (Game Viewport Only already makes one; Game Viewport
+(Whole Window) makes one only for names with options), so options on a viewport source cost one copy and one pass. A
+Game Viewport (Whole Window) name whose options start or stop changing its frames is published again, so a receiver
+sees it restart once.
+
+## Camera sender (since 1.2.0)
+
+Two ways to send a camera's view, rendered for the stream by a Scene Capture that follows the camera:
+
+- **Spout Sender actor, Send From Camera:** pick the camera (usually a Cine Camera Actor) in the actor's **Camera**
+  section and set **Camera Resolution**.
+- **Spout Camera Sender component:** add it to a camera actor or to any actor or Blueprint with a camera component
+  (Add > Spout Camera Sender). It sends that camera by itself, with no Spout Sender actor; its **Camera** property can
+  point at another camera. It has the actor's Enabled, Spout Name, Paused, Send In Editor and Output settings.
+
+The capture follows the camera every frame: location, rotation, field of view (a Cine Camera's filmback and focal
+length), orthographic width and post-process settings (focus and depth of field included). With **Match Camera Aspect
+Ratio** on (the default) the height is the width divided by the camera's aspect ratio, so nothing is cropped or
+stretched. **Show Only** and **Hidden** actor lists choose what is rendered (the component also has every Scene
+Capture setting).
+
+The camera is rendered as Final Color (with tone curve), linear 16-bit float, and published by default (Publish As
+Same As Source) as 8-bit display values with Alpha Auto (opaque): what a viewport would show, in the format every
+receiver accepts. Publish As 16-bit Float sends the linear values instead.
+
+**Cost:** a camera sender renders the scene once more, at its own resolution; Game Viewport Only does not. Use Max
+Frame Rate to render less often: a skipped frame is not rendered at all.
 
 ## Sources
 
@@ -113,7 +173,8 @@ disk or network transfer are involved on the send path.
 
 ## Known constraints
 
-- Sender-side colour correction is not applied; the pixel bytes and alpha are shared unchanged.
+- Without output options, no colour conversion is applied: the pixel bytes and alpha are shared
+  unchanged (see [Output options](#output-options-since-120) for alpha, format and colour).
   Every 8-bit source is published as the plain `_UNORM` format (`B8G8R8A8_UNORM` or
   `R8G8B8A8_UNORM`), never `_UNORM_SRGB`, because Spout 2.007's OpenGL receivers, including the
   Spout Demo Receiver 2.007.015, refuse `B8G8R8A8_UNORM_SRGB`.

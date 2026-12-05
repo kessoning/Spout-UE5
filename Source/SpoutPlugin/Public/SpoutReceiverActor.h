@@ -91,6 +91,14 @@ public:
 	ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto;
 
 	/**
+	 * What happens to the alpha of each received frame. Use keeps it; Ignore makes the picture opaque, for senders whose
+	 * alpha is not an opacity; Invert turns inverse opacity (a Scene Capture's) into opacity. Shared by every consumer of
+	 * one sender, like Color Space.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout|Color", meta = (DisplayName = "Alpha"))
+	ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use;
+
+	/**
 	 * Async Receive (default on): a worker thread takes the sender's texture. Off: the synchronous receive. Shared by
 	 * every consumer of one sender, like Color Space.
 	 */

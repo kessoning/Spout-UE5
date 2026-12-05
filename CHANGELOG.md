@@ -1,5 +1,86 @@
 # Changelog
 
+## 1.2.0 - unreleased
+
+Camera, alpha and colour. Additive: nothing that existing Blueprints, C++ callers, console variables or saved assets
+rely on was removed or renamed, and every new option defaults to sending what 1.1.0 sent, except Alpha on newly placed
+Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12; this entry was checked on
+UE 5.6 to 5.9 only (see "Checks").
+
+### Added
+- **Output options for senders** (`FSpoutSendOptions`, `SpoutSendOptions.h`): Alpha (`ESpoutSendAlpha`: Unchanged,
+  Opaque, Invert, Premultiply, Auto), Publish As (`ESpoutSendFormat`: Same As Source, Bgra8, Rgba16Float), Color
+  (`ESpoutSendColor`: Auto, SRGB, Linear), Output Size (`ESpoutSendSize`: Same As Source, Percentage, Fixed),
+  Flip Vertically and Max Frame Rate.
+  - **Spout Sender With Options** (`USpoutBPFunctionLibrary::SpoutSenderWithOptions`), the Spout Sender actor's
+    Output section (`ASpoutSenderActor::SendOptions`, `SetSendOptions`) and the camera component take them.
+  - With every option at its default no pass runs and the frame is published as in 1.1.0. Otherwise one pixel-shader
+    pass per published frame (`SpoutSendConvert.h` in `SpoutPluginShaders`, `Shaders/Private/SpoutSendConvert.usf`)
+    writes a per-name texture of the output's size and format, which the existing render-target send publishes. Same
+    size: one exact texel load per pixel; a reduction averages up to 8 x 8 bilinear taps per pixel; colour with the
+    exact IEC 61966-2-1 curve in 32-bit float.
+  - Display or linear values follow the plugin's convention: viewports and 8-bit render targets with their sRGB flag
+    hold display values, every other render target linear values. An 8-bit sRGB source is read through its sRGB view.
+  - Viewport sources: names with options get their own pass from the viewport's copy (Game Viewport Only's crop; a
+    whole-window copy for Game Viewport (Whole Window)) and a send of their own; names without options share the plain
+    send as before. A whole-window name whose options start or stop converting is closed and published again.
+  - Max Frame Rate (`FSpoutFramePacer`): frames spaced by 1 / rate on average, up to 40% of an interval early; a
+    skipped frame returns true with nothing queued. `FSpoutSender::IsFrameDue` lets a camera sender skip rendering.
+- **Camera sender:**
+  - `ESpoutSendTextureFrom::Camera` (appended, value 3) on the Spout Sender actor, with Camera, Camera Resolution,
+    Match Camera Aspect Ratio, Camera Show Only Actors and Camera Hidden Actors (`SetCamera`). The Spout Sender nodes
+    refuse it with a throttled warning.
+  - **Spout Camera Sender** (`USpoutCameraSenderComponent`, a `USceneCaptureComponent2D`): sends the camera of its
+    actor, or the one set in Camera, by itself, with the actor's Enabled, Spout Name, Paused, Send In Editor, Output,
+    Status and Publishing.
+  - Both render the camera's view (`UCameraComponent::GetCameraView`: location, rotation, field of view from a Cine
+    Camera's filmback and focal length, orthographic width, post-process settings) with a Scene Capture on demand
+    (`CaptureScene`, rendering state persisted), Final Color (with tone curve) into a 16-bit float render target;
+    Publish As Same As Source publishes 8-bit display values, Alpha Auto is opaque (`SpoutCameraCapture.h`).
+- **Paused** on the Spout Sender actor and the camera component (`SetPaused`): the name stays claimed and published,
+  no frame is sent.
+- **Receive Alpha** (`ESpoutReceiveAlpha`: Use, Ignore, Invert): a trailing `Alpha` parameter on Spout Receiver and
+  Spout Receiver With Material (default Use), the Spout Receiver actor's Alpha, and `FSpoutReceiverSessionInfo::Alpha`.
+  Per receiver session like Color Space; another value is refused as `ESpoutReceiveResult::AlphaConflict` (appended).
+  Ignore and Invert rewrite the alpha of each new received frame in place with a blend-only pass, before the output
+  render target copy. The actor's Applied Settings names the Alpha in effect when it is not Use; changing it reopens
+  the actor's session (shown again within a frame or two, also from a paused sender).
+- `Spout.T1.ViewportOptions` (test builds, -game only): the viewport sources with options against their plain stream.
+  `Spout.T1.ConvertTiming` (test builds): GPU time of the pass and of a plain copy at 1080p and 4K.
+  `Spout.T1.ReceiveStats` (test builds): receives a named sender after a wait and logs its size and pixel statistics.
+
+### Changed
+- **New Spout Sender actors use Alpha Auto** (`PostActorCreated`, now in every build, when Alpha is still the class
+  default Unchanged): opaque for viewport and camera sources, unchanged for render targets. An Alpha set by a Blueprint
+  subclass or a spawn template is kept. Actors saved with 1.1.0 or earlier keep Unchanged; the Blueprint nodes are
+  unchanged.
+- The Spout Sender actor's sending logic moved, unchanged, into a driver shared with the camera component
+  (`SpoutSenderDriver.h`). Name claims (`SpoutActorSupport`) take any sender owner; new names are made unique among
+  the level's sender actors and camera components.
+- **Editor icons:** the Spout Sender and Spout Receiver actors and the Spout Camera Sender component show a flat white
+  Spout mark on a transparent background in the Outliner, the Place Actors panel and the component list
+  (`Resources/Spout_16.svg` and `Resources/Spout_64.svg`, vector brushes like the editor's own class icons), in place of
+  the plugin's icon with its black square. `Icon128.png` stays the plugin's icon in the Plugins window.
+- `build.ps1`'s archive audit and `Scripts/ReleaseSources.psd1` name the new shader file and the two icons.
+- Sender names released by this game's actors or camera components are remembered for 2 s, so a component remade by a
+  Blueprint's construction script does not mistake its predecessor's name, still unregistering, for another
+  application's sender. A camera component keeps its stream when the editor registers it again (property edits); it
+  closes it when destroyed.
+
+### Checks
+- Automation suite, 214 tests (203 plus 11 new): 212 of 212 on UE 5.6, 5.7, 5.8 and 5.9 before the editor icons
+  (and the two tests that came with them, the icons and a receiver changing Alpha while it receives); 214 of 214 on
+  UE 5.8 with them.
+- BuildPlugin of the shipped files on UE 5.6-5.9, unity and with `-StrictIncludes` (no unity, no PCH): no plugin
+  warning. With the editor icons, UE 5.8 again (both ways): no plugin warning.
+- `Spout.T1.Viewport` (the exact viewport check, with a resize) and `Spout.T1.ViewportOptions` passed on UE 5.8:
+  the flipped 8-bit opaque stream equals the plain one within 8-bit rounding, the 50% stream has half the size, and
+  the whole window as 16-bit float is within 0.00048 of the exact decode, alpha inverted.
+- The pass's GPU time (`Spout.T1.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to 41 µs at 4K
+  into 8-bit, against 11 and 36 µs for a plain copy.
+- Not checked: UE 5.3 to 5.5 (not installed on the test machine); the release gate (archives, project tests, Fab
+  edition).
+
 ## 1.1.0 - 2026-11-29
 
 The editor-workflow release: a settings page, streams while the level is edited, a sender list, clearer reasons when

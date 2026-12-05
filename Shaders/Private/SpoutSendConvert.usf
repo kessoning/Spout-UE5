@@ -1,0 +1,109 @@
+// Copyright (c) 2026 Giovanni Muzio (Kesson)
+// SPDX-License-Identifier: MIT
+// Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
+
+// Send conversion (SpoutSendConvert.h): writes a frame for a sender with its output options applied, in one pass.
+//
+// - Size: when the output has the source rectangle's size, every output pixel is one source texel read with Load, so
+//   the values are exact. Otherwise TapCount x TapCount bilinear taps spread over the output pixel's footprint are
+//   averaged: one tap when enlarging, more when reducing, so a reduction is filtered rather than skipping texels.
+// - Flip: the output's rows are taken from the bottom up.
+// - Colour: none, linear to sRGB display values, or sRGB display values to linear (IEC 61966-2-1, in 32-bit float).
+//   A source sampled through an sRGB view arrives linear; the caller accounts for that in ColorOp.
+// - Alpha, after the colour: none, opaque (1), inverted (1 - alpha), or colour premultiplied by alpha.
+// The render target's format does the rest: an 8-bit or 10-bit target stores the values clamped to 0-1.
+
+#include "/Engine/Public/Platform.ush"
+
+Texture2D<float4> SourceTexture;
+SamplerState SourceSampler;
+// The source rectangle: xy its first texel, zw its size in texels.
+float4 SourceRect;
+// 1 / the source texture's size in texels.
+float2 SourceInvSize;
+// The output's size in pixels.
+float2 OutputSize;
+// 0 none, 1 linear to sRGB, 2 sRGB to linear.
+uint ColorOp;
+// 0 none, 1 opaque, 2 invert, 3 premultiply.
+uint AlphaOp;
+uint bFlipVertically;
+// 0: same size, one Load per pixel. N > 0: N x N bilinear taps per pixel.
+int TapCount;
+
+float3 SpoutLinearToSrgb(float3 Linear)
+{
+	const float3 L = max(Linear, 0.0f);
+	const float3 Low = L * 12.92f;
+	const float3 High = 1.055f * pow(L, 1.0f / 2.4f) - 0.055f;
+	return lerp(High, Low, step(L, 0.0031308f));
+}
+
+float3 SpoutSrgbToLinear(float3 Encoded)
+{
+	const float3 Low = Encoded / 12.92f;
+	const float3 High = pow((max(Encoded, 0.0f) + 0.055f) / 1.055f, 2.4f);
+	return lerp(High, Low, step(Encoded, 0.04045f));
+}
+
+void MainPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	float2 Pixel = floor(SvPosition.xy);
+	if (bFlipVertically != 0)
+	{
+		Pixel.y = OutputSize.y - 1.0f - Pixel.y;
+	}
+
+	float4 Color;
+	if (TapCount <= 0)
+	{
+		Color = SourceTexture.Load(int3(int2(SourceRect.xy + Pixel), 0));
+	}
+	else
+	{
+		// Source texels per output pixel, and the footprint's first corner.
+		const float2 Scale = SourceRect.zw / OutputSize;
+		const float2 Corner = SourceRect.xy + Pixel * Scale;
+		Color = 0.0f;
+		for (int Y = 0; Y < TapCount; ++Y)
+		{
+			for (int X = 0; X < TapCount; ++X)
+			{
+				const float2 Position = Corner + (float2(X, Y) + 0.5f) * Scale / float(TapCount);
+				Color += SourceTexture.SampleLevel(SourceSampler, Position * SourceInvSize, 0);
+			}
+		}
+		Color /= float(TapCount * TapCount);
+	}
+
+	if (ColorOp == 1)
+	{
+		Color.rgb = SpoutLinearToSrgb(Color.rgb);
+	}
+	else if (ColorOp == 2)
+	{
+		Color.rgb = SpoutSrgbToLinear(Color.rgb);
+	}
+
+	if (AlphaOp == 1)
+	{
+		Color.a = 1.0f;
+	}
+	else if (AlphaOp == 2)
+	{
+		Color.a = 1.0f - Color.a;
+	}
+	else if (AlphaOp == 3)
+	{
+		Color.rgb *= Color.a;
+	}
+
+	OutColor = Color;
+}
+
+// Receive alpha (SpoutSendConvert.h, ApplyReceivedAlpha): drawn over a received frame with a blend state that writes
+// alpha only. Ignoring alpha writes 1; inverting blends 1 x (1 - destination alpha). The frame is never read here.
+void AlphaPS(float4 SvPosition : SV_POSITION, out float4 OutColor : SV_Target0)
+{
+	OutColor = float4(0.0f, 0.0f, 0.0f, 1.0f);
+}

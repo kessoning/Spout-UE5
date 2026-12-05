@@ -188,6 +188,13 @@ bool USpoutBPFunctionLibrary::SpoutSender(FName SpoutName, ESpoutSendTextureFrom
 	return FSpoutSender::Send(SpoutName, SendTextureFrom, TextureRenderTarget2D);
 }
 
+bool USpoutBPFunctionLibrary::SpoutSenderWithOptions(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom,
+	UTextureRenderTarget2D* TextureRenderTarget2D, const FSpoutSendOptions& Options)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return false;
+	return FSpoutSender::Send(SpoutName, SendTextureFrom, TextureRenderTarget2D, ESpoutViewportTarget::Game, nullptr, &Options);
+}
+
 void USpoutBPFunctionLibrary::CloseSender(FName SpoutName)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return;
@@ -196,11 +203,12 @@ void USpoutBPFunctionLibrary::CloseSender(FName SpoutName)
 
 bool USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial,
 	FName TextureParameterName, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace,
-	bool bAsyncReceive)
+	bool bAsyncReceive, ESpoutReceiveAlpha Alpha)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return false;
 	check(IsInGameThread());
-	return FSpoutReceiver::Receive(SpoutName, nullptr, TextureParameterName, ConsumerMaterial, OutTexture, OptionalOutputRenderTarget, ColorSpace, bAsyncReceive);
+	return FSpoutReceiver::Receive(SpoutName, nullptr, TextureParameterName, ConsumerMaterial, OutTexture, OptionalOutputRenderTarget, ColorSpace, bAsyncReceive,
+		nullptr, nullptr, Alpha);
 }
 
 bool USpoutBPFunctionLibrary::ReleaseReceiverMaterialBinding(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName)
@@ -287,13 +295,15 @@ bool USpoutBPFunctionLibrary::SpoutReceiver(
 	UTexture2D*& OutTexture,
 	UTextureRenderTarget2D* OptionalOutputRenderTarget,
 	ESpoutColorSpace ColorSpace,
-	bool bAsyncReceive
+	bool bAsyncReceive,
+	ESpoutReceiveAlpha Alpha
 )
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return false;
 	// OptionalOutputRenderTarget is copied into by both the GPU and CPU receive paths when it is
 	// compatible with the incoming frame, and excluded and left untouched when it is not.
-	return FSpoutReceiver::Receive(SpoutName, InputMaterial, TextureParameterName, OutMat, OutTexture, OptionalOutputRenderTarget, ColorSpace, bAsyncReceive);
+	return FSpoutReceiver::Receive(SpoutName, InputMaterial, TextureParameterName, OutMat, OutTexture, OptionalOutputRenderTarget, ColorSpace, bAsyncReceive,
+		nullptr, nullptr, Alpha);
 }
 
 bool USpoutBPFunctionLibrary::SpoutInfo(TArray<FSenderStruct>& Senders)
@@ -563,6 +573,7 @@ FSpoutReceiverSessionInfo USpoutBPFunctionLibrary::GetSpoutReceiverSessionInfo(F
 	Info.bSessionOpen = State.bExists;
 	Info.ReceiveMode = State.bReceiveModeEstablished && State.bAsyncReceive ? ESpoutReceiveMode::AsyncBeta : ESpoutReceiveMode::Synchronous;
 	Info.ColorSpace = State.bColorSpaceEstablished ? State.ColorSpace : ESpoutColorSpace::Auto;
+	Info.Alpha = State.bAlphaEstablished ? State.Alpha : ESpoutReceiveAlpha::Use;
 	Info.ReceiverActors = State.ManagedConsumers;
 	Info.bUsedByBlueprintOrCode = State.bUnmanagedConsumer;
 	ESpoutReceiveResult Last = ESpoutReceiveResult::Accepted;

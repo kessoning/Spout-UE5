@@ -5,12 +5,13 @@
 #include "SpoutSenderActor.h"
 
 #include "Components/BillboardComponent.h"
+#include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "SpoutActorSupport.h"
-#include "SpoutModule.h"
-#include "SpoutSender.h"
+#include "SpoutCameraCapture.h"
+#include "SpoutSenderDriver.h"
 #include "SpoutSettings.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -20,17 +21,6 @@
 #endif
 
 #define LOCTEXT_NAMESPACE "SpoutSenderActor"
-
-namespace
-{
-	// How long a name this actor just closed may still be listed by Spout (unregistration completes on the render
-	// thread), during which it is not mistaken for another application's sender.
-	constexpr double RecentlyClosedGraceSeconds = 2.0;
-	// How often a refused ownership check is retried.
-	constexpr double OwnershipRetrySeconds = 1.0;
-	// How long an accepted request may go without a published frame before Status says so.
-	constexpr double NoFrameNoticeSeconds = 2.0;
-}
 
 ASpoutSenderActor::ASpoutSenderActor()
 {
@@ -50,6 +40,7 @@ ASpoutSenderActor::ASpoutSenderActor()
 		Sprite->bIsScreenSizeScaled = true;
 	}
 #endif
+	SenderDriver = MakeShared<FSpoutSenderDriver>(*this, Status, bPublishing);
 }
 
 void ASpoutSenderActor::BeginPlay()
@@ -79,7 +70,7 @@ void ASpoutSenderActor::Tick(float DeltaSeconds)
 bool ASpoutSenderActor::ShouldTickIfViewportsOnly() const
 {
 	// In the level editor: while Send In Editor is on, and until a stream it still holds is closed.
-	return bSendInEditor || bClaimed;
+	return bSendInEditor || (SenderDriver && SenderDriver->IsClaimed());
 }
 
 void ASpoutSenderActor::Destroyed()
@@ -89,25 +80,18 @@ void ASpoutSenderActor::Destroyed()
 	Super::Destroyed();
 }
 
-bool ASpoutSenderActor::MaySendInEditor(FString& Reason) const
+void ASpoutSenderActor::PostActorCreated()
 {
-	if (!bSendInEditor)
+	Super::PostActorCreated();
+	// New senders only: a viewport's alpha is not an opacity, and receivers would show it as transparent. Only when Alpha
+	// is still the class default: an Alpha a Blueprint subclass or a spawn template sets is kept.
+	if (SendOptions.Alpha == ESpoutSendAlpha::Unchanged)
 	{
-		Reason = TEXT("Not sending in the editor: Send In Editor is off");
-		return false;
+		SendOptions.Alpha = ESpoutSendAlpha::Auto;
 	}
-	if (USpoutSettings::Get().StartupPolicy != ESpoutStartupPolicy::EditorAndPlay)
-	{
-		Reason = TEXT("Not sending in the editor: Project Settings > Plugins > Spout > Startup Policy is Play only");
-		return false;
-	}
-	return true;
-}
-
-void ASpoutSenderActor::YieldToPlay()
-{
-	StopSending(TEXT("Paused while Play runs: Play's copy of this sender sends the name"));
-	bYieldedToPlay = true;
+#if WITH_EDITOR
+	MakeNameUniqueInEditor(true);
+#endif
 }
 
 void ASpoutSenderActor::SetEnabled(bool bNewEnabled)
@@ -129,225 +113,99 @@ void ASpoutSenderActor::SetSource(ESpoutSendTextureFrom NewSendFrom, UTextureRen
 	if (HasActorBegunPlay()) UpdateSending();
 }
 
-void ASpoutSenderActor::SetProblem(const FString& NewStatus)
+void ASpoutSenderActor::SetPaused(bool bNewPaused)
 {
-	bPublishing = false;
-	Status = NewStatus;
-	// Actionable problems are logged once when they appear, never per frame.
-	if (LastProblem != NewStatus)
-	{
-		LastProblem = NewStatus;
-		UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout Sender actor '%s': %s"), *GetActorNameOrLabel(), *NewStatus);
-	}
+	bPaused = bNewPaused;
+	if (HasActorBegunPlay()) UpdateSending();
+}
+
+void ASpoutSenderActor::SetSendOptions(const FSpoutSendOptions& NewSendOptions)
+{
+	SendOptions = NewSendOptions;
+}
+
+void ASpoutSenderActor::SetCamera(AActor* NewCamera)
+{
+	Camera = NewCamera;
 }
 
 void ASpoutSenderActor::StopSending(const TCHAR* Reason)
 {
-	if (bClaimed)
+	if (SenderDriver)
 	{
-		// Only a name this actor claimed and checked is ever closed by it.
-		USpoutBPFunctionLibrary::CloseSender(AppliedName);
-		SpoutActorSupport::ReleaseSenderName(AppliedName, this);
-		RecentlyClosedName = AppliedName;
-		RecentlyClosedTime = FPlatformTime::Seconds();
-		bClaimed = false;
+		SenderDriver->Stop(Reason);
 	}
-	bPublishing = false;
-	AppliedName = NAME_None;
-	AppliedTarget.Reset();
-	LastFrames = 0;
-	Status = Reason;
+	ReleaseCamera();
 }
 
 void ASpoutSenderActor::UpdateSending()
 {
-#if WITH_EDITOR
-	if (bShowingEditorPause)
-	{
-		bShowingEditorPause = false;
-		Status = StatusBeforeEditorPause;
-		bPublishing = bPublishingBeforeEditorPause;
-	}
-#endif
-	UWorld* World = GetWorld();
-	const bool bInEditor = SpoutActorSupport::IsInLevelEditorWorld(this);
-	if (!World || (!World->IsGameWorld() && !bInEditor) || GetNetMode() == NM_DedicatedServer)
+	if (!SenderDriver)
 	{
 		return;
 	}
-	if (!bEnabled)
+	if (SendFrom != ESpoutSendTextureFrom::Camera)
 	{
-		if (bClaimed || Status != TEXT("Disabled")) StopSending(TEXT("Disabled"));
-		LastProblem.Reset();
-		return;
+		ReleaseCamera();
 	}
-	const double Now = FPlatformTime::Seconds();
-	if (bInEditor)
+	FSpoutSenderDriver::FSettings Settings;
+	Settings.bEnabled = bEnabled;
+	Settings.bPaused = bPaused;
+	Settings.SpoutName = SpoutName;
+	Settings.SendFrom = SendFrom;
+	Settings.TextureRenderTarget = TextureRenderTarget;
+	Settings.bSendInEditor = bSendInEditor;
+	Settings.Options = SendOptions;
+	SenderDriver->Update(Settings, [this](FString& OutProblem) { return RenderCamera(OutProblem); });
+	if (!SenderDriver->IsClaimed())
 	{
-		FString Reason;
-		if (!MaySendInEditor(Reason))
-		{
-			if (bClaimed || Status != Reason) StopSending(*Reason);
-			bYieldedToPlay = false;
-			return;
-		}
-		if (bYieldedToPlay)
-		{
-			if (SpoutActorSupport::IsPlaySessionRunning())
-			{
-				return;
-			}
-			// Play has ended and closed the name. It may still be listed for a moment, while its unregistration
-			// completes on the render thread: treated as just closed by this actor, not as another sender.
-			bYieldedToPlay = false;
-			RecentlyClosedName = SpoutName;
-			RecentlyClosedTime = Now;
-			NextOwnershipCheckTime = 0.0;
-		}
+		// Not sending (stopped, refused, or yielded to Play): the camera's capture and render target are not kept.
+		ReleaseCamera();
 	}
-	UTextureRenderTarget2D* Target = SendFrom == ESpoutSendTextureFrom::TextureRenderTarget2D ? TextureRenderTarget.Get() : nullptr;
+}
 
-	// A different name releases the old one first; a different source under the same name restarts the stream so two
-	// sources never feed one name.
-	if (bClaimed && AppliedName != SpoutName)
+UTextureRenderTarget2D* ASpoutSenderActor::RenderCamera(FString& OutProblem)
+{
+	UCameraComponent* CameraComponent = SpoutCameraCapture::FindCamera(Camera);
+	if (!CameraComponent)
 	{
-		StopSending(TEXT("Renaming"));
+		OutProblem = Camera
+			? FString::Printf(TEXT("Not sending: the Camera '%s' has no camera component."), *Camera->GetActorNameOrLabel())
+			: FString(TEXT("Not sending: Send From is Camera but no Camera is set."));
+		return nullptr;
 	}
-	else if (bClaimed && (AppliedSendFrom != SendFrom || AppliedTarget.Get() != Target))
+	if (!CameraCapture)
 	{
-		USpoutBPFunctionLibrary::CloseSender(AppliedName);
-		AppliedSendFrom = SendFrom;
-		AppliedTarget = Target;
-		LastFrames = 0;
-		LastFrameAdvanceTime = Now;
+		// Transient and unattached: it is placed at the camera's view for each frame and never saved.
+		CameraCapture = NewObject<USceneCaptureComponent2D>(this, MakeUniqueObjectName(this, USceneCaptureComponent2D::StaticClass(), TEXT("SpoutCameraCapture")),
+			RF_Transient | RF_DuplicateTransient | RF_TextExportTransient);
+		SpoutCameraCapture::Configure(*CameraCapture);
+		CameraCapture->RegisterComponent();
 	}
+	CameraCapture->ShowOnlyActors = CameraShowOnlyActors;
+	CameraCapture->HiddenActors = CameraHiddenActors;
+	CameraCapture->PrimitiveRenderMode = CameraShowOnlyActors.Num() > 0
+		? ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList : ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
+	return SpoutCameraCapture::Render(*CameraCapture, CameraTarget, this, CameraComponent, CameraResolution, bMatchCameraAspectRatio, OutProblem);
+}
 
-	if (SendFrom == ESpoutSendTextureFrom::TextureRenderTarget2D && !Target)
+void ASpoutSenderActor::ReleaseCamera()
+{
+	if (CameraCapture)
 	{
-		if (bClaimed) StopSending(TEXT("Stopped"));
-		SetProblem(TEXT("Not sending: Send From is Texture Render Target 2D but no Texture Render Target is set."));
-		return;
+		CameraCapture->DestroyComponent();
+		CameraCapture = nullptr;
 	}
-	if (SpoutName.IsNone() || SpoutName.ToString().TrimStartAndEnd().IsEmpty())
-	{
-		SetProblem(TEXT("Not sending: Spout Name is empty."));
-		return;
-	}
-
-	if (!bClaimed)
-	{
-		if (Now < NextOwnershipCheckTime) return;
-		NextOwnershipCheckTime = Now + OwnershipRetrySeconds;
-		const AActor* Holder = nullptr;
-		bool bTakenFromEditor = false;
-		if (!SpoutActorSupport::ClaimSenderName(SpoutName, this, Holder))
-		{
-			// While Play runs, Play's sender takes a name the level editor's sender holds; that one resumes after Play.
-			ASpoutSenderActor* EditorHolder = const_cast<ASpoutSenderActor*>(Cast<ASpoutSenderActor>(Holder));
-			if (!bInEditor && EditorHolder && SpoutActorSupport::IsInLevelEditorWorld(EditorHolder))
-			{
-				EditorHolder->YieldToPlay();
-				bTakenFromEditor = SpoutActorSupport::ClaimSenderName(SpoutName, this, Holder);
-			}
-			else if (bInEditor && Holder && !SpoutActorSupport::IsInLevelEditorWorld(Holder))
-			{
-				// The other way round: Play already sends this name; this one waits for Play to end.
-				YieldToPlay();
-				return;
-			}
-			if (!bTakenFromEditor)
-			{
-				SetProblem(FString::Printf(TEXT("Not sending: the name '%s' is already used by the Spout Sender actor '%s'."), *SpoutName.ToString(), Holder ? *Holder->GetActorNameOrLabel() : TEXT("?")));
-				return;
-			}
-		}
-		// A name just closed by this actor, or by the level editor's sender that handed it over, may still be listed
-		// while its unregistration completes: it is not another sender.
-		const bool bJustClosedByUs = bTakenFromEditor || (SpoutName == RecentlyClosedName && Now - RecentlyClosedTime < RecentlyClosedGraceSeconds);
-		if (!bJustClosedByUs)
-		{
-			if (SpoutActorSupport::IsPublishedByThisProcess(SpoutName))
-			{
-				SpoutActorSupport::ReleaseSenderName(SpoutName, this);
-				SetProblem(FString::Printf(TEXT("Not sending: the name '%s' is already published in this game by a Blueprint or C++ sender."), *SpoutName.ToString()));
-				return;
-			}
-			if (SpoutActorSupport::IsAdvertised(SpoutName))
-			{
-				SpoutActorSupport::ReleaseSenderName(SpoutName, this);
-				SetProblem(FString::Printf(TEXT("Not sending: another application already publishes a Spout sender named '%s'."), *SpoutName.ToString()));
-				return;
-			}
-		}
-		bClaimed = true;
-		AppliedName = SpoutName;
-		AppliedSendFrom = SendFrom;
-		AppliedTarget = Target;
-		LastFrames = 0;
-		LastFrameAdvanceTime = Now;
-		LastProblem.Reset();
-	}
-
-	// In the level editor the viewport sources send the level editor's viewport or window. The stream belongs to this
-	// actor's world: the end of Play closes Play's senders and leaves the level editor's running.
-	const bool bAccepted = FSpoutSender::Send(AppliedName, AppliedSendFrom, Target,
-		bInEditor ? ESpoutViewportTarget::LevelEditor : ESpoutViewportTarget::Game, this);
-	if (!bAccepted)
-	{
-		bPublishing = false;
-		if (AppliedSendFrom == ESpoutSendTextureFrom::TextureRenderTarget2D)
-		{
-			SetProblem(TEXT("Not sending: the Texture Render Target was refused (size, format or mips; see the Output Log)."));
-		}
-		else
-		{
-			// Ordinary and quiet: for example the first frames of Play, before the game viewport exists.
-			Status = bInEditor ? TEXT("Waiting for a level viewport") : TEXT("Waiting for the game viewport");
-		}
-		return;
-	}
-	const int64 Frames = USpoutBPFunctionLibrary::GetSpoutStreamStatus(AppliedName, ESpoutType::Sender).FramesSubmitted;
-	if (Frames > LastFrames)
-	{
-		LastFrames = Frames;
-		LastFrameAdvanceTime = Now;
-		bPublishing = true;
-		LastProblem.Reset();
-		Status = FString::Printf(TEXT("Sending '%s'"), *AppliedName.ToString());
-		bool bRealtime = true;
-		if (bInEditor && AppliedSendFrom != ESpoutSendTextureFrom::TextureRenderTarget2D && FSpoutModule::GetLevelViewport(bRealtime).IsValid() && !bRealtime)
-		{
-			Status += TEXT(" (the level viewport is not Realtime: the image changes only when the viewport redraws)");
-		}
-	}
-	else if (Now - LastFrameAdvanceTime > NoFrameNoticeSeconds)
-	{
-		bPublishing = false;
-		Status = FString::Printf(TEXT("Requested, but no frame published for %.0f s (see the Output Log)"), Now - LastFrameAdvanceTime);
-	}
-	else if (!bPublishing)
-	{
-		Status = TEXT("Request accepted; waiting for the first published frame");
-	}
+	CameraTarget = nullptr;
 }
 
 #if WITH_EDITOR
 bool ASpoutSenderActor::ShowPausedInEditor(bool bEditorInBackground)
 {
-	FString Reason;
-	if (!SpoutActorSupport::IsInLevelEditorWorld(this) || (!bClaimed && !(bEnabled && MaySendInEditor(Reason))))
-	{
-		return false;
-	}
-	if (!bShowingEditorPause)
-	{
-		bShowingEditorPause = true;
-		StatusBeforeEditorPause = Status;
-		bPublishingBeforeEditorPause = bPublishing;
-	}
-	Status = SpoutActorSupport::PausedInEditorStatus(bEditorInBackground);
-	bPublishing = false;
-	return true;
+	FSpoutSenderDriver::FSettings Settings;
+	Settings.bEnabled = bEnabled;
+	Settings.bSendInEditor = bSendInEditor;
+	return SenderDriver && SenderDriver->ShowPausedInEditor(Settings, bEditorInBackground);
 }
 
 void ASpoutSenderActor::CheckForErrors()
@@ -358,6 +216,12 @@ void ASpoutSenderActor::CheckForErrors()
 		FMessageLog("MapCheck").Error()
 			->AddToken(FUObjectToken::Create(this))
 			->AddToken(FTextToken::Create(LOCTEXT("MissingTarget", "Send From is Texture Render Target 2D but no Texture Render Target is set: this Spout Sender will not send.")));
+	}
+	if (SendFrom == ESpoutSendTextureFrom::Camera && !SpoutCameraCapture::FindCamera(Camera))
+	{
+		FMessageLog("MapCheck").Error()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(LOCTEXT("MissingCamera", "Send From is Camera but Camera is not set to an actor with a camera: this Spout Sender will not send.")));
 	}
 	if (SpoutName.IsNone())
 	{
@@ -389,24 +253,8 @@ void ASpoutSenderActor::MakeNameUniqueInEditor(bool bNewlyPlaced)
 	{
 		SpoutName = FName(*Base);
 	}
-	TSet<FName> Used;
-	for (TActorIterator<ASpoutSenderActor> It(World); It; ++It)
-	{
-		if (*It != this) Used.Add(It->SpoutName);
-	}
-	if (!SpoutName.IsNone() && !Used.Contains(SpoutName)) return;
-	FName Candidate(*Base);
-	for (int32 Index = 2; Used.Contains(Candidate); ++Index)
-	{
-		Candidate = FName(*FString::Printf(TEXT("%s %d"), *Base, Index));
-	}
-	SpoutName = Candidate;
-}
-
-void ASpoutSenderActor::PostActorCreated()
-{
-	Super::PostActorCreated();
-	MakeNameUniqueInEditor(true);
+	// Unique among the level's sender actors and camera sender components.
+	SpoutName = SpoutActorSupport::UniqueSenderNameInEditor(this, SpoutName, Base);
 }
 
 void ASpoutSenderActor::PostEditImport()

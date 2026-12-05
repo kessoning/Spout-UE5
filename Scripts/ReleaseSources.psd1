@@ -29,10 +29,10 @@
     Required = @(
         @{ Path = 'SpoutPlugin.uplugin';         Category = 'descriptor'; Note = 'Release version is read from this file; nothing hard-codes it.' }
         @{ Path = 'Source/...';                  Category = 'source';     Note = 'The runtime, editor and shader modules, and the Spout SDK under Source/ThirdParty. The automation tests compile only with the SpoutTests.enable marker.' }
-        @{ Path = 'Shaders/...';                 Category = 'source';     Note = 'Global shader source of the SpoutPluginShaders module (the 10-bit sRGB decode); compiled by the editor and cooked into packaged games.' }
+        @{ Path = 'Shaders/...';                 Category = 'source';     Note = 'Global shader source of the SpoutPluginShaders module (the 10-bit sRGB decode, the send conversion and the receive alpha passes); compiled by the editor and cooked into packaged games.' }
         @{ Path = 'Config/FilterPlugin.ini';     Category = 'packaging';  Note = 'Tells BuildPlugin to ship the documentation and the licensing files.' }
         @{ Path = 'Content/...';                 Category = 'content';    Note = 'Example Blueprints and assets.' }
-        @{ Path = 'Resources/...';               Category = 'content';    Note = 'Plugin icon, required by the descriptor.' }
+        @{ Path = 'Resources/...';               Category = 'content';    Note = 'Plugin icon, required by the descriptor, and the editor''s flat class icons (Spout_16.svg, Spout_64.svg).' }
         @{ Path = 'LICENSE';                     Category = 'licensing';  Note = 'AUD-011. build.ps1 fails the release when this is absent from the repo or any ZIP.' }
         @{ Path = 'THIRD_PARTY_NOTICES.md';      Category = 'licensing';  Note = 'AUD-011. Consolidated Spout/Spout2 BSD notice and binary provenance.' }
         @{ Path = 'Docs/BLUEPRINT_API.md'; Category = 'docs'; Note = 'Approved public API shipped inside every archive.' }

@@ -14,6 +14,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
+#include "SpoutSendOptions.h"
 #include "SpoutBPFunctionLibrary.generated.h"
 
 UENUM(BlueprintType)
@@ -35,6 +36,9 @@ enum class ESpoutType : uint8
  *   rectangle is copied on the GPU out of its window's back buffer, so in Play In Editor no editor toolbar or panel is
  *   included; everything drawn inside the game viewport is (the scene, the HUD/Canvas, UMG widgets added to the viewport).
  *   Display values, like GameViewport.
+ * - Camera (3): appended. A source of the Spout Sender actor (and the Spout Camera Sender component, which always uses
+ *   it): a camera's view rendered by a Scene Capture into the sender's own render target. The Spout Sender node refuses
+ *   it, because a Blueprint call names no camera.
  */
 UENUM(BlueprintType)
 enum class ESpoutSendTextureFrom : uint8
@@ -44,7 +48,9 @@ enum class ESpoutSendTextureFrom : uint8
 	TextureRenderTarget2D UMETA(DisplayName = "Texture Render Target 2D",
 		ToolTip = "Sends the Texture Render Target 2D you connect (for example from a Scene Capture 2D)."),
 	GameViewportOnly UMETA(DisplayName = "Game Viewport Only",
-		ToolTip = "Sends only the rendered game viewport, without the editor's toolbars and panels when playing in the editor. Includes everything drawn inside the game viewport (scene, HUD, UMG widgets on the viewport). Only while the game is running: there is no game viewport outside Play.")
+		ToolTip = "Sends only the rendered game viewport, without the editor's toolbars and panels when playing in the editor. Includes everything drawn inside the game viewport (scene, HUD, UMG widgets on the viewport). Only while the game is running: there is no game viewport outside Play."),
+	Camera UMETA(DisplayName = "Camera",
+		ToolTip = "Spout Sender actor only: renders the view of the camera chosen in its Camera section and sends it. The Spout Sender node refuses it, because a Blueprint call names no camera; in a Blueprint, add a Spout Camera Sender component instead.")
 };
 
 /**
@@ -139,7 +145,9 @@ enum class ESpoutReceiveResult : uint8
 	 */
 	StreamQueueFull UMETA(DisplayName = "Stream Queue Full"),
 	/** The sender's texture is on another graphics card than the one Unreal renders on: Spout shares textures on one GPU only. */
-	OtherGpu UMETA(DisplayName = "Sender On Another GPU")
+	OtherGpu UMETA(DisplayName = "Sender On Another GPU"),
+	/** The receiver session uses another Alpha option, fixed by its first accepted receive until Close Receiver. */
+	AlphaConflict UMETA(DisplayName = "Alpha Conflict")
 };
 
 /** Where a sender's texture is, compared with the graphics card Unreal renders on. */
@@ -291,6 +299,8 @@ struct FSpoutReceiverSessionInfo
 	UPROPERTY(BlueprintReadOnly, Category = "Spout") ESpoutReceiveMode ReceiveMode = ESpoutReceiveMode::Synchronous;
 	/** The session's Color Space, fixed by its first accepted receive. Auto until then. */
 	UPROPERTY(BlueprintReadOnly, Category = "Spout") ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto;
+	/** The session's Alpha option, fixed by its first accepted receive. Use until then. */
+	UPROPERTY(BlueprintReadOnly, Category = "Spout") ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use;
 	/** Spout Receiver actors using the session. */
 	UPROPERTY(BlueprintReadOnly, Category = "Spout") int32 ReceiverActors = 0;
 	/** A Blueprint or C++ receive was accepted on the session (such a caller closes it with Close Receiver). */
@@ -366,6 +376,22 @@ public:
 							ESpoutSendTextureFrom SendTextureFrom = ESpoutSendTextureFrom::GameViewportOnly,
 							UTextureRenderTarget2D* TextureRenderTarget2D = nullptr);
 
+	/**
+	 * Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a frame-rate
+	 * cap (FSpoutSendOptions). Everything else is as Spout Sender. With every option at its default it is exactly Spout
+	 * Sender; any other value adds one GPU pass per published frame for this name.
+	 *
+	 * A frame the cap skips returns true (accepted) with nothing queued: receivers keep the last frame. Changing the
+	 * options of a running name takes effect on the next published frame; a Game Viewport (Whole Window) name whose
+	 * options start or stop converting is closed and published again, so a receiver sees it restart once.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Spout Sender With Options", AutoCreateRefTerm = "Options",
+		ToolTip = "Spout Sender with output options: alpha, published format, colour, size, flip and a frame-rate cap. Returns true when the request was accepted (a frame the cap skips counts as accepted). With the default options it is exactly Spout Sender."))
+	static bool SpoutSenderWithOptions(FName SpoutName,
+		ESpoutSendTextureFrom SendTextureFrom,
+		UTextureRenderTarget2D* TextureRenderTarget2D,
+		const FSpoutSendOptions& Options);
+
 	UFUNCTION(BlueprintCallable, Category = "Spout")
 	static void CloseSender(FName SpoutName);
 
@@ -429,6 +455,11 @@ public:
 	 * Receive and could not use it (an unsupported format, an unavailable device, a worker failure) runs
 	 * synchronously, and so does one while r.Spout.GPUReceiver is 0 (the CPU readback path); GetSpoutStreamStatus
 	 * reports the requested and the effective mode and why.
+	 *
+	 * Alpha (Use by default) says what happens to the alpha of each received frame: Use keeps it, Ignore makes it 1
+	 * (opaque), Invert makes it 1 - alpha. It belongs to the receiver session like Color Space: the first accepted receive
+	 * for a name decides it, and a call asking for another one is refused (Alpha Conflict) until Close Receiver. Ignore
+	 * and Invert add one small GPU pass per received frame.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (AdvancedDisplay = "5",
 		ToolTip = "Queues a receive; true means accepted, not completed. For repeated Blueprint material use, prefer Spout Receiver With Material and a stored MID. Keep the outputs for Close Receiver. Async Receive (on by default) is per sender name, fixed when the receiver opens; turn it off for the synchronous receive. A call asking for the other mode is refused until Close Receiver. For an Unreal viewport stream (10-bit display values), set Color Space to sRGB."))
@@ -439,7 +470,8 @@ public:
 							  UTexture2D*& OutTexture,
 							  UTextureRenderTarget2D* OptionalOutputRenderTarget = nullptr,
 							  ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto,
-							  UPARAM(DisplayName = "Async Receive") bool bAsyncReceive = true);
+							  UPARAM(DisplayName = "Async Receive") bool bAsyncReceive = true,
+							  ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
 
 	/**
 	 * Receives into an explicitly reusable MID. Create the MID once with Unreal's Create Dynamic
@@ -449,13 +481,14 @@ public:
 	 * Optional targets catch up from the completed image even when the sender is paused.
 	 * bAsyncReceive (Async Receive, default true; off for the synchronous receive) follows the same per-name rule as
 	 * Spout Receiver: the first accepted receive for a name decides the mode until Close Receiver, and a call asking
-	 * for the other mode is refused meanwhile.
+	 * for the other mode is refused meanwhile. Alpha follows the same rule (see Spout Receiver).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Spout Receiver With Material", AdvancedDisplay = "bAsyncReceive"))
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Spout Receiver With Material", AdvancedDisplay = "bAsyncReceive,Alpha"))
 	static bool SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial,
 		FName TextureParameterName, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget = nullptr,
 		ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto,
-		UPARAM(DisplayName = "Async Receive") bool bAsyncReceive = true);
+		UPARAM(DisplayName = "Async Receive") bool bAsyncReceive = true,
+		ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
 
 	/** Releases only this material parameter binding. Other consumers and the shared session remain
 	 * open. Restores the saved texture (or engine default) only if the parameter still points to

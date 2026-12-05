@@ -49,6 +49,16 @@ namespace
 		}
 	}
 
+	const TCHAR* AlphaName(ESpoutReceiveAlpha Value)
+	{
+		switch (Value)
+		{
+		case ESpoutReceiveAlpha::Ignore: return TEXT("Ignore");
+		case ESpoutReceiveAlpha::Invert: return TEXT("Invert");
+		default: return TEXT("Use");
+		}
+	}
+
 	/** The receive path this stream actually uses, which differs from the request when Async Receive cannot take the sender. */
 	FString DescribeReceiveMode(bool bAsyncRequested, const FSpoutStreamStatus& StreamStatus)
 	{
@@ -370,6 +380,7 @@ void ASpoutReceiverActor::UpdateReceiving()
 	// 3. Session-wide settings. Shared with other consumers: join with the settings in effect and say so. Used by this
 	//    actor alone: a changed setting reopens the session (a frame or two of No-Signal).
 	ESpoutColorSpace UseColorSpace = ColorSpace;
+	ESpoutReceiveAlpha UseAlpha = Alpha;
 	bool bUseAsync = bAsyncReceive;
 	FString SettingsNote;
 	{
@@ -381,6 +392,7 @@ void ASpoutReceiverActor::UpdateReceiving()
 		const bool bShared = Info.bExists && (Others > 0 || Info.bUnmanagedConsumer);
 		const bool bModeDiffers = Info.bReceiveModeEstablished && Info.bAsyncReceive != bAsyncReceive;
 		const bool bColorDiffers = Info.bColorSpaceEstablished && Info.ColorSpace != ColorSpace;
+		const bool bAlphaDiffers = Info.bAlphaEstablished && Info.Alpha != Alpha;
 		if (bShared)
 		{
 			if (bModeDiffers)
@@ -393,11 +405,16 @@ void ASpoutReceiverActor::UpdateReceiving()
 				UseColorSpace = Info.ColorSpace;
 				SettingsNote += FString::Printf(TEXT(" Color Space %s not applied: the stream is shared and uses %s."), ColorSpaceName(ColorSpace), ColorSpaceName(Info.ColorSpace));
 			}
+			if (bAlphaDiffers)
+			{
+				UseAlpha = Info.Alpha;
+				SettingsNote += FString::Printf(TEXT(" Alpha %s not applied: the stream is shared and uses %s."), AlphaName(Alpha), AlphaName(Info.Alpha));
+			}
 		}
-		else if (bHeldByMe && (bModeDiffers || bColorDiffers))
+		else if (bHeldByMe && (bModeDiffers || bColorDiffers || bAlphaDiffers))
 		{
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout Receiver actor '%s': reopening '%s' to apply Color Space %s, Async Receive %s."),
-				*GetActorNameOrLabel(), *Name.ToString(), ColorSpaceName(ColorSpace), bAsyncReceive ? TEXT("on") : TEXT("off"));
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout Receiver actor '%s': reopening '%s' to apply Color Space %s, Alpha %s, Async Receive %s."),
+				*GetActorNameOrLabel(), *Name.ToString(), ColorSpaceName(ColorSpace), AlphaName(Alpha), bAsyncReceive ? TEXT("on") : TEXT("off"));
 			Release(true);
 		}
 	}
@@ -436,8 +453,9 @@ void ASpoutReceiverActor::UpdateReceiving()
 	UMaterialInstanceDynamic* Material = DisplayMID;
 	UTexture2D* OutTexture = nullptr;
 	ESpoutReceiveResult Result = ESpoutReceiveResult::Accepted;
-	const bool bAccepted = FSpoutReceiver::Receive(Name, nullptr, MIDParameter, Material, OutTexture, PassTarget, UseColorSpace, bUseAsync, this, &Result);
+	const bool bAccepted = FSpoutReceiver::Receive(Name, nullptr, MIDParameter, Material, OutTexture, PassTarget, UseColorSpace, bUseAsync, this, &Result, UseAlpha);
 	AppliedSettings = FString::Printf(TEXT("Color Space %s, Async Receive %s"), ColorSpaceName(UseColorSpace), bUseAsync ? TEXT("on") : TEXT("off"));
+	if (UseAlpha != ESpoutReceiveAlpha::Use) AppliedSettings += FString::Printf(TEXT(", Alpha %s"), AlphaName(UseAlpha));
 
 	if (bAccepted)
 	{
@@ -467,6 +485,7 @@ void ASpoutReceiverActor::UpdateReceiving()
 		}
 		const FSpoutStreamStatus StreamStatus = USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver);
 		AppliedSettings = FString::Printf(TEXT("Color Space %s, %s"), ColorSpaceName(UseColorSpace), *DescribeReceiveMode(bUseAsync, StreamStatus));
+		if (UseAlpha != ESpoutReceiveAlpha::Use) AppliedSettings += FString::Printf(TEXT(", Alpha %s"), AlphaName(UseAlpha));
 		const int64 Frames = StreamStatus.FramesSubmitted;
 		if (Frames > LastFrames)
 		{
@@ -539,7 +558,8 @@ void ASpoutReceiverActor::UpdateReceiving()
 		break;
 	case ESpoutReceiveResult::ModeConflict:
 	case ESpoutReceiveResult::ColorConflict:
-		SetState(ESpoutReceiverActorState::Refused, TEXT("Refused: another consumer of this sender uses different Color Space or Async Receive settings; retrying with the shared settings."));
+	case ESpoutReceiveResult::AlphaConflict:
+		SetState(ESpoutReceiverActorState::Refused, TEXT("Refused: another consumer of this sender uses different Color Space, Alpha or Async Receive settings; retrying with the shared settings."));
 		NextRefusedRetryTime = Now; // the next tick reads the session's settings and joins with them
 		return;
 	case ESpoutReceiveResult::ConsumerLimit:
