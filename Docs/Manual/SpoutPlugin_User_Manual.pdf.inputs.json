@@ -6,9 +6,9 @@
   "Docs/CPP_API.md": "59ca1d9a3a741fdcf89a33d9b5614e9994f730392e901efe9bfca4442d7256e5",
   "Docs/INSTALLATION.md": "2e5f85a130a0c0ebb099c39f6fe137a7b049358708b6da6bb03d11f06be45fbf",
   "Docs/LIMITATIONS.md": "aef824e05d45f6d6a8eae63f0a9f29252ab0986053e5bfe8ec59f70a511eaf25",
-  "Docs/PACKAGING_AND_DISTRIBUTION.md": "229184fabbe803b8946d1259eccfe0b8302cd9a6c7afbdd9eb15202639ccc022",
+  "Docs/PACKAGING_AND_DISTRIBUTION.md": "61d3ee9c26821171ffb54b5227f8e9b5f5ad6a7f24bb42f872f7081ae369f74b",
   "Docs/QUICK_START.md": "eede4576c8165a2263d3cb22ffd865da23eef763de981999644e44bcdf349161",
-  "Docs/RECEIVER.md": "5ce24d5addb4a1dc04dc9225f6dadb0b4f2d95e5f3141590e6c2c3e0cddbe430",
+  "Docs/RECEIVER.md": "d7a6895a982f6dc9a75969336d3aa0555147a0505eda059ffa3a041649ad84b4",
   "Docs/RENDER_TARGETS_AND_FORMATS.md": "60ec173d65274266e27d79d57b0741220713d8e3cd9aced0480b09ba5965fe16",
   "Docs/SCENECAPTURE2D.md": "8e71922c4ae003fd8312d371cc17857606575bf109df9b82bbbbc92e4711eb83",
   "Docs/SENDER.md": "902787a2adf78b91f7fc4526f3f10e6356a53951ea9b701a9b2507c67abc4be8",
@@ -20,7 +20,7 @@
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "3782fa2b1bf13de82cd73f316eb2ea0e6afdcd7c339fd0158174207b049668a1"
+  "sha256": "f0098a093e2e835971232bc61be5d16fdb0d2df0bfe340c0ab24dfcbba065264"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

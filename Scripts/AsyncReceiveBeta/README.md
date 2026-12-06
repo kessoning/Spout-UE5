@@ -26,7 +26,7 @@ Experimental sub-group starts collapsed, so the command first opens the path to 
 editor does when it points at a property, and the row appears highlighted.
 
 **Engine.** The example is saved by the oldest supported engine (UE 5.3), so that every engine from 5.3 to
-5.8 can load it. A package saved by a newer engine cannot be opened by an older one.
+5.9 can load it. A package saved by a newer engine cannot be opened by an older one.
 
 ## Packaged check
 

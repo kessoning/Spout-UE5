@@ -12,6 +12,7 @@
   /* ============ MOUNT ============ */
   function mount() {
     document.documentElement.classList.add("js"); // arm reveal hidden-state
+    applyFacts();
     buildSidebar();
     const doc = $("#doc");
     doc.innerHTML = RENDER_A();
@@ -27,6 +28,16 @@
     initBackground();
     initHeroPackets();
     initTweaks();
+  }
+
+  /* ============ CHROME FACTS ============ */
+  // The sidebar and top bar are static HTML; their version and engine range come from SPOUT.facts, so the page
+  // states one version (the one Validate-Documentation.ps1 checks against the plugin descriptor).
+  function applyFacts() {
+    const set = (sel, text) => { const el = $(sel); if (el) el.textContent = text; };
+    set("#sb-version", "v" + SPOUT.facts.version + " · UE5");
+    set("#tb-version", "v" + SPOUT.facts.version);
+    set("#tb-engine", SPOUT.facts.engine);
   }
 
   /* ============ SIDEBAR ============ */
@@ -177,8 +188,8 @@
   function setSrFlow(dir) {
     $$("#sr-toggle button").forEach(b => b.classList.toggle("active", b.dataset.sr === dir));
     const host = $("#sr-flow");
-    const send = [{ label: "Source", name: "Unreal Engine", sub: "viewport or render target" }, { label: "Bridge", name: "D3D11-on-D3D12", sub: "shared texture" }, { label: "Out", name: "TouchDesigner", sub: "or any Spout app" }];
-    const recv = [{ label: "Source", name: "TouchDesigner", sub: "or any Spout app" }, { label: "Bridge", name: "D3D11-on-D3D12", sub: "shared texture" }, { label: "Into", name: "Unreal Engine", sub: "texture / material" }];
+    const send = [{ label: "Source", name: "Unreal Engine", sub: "viewport, camera or render target" }, { label: "Bridge", name: "D3D12 to D3D11", sub: "shared texture, on the GPU" }, { label: "Out", name: "TouchDesigner", sub: "or any Spout app" }];
+    const recv = [{ label: "Source", name: "TouchDesigner", sub: "or any Spout app" }, { label: "Bridge", name: "D3D11 to D3D12", sub: "shared texture, on the GPU" }, { label: "Into", name: "Unreal Engine", sub: "texture, material or screen" }];
     host.innerHTML = C.flow(dir === "send" ? send : recv, dir === "receive");
     $(".hint-line", host.parentElement).textContent = dir === "send" ? "Sender: Unreal → external app" : "Receiver: external app → Unreal";
   }
@@ -278,6 +289,7 @@
     cmdItems = [];
     SPOUT.nav.forEach(g => g.items.forEach(it => cmdItems.push({ id: it.id, name: it.label, num: it.num || "·" })));
     SPOUT.api.forEach(n => cmdItems.push({ id: "api", name: "API · " + n.name, num: "fn" }));
+    (SPOUT.actors || []).forEach(a => cmdItems.push({ id: a.id, name: "Actor · " + a.name, num: "ac" }));
     renderCmdk("");
   }
   function renderCmdk(q) {

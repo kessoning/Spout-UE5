@@ -120,7 +120,9 @@ The Alpha pin of both receive nodes (advanced) and the Spout Receiver actor's **
 alpha of each received frame: **Use** (the default) keeps it, **Ignore** makes it 1 (opaque), for senders whose alpha
 is not an opacity, and **Invert** makes it 1 - alpha, for a sender that publishes inverse opacity (a Scene Capture's,
 for example). Ignore and Invert rewrite the alpha of each new frame in the received texture with one small GPU pass,
-so the material and the Optional Output Render Target get it too; the colour is not touched.
+so the material and the Optional Output Render Target get it too; the colour is not touched. The Spout Receiver
+actor's screen material (`M_SpoutDisplayUnlit`) is opaque, so alpha does not show on its screen: the picture looks the
+same with every Alpha value.
 
 Alpha belongs to the receiver session, like Color Space: the first accepted receive for a name decides it, and a call
 asking for another one is refused as Alpha Conflict until Close Receiver. A Spout Receiver actor sharing a stream with

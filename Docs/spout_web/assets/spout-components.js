@@ -12,7 +12,7 @@ window.C = (function () {
     // comments
     h = h.replace(/(\/\/[^\n]*)/g, '<span class="tok-com">$1</span>');
     // types
-    const types = ["bool", "void", "int32", "FName", "UTextureRenderTarget2D", "UMaterialInterface", "UMaterialInstanceDynamic", "UTexture2D", "ESpoutSendTextureFrom", "ESpoutType", "EPixelFormat", "TArray", "FSenderStruct", "const"];
+    const types = ["bool", "void", "int32", "float", "FName", "UTextureRenderTarget2D", "UMaterialInterface", "UMaterialInstanceDynamic", "UTexture2D", "ESpoutSendTextureFrom", "ESpoutType", "ESpoutColorSpace", "ESpoutReceiveAlpha", "EPixelFormat", "TArray", "FSenderStruct", "FSpoutSendOptions", "FSpoutSenderInfo", "FSpoutStreamStatus", "FSpoutRuntimeStatus", "FSpoutReceiverSessionInfo", "const"];
     types.forEach(t => {
       h = h.replace(new RegExp("\\b" + t + "\\b", "g"), `<span class="tok-type">${t}</span>`);
     });

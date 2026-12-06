@@ -33,6 +33,10 @@ losing the connection. And on the receiving side, Unreal can ignore or flip the 
 A small one that bugged me: the Spout actors had a chunky black square as their icon in the Outliner. They now get a
 clean white Spout logo that blends in with Unreal's own icons, and the new camera sender gets it too.
 
+The documentation website got a full refresh too. It was still describing the very first version, so it now covers
+everything up to 1.2: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
+the level, and an up-to-date troubleshooting list.
+
 I tested all of this on my laptop with Unreal 5.6 to 5.9. My desktop is out of action for now, so the older versions
 (5.3 to 5.5) still have to be checked before this goes out.
 

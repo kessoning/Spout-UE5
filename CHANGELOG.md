@@ -62,6 +62,13 @@ UE 5.6 to 5.9 only (see "Checks").
   (`Resources/Spout_16.svg` and `Resources/Spout_64.svg`, vector brushes like the editor's own class icons), in place of
   the plugin's icon with its black square. `Icon128.png` stays the plugin's icon in the Plugins window.
 - `build.ps1`'s archive audit and `Scripts/ReleaseSources.psd1` name the new shader file and the two icons.
+- **Documentation website** (`Docs/spout_web`) rewritten for 1.2.0; it described 1.0. New sections: the drag-and-drop
+  actors, output options, the camera sender, editor streams and Project Settings, and the actors and component
+  reference; every Blueprint node, enum and `FSpoutSendOptions`; current limitations and troubleshooting. Its version
+  and engine range come from `spout-data.js` only. Long signatures wrap in their boxes.
+- `Docs/PACKAGING_AND_DISTRIBUTION.md` lists every folder and file a release archive ships (Docs, Shaders and the
+  licence files were missing); `Docs/RECEIVER.md` says that alpha does not show on the Spout Receiver actor's opaque
+  screen.
 - Sender names released by this game's actors or camera components are remembered for 2 s, so a component remade by a
   Blueprint's construction script does not mistake its predecessor's name, still unregistering, for another
   application's sender. A camera component keeps its stream when the editor registers it again (property edits); it

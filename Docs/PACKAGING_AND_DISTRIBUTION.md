@@ -49,9 +49,12 @@ A packaged plugin folder contains:
 SpoutPlugin/
   Binaries/        (includes Spout.dll beside UnrealEditor-SpoutPlugin.dll)
   Content/
+  Docs/            (the user manual, the Blueprint API reference, limitations and release readiness)
   Intermediate/    (precompiled UnrealGame objects; see below - do not strip)
   Resources/
+  Shaders/         (shader source of the SpoutPluginShaders module)
   Source/          (includes ThirdParty/Spout, the Spout SDK)
+  LICENSE, THIRD_PARTY_NOTICES.md, README.md
   SpoutPlugin.uplugin
 ```
 
@@ -202,7 +205,7 @@ the content-validation result for every ZIP.
 :: Fast pre-release check: documentation drift, then the automation suite on both engine floors.
 build.bat -TrackD
 
-:: Boundary validation: UE 5.3 and UE 5.8, packaged hosts included.
+:: Boundary validation: the oldest and newest declared engines (UE 5.3 and UE 5.9), packaged hosts included.
 build.bat -TrackD -BoundaryOnly
 
 :: The complete matrix: every declared engine, Development and Shipping packaged hosts.
@@ -219,7 +222,7 @@ Individual stages can also be run directly:
 
 ```powershell
 .\Scripts\Validate-Documentation.ps1
-.\Scripts\Invoke-AutomationTests.ps1     -EngineVersions 5.3,5.8 -EvidenceRoot .\Artifacts\TrackD\dev
+.\Scripts\Invoke-AutomationTests.ps1     -EngineVersions 5.3,5.9 -EvidenceRoot .\Artifacts\TrackD\dev
 .\Scripts\Invoke-PackagedHostMatrix.ps1  -EngineVersions 5.8 -Configurations Development -EvidenceRoot .\Artifacts\TrackD\dev
 .\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -EvidenceRoot .\Artifacts\TrackD\dev
 .\Scripts\New-CleanSourceCopy.ps1        -EvidenceRoot .\Artifacts\TrackD\dev
