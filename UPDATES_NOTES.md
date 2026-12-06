@@ -37,8 +37,8 @@ The documentation website got a full refresh too. It was still describing the ve
 everything up to 1.2: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
 the level, and an up-to-date troubleshooting list.
 
-I tested all of this on my laptop with Unreal 5.6 to 5.9. My desktop is out of action for now, so the older versions
-(5.3 to 5.5) still have to be checked before this goes out.
+I tested all of this on my laptop with Unreal 5.6 to 5.9 first, and now that I have 5.3, 5.4 and 5.5 installed again,
+on those too. So 1.2 works on every version from 5.3 to 5.9, same as before. Next up is getting it ready for Fab.
 
 ---
 

@@ -4,8 +4,7 @@
 
 Camera, alpha and colour. Additive: nothing that existing Blueprints, C++ callers, console variables or saved assets
 rely on was removed or renamed, and every new option defaults to sending what 1.1.0 sent, except Alpha on newly placed
-Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12; this entry was checked on
-UE 5.6 to 5.9 only (see "Checks").
+Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12.
 
 ### Added
 - **Output options for senders** (`FSpoutSendOptions`, `SpoutSendOptions.h`): Alpha (`ESpoutSendAlpha`: Unchanged,
@@ -85,8 +84,12 @@ UE 5.6 to 5.9 only (see "Checks").
   the whole window as 16-bit float is within 0.00048 of the exact decode, alpha inverted.
 - The pass's GPU time (`Spout.T1.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to 41 µs at 4K
   into 8-bit, against 11 and 36 µs for a plain copy.
-- Not checked: UE 5.3 to 5.5 (not installed on the test machine); the release gate (archives, project tests, Fab
-  edition).
+- UE 5.3, 5.4 and 5.5 (installed later): 214 of 214 on each, built with the compilers Fab's build farm uses for them
+  (MSVC 14.34 for UE 5.3, 14.38 for UE 5.4 and 5.5); no plugin warning. UE 5.3 and 5.4 do not compile with MSVC 14.40
+  or later (an engine header), whatever the plugin. Three test-only fixes came from these runs: the frame-rate cap test
+  used an optional log expectation that only UE 5.6 and later accept, and a 32-bit float render target, which UE 5.3
+  asserts on (now G16); and two test files' helpers of the same name were ambiguous in a UE 5.3 unity build.
+- Not checked yet: the release gate (archives, project tests, Fab edition).
 
 ## 1.1.0 - 2026-11-29
 

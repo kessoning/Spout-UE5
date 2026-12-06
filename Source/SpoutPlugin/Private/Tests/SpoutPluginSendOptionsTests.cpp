@@ -36,6 +36,7 @@
 #include "Misc/Guid.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
+#include "Runtime/Launch/Resources/Version.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -289,7 +290,7 @@ bool FSpoutSendOptionsDefaults::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
 	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
-	const FName Name = UniqueName(TEXT("Defaults"));
+	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Defaults"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(32, 16, PF_B8G8R8A8, true));
 	const TArray<FColor> Colors = Pattern(32, 16);
 	Upload(Source.Get(), Pack8(Colors, PF_B8G8R8A8), 4);
@@ -327,7 +328,7 @@ bool FSpoutSendOptionsAlpha::RunTest(const FString&)
 	for (ESpoutSendAlpha Alpha : { ESpoutSendAlpha::Opaque, ESpoutSendAlpha::Invert, ESpoutSendAlpha::Premultiply })
 	{
 		const FString What = UEnum::GetValueAsString(Alpha);
-		const FName Name = UniqueName(TEXT("Alpha"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Alpha"));
 		FSpoutSendOptions Options;
 		Options.Alpha = Alpha;
 		TestTrue(What + TEXT(": send accepted"), SendWith(Name, Source.Get(), Options));
@@ -378,7 +379,7 @@ bool FSpoutSendOptionsColor::RunTest(const FString&)
 			Texels[Y * W + X] = FFloat16Color(FLinearColor(V, Values[(X + 5) % W], Values[(X + 9) % W], 0.5f));
 		}
 		Upload(Source.Get(), Bytes, sizeof(FFloat16Color));
-		const FName Name = UniqueName(TEXT("FloatTo8"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("FloatTo8"));
 		FSpoutSendOptions Options;
 		Options.PublishAs = ESpoutSendFormat::Bgra8;
 		TestTrue(TEXT("16-bit float to 8-bit: send accepted"), SendWith(Name, Source.Get(), Options));
@@ -408,7 +409,7 @@ bool FSpoutSendOptionsColor::RunTest(const FString&)
 		TArray<FColor> Colors;
 		for (int32 X = 0; X < W; ++X) Colors.Add(FColor(uint8(X), uint8(255 - X), uint8((X * 7) & 255), 0));
 		Upload(Source.Get(), Pack8(Colors, PF_B8G8R8A8), 4);
-		const FName Name = UniqueName(TEXT("SrgbRoundTrip"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("SrgbRoundTrip"));
 		FSpoutSendOptions Options;
 		Options.Alpha = ESpoutSendAlpha::Opaque;
 		TestTrue(TEXT("sRGB round trip: send accepted"), SendWith(Name, Source.Get(), Options));
@@ -433,7 +434,7 @@ bool FSpoutSendOptionsColor::RunTest(const FString&)
 		TArray<FColor> Colors;
 		for (int32 X = 0; X < W; ++X) Colors.Add(FColor(uint8(X), uint8(X), uint8(X), uint8(X)));
 		Upload(Source.Get(), Pack8(Colors, PF_B8G8R8A8), 4);
-		const FName Name = UniqueName(TEXT("SrgbToFloat"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("SrgbToFloat"));
 		FSpoutSendOptions Options;
 		Options.PublishAs = ESpoutSendFormat::Rgba16Float;
 		TestTrue(TEXT("8-bit sRGB to 16-bit float: send accepted"), SendWith(Name, Source.Get(), Options));
@@ -471,7 +472,7 @@ bool FSpoutSendOptionsSize::RunTest(const FString&)
 
 	// Flip: row Y of the published frame is row H - 1 - Y of the source, exactly.
 	{
-		const FName Name = UniqueName(TEXT("Flip"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Flip"));
 		FSpoutSendOptions Options;
 		Options.bFlipVertically = true;
 		TestTrue(TEXT("flip: send accepted"), SendWith(Name, Source.Get(), Options));
@@ -489,7 +490,7 @@ bool FSpoutSendOptionsSize::RunTest(const FString&)
 
 	// A reduction to half: each pixel is the average of its 2x2 block.
 	{
-		const FName Name = UniqueName(TEXT("Half"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Half"));
 		FSpoutSendOptions Options;
 		Options.Size = ESpoutSendSize::Percentage;
 		Options.SizePercentage = 50.0f;
@@ -525,7 +526,7 @@ bool FSpoutSendOptionsSize::RunTest(const FString&)
 	// Fixed and enlarged sizes are published at that size.
 	for (const FIntPoint& Size : { FIntPoint(100, 30), FIntPoint(128, 64) })
 	{
-		const FName Name = UniqueName(TEXT("Fixed"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Fixed"));
 		FSpoutSendOptions Options;
 		Options.Size = ESpoutSendSize::Fixed;
 		Options.FixedSize = Size;
@@ -543,7 +544,7 @@ bool FSpoutSendOptionsCap::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
 	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
-	const FName Name = UniqueName(TEXT("Cap"));
+	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Cap"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(16, 16, PF_B8G8R8A8, true));
 	FSpoutSendOptions Options;
 	Options.MaxFrameRate = 4.0f;
@@ -560,10 +561,15 @@ bool FSpoutSendOptionsCap::RunTest(const FString&)
 	FlushRenderingCommands();
 
 	// A source the plugin refuses is refused on every call, also on the frames the cap would skip.
-	const FName Refused = UniqueName(TEXT("CapRefused"));
-	TStrongObjectPtr<UTextureRenderTarget2D> Unsupported(NewTarget(16, 16, PF_R32_FLOAT, true));
+	const FName Refused = SpoutSendOptionsTests::UniqueName(TEXT("CapRefused"));
+	// G16: a render-target format on every supported engine (UE 5.3 asserts on R32 float targets), and not one Spout shares.
+	TStrongObjectPtr<UTextureRenderTarget2D> Unsupported(NewTarget(16, 16, PF_G16, true));
 	// The refusal is logged at most once every 5 s for all callers, so it may not appear here: tolerated, not required.
+	// UE 5.6 added the optional expectation (-1). Earlier engines reject it, and a warning nobody expected only marks the
+	// test as passed with warnings there.
+#if ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 6
 	AddExpectedMessage(TEXT("which this plugin cannot share"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
+#endif
 	TestFalse(TEXT("an unsupported render target is refused"), SendWith(Refused, Unsupported.Get(), Options));
 	TestFalse(TEXT("and refused again at once"), SendWith(Refused, Unsupported.Get(), Options));
 	USpoutBPFunctionLibrary::CloseSender(Refused);
@@ -581,7 +587,7 @@ bool FSpoutReceiveAlpha::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(W, H, PF_B8G8R8A8, true));
 	const TArray<FColor> Colors = Pattern(W, H);
 	Upload(Source.Get(), Pack8(Colors, PF_B8G8R8A8), 4);
-	const FName Name = UniqueName(TEXT("ReceiveAlpha"));
+	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("ReceiveAlpha"));
 	TestTrue(TEXT("send accepted"), SendWith(Name, Source.Get(), FSpoutSendOptions()));
 	for (ESpoutReceiveAlpha Alpha : { ESpoutReceiveAlpha::Ignore, ESpoutReceiveAlpha::Invert })
 	{
@@ -651,7 +657,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 	// The component on the camera: 400 wide at the camera's 2:1, 8-bit.
 	{
 		USpoutCameraSenderComponent* Component = NewObject<USpoutCameraSenderComponent>(CameraActor);
-		const FName Name = UniqueName(TEXT("CameraComponent"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("CameraComponent"));
 		Component->SpoutName = Name;
 		Component->Resolution = FIntPoint(400, 300);
 		Component->bSendInEditor = true;
@@ -705,7 +711,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 			if (Copy) Copy->Destroy();
 			Actor->SendOptions.Alpha = ESpoutSendAlpha::Auto;
 		}
-		const FName Name = UniqueName(TEXT("CameraActor"));
+		const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("CameraActor"));
 		Actor->SpoutName = Name;
 		Actor->bSendInEditor = true;
 		Actor->SendFrom = ESpoutSendTextureFrom::Camera;

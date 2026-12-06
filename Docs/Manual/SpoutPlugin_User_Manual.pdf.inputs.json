@@ -4,9 +4,9 @@
  "inputs": {
   "Docs/BLUEPRINT_API.md": "494a7b2eb10657f43a0785a72717a098fe79c00ecda2b2452afe3b6baad71e4c",
   "Docs/CPP_API.md": "59ca1d9a3a741fdcf89a33d9b5614e9994f730392e901efe9bfca4442d7256e5",
-  "Docs/INSTALLATION.md": "2e5f85a130a0c0ebb099c39f6fe137a7b049358708b6da6bb03d11f06be45fbf",
+  "Docs/INSTALLATION.md": "183d446729b49e16c9b14a14bce76b23fc5759c5baf9a62ea2e4030f7c3a8e49",
   "Docs/LIMITATIONS.md": "aef824e05d45f6d6a8eae63f0a9f29252ab0986053e5bfe8ec59f70a511eaf25",
-  "Docs/PACKAGING_AND_DISTRIBUTION.md": "61d3ee9c26821171ffb54b5227f8e9b5f5ad6a7f24bb42f872f7081ae369f74b",
+  "Docs/PACKAGING_AND_DISTRIBUTION.md": "fd487b60326fafbff44e68b9254a23c52daf115f3763bdad3e47865ace4e3667",
   "Docs/QUICK_START.md": "eede4576c8165a2263d3cb22ffd865da23eef763de981999644e44bcdf349161",
   "Docs/RECEIVER.md": "d7a6895a982f6dc9a75969336d3aa0555147a0505eda059ffa3a041649ad84b4",
   "Docs/RENDER_TARGETS_AND_FORMATS.md": "60ec173d65274266e27d79d57b0741220713d8e3cd9aced0480b09ba5965fe16",
@@ -20,7 +20,7 @@
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "f0098a093e2e835971232bc61be5d16fdb0d2df0bfe340c0ab24dfcbba065264"
+  "sha256": "a1e1c1c993999b43273f6d825711efccbf96f6531f8545c5dce4782fa5ddba68"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

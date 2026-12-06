@@ -1,8 +1,49 @@
 # Release readiness
 
-This page ships inside the 1.1.0 release archives. It describes what qualification of a release
+This page ships inside the 1.2.0 release archives. It describes what qualification of a release
 consists of and what it does not cover. Do not treat historical releases or successful compilation
 as approval of changed source.
+
+## Release 1.2.0
+
+1.2.0 adds, compared with 1.1.0:
+
+- **Output options for senders:** Alpha, Publish As, Color, Output Size, Flip Vertically and Max Frame Rate, on the
+  Spout Sender actor, the new Spout Sender With Options node and the camera component. With every option at its
+  default no extra work runs and the frame is published as in 1.1.0; any other value adds one GPU pass per published
+  frame.
+- **Camera sender:** Send From Camera on the Spout Sender actor and the Spout Camera Sender component, which render a
+  camera's view with a scene capture.
+- **Paused** on the Spout Sender actor and the camera component, and **Alpha on receive** (Use, Ignore, Invert) on the
+  receive nodes and the Spout Receiver actor.
+- **Behaviour change:** a Spout Sender placed from 1.2.0 on starts with Alpha Auto (opaque for viewport and camera
+  sources). Saved actors, Blueprint subclasses, spawn templates and the Blueprint nodes keep what they had.
+- **Editor icons:** flat white vector icons for the Spout actors and the camera component.
+
+No Blueprint node, actor setting, console variable or asset was removed or renamed. The changes were checked as
+follows, on one laptop (NVIDIA GeForce RTX 5080 Laptop GPU, Windows 11):
+
+- **During development:**
+  - The complete automation suite, built with the test marker, after each group of changes: 212 tests, all passed on
+    UE 5.6, 5.7, 5.8 and 5.9, then 214 (with the editor icons and a receiver changing Alpha while it receives) on
+    UE 5.8. On UE 5.3, 5.4 and 5.5, installed later: 214 tests, all passed on each.
+  - New tests cover every output option against the texels received back, the frame-rate cap, Alpha on receive and
+    its per-session rule, the camera component and the actor's Camera source, Paused, Alpha Auto on new actors, and
+    the editor icons.
+  - BuildPlugin with and without unity files and precompiled headers on UE 5.6 to 5.9, with no plugin warnings.
+  - Viewport sources with options, which need a presented game window, checked in a packaged-style `-game` session on
+    UE 5.8 against the plain stream.
+  - The pass's GPU time measured on UE 5.8 (see [limitations](LIMITATIONS.md#formats-and-color)).
+  - An independent code review of the changes; its findings were fixed and tested.
+  - A review of the new features in the level editor on UE 5.8.
+- **Before publication** (the release gate): the automation suite on UE 5.3 through 5.9 on the final source; the
+  release archives built for every engine and audited; the Fab edition built for every engine, compiled with the
+  compiler and checked against the Windows SDK headers that Fab's build farm publishes for that engine, and installed
+  the way the launcher installs a Fab plugin; projects saved with 1.1.0 opened and run unchanged; a test project built
+  from each release ZIP and each Fab package (UE 5.3 through 5.9); the shipped-binary check; editor-time sending in
+  the level editor, with Play started and stopped while it runs.
+
+Not measured for 1.2.0: a performance comparison with 1.1.0 beyond the pass's GPU time; the soaks of 1.0.0.
 
 ## Release 1.1.0
 

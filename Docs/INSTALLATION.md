@@ -26,7 +26,7 @@ Three tasks have different requirements:
 
 ## Option A - Precompiled binary release
 
-Free precompiled ZIPs, one per engine version (for 1.1.0: UE 5.6 to 5.9), are published on the project's GitHub Releases page
+Free precompiled ZIPs, one per engine version (UE 5.3 to 5.9), are published on the project's GitHub Releases page
 (`https://github.com/kessoning/Spout-UE5/releases`). The plugin is also available on Fab, which installs it into the
 engine.
 
