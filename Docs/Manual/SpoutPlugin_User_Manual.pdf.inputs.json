@@ -2,7 +2,7 @@
  "absent": [],
  "basis": "generated",
  "inputs": {
-  "Docs/BLUEPRINT_API.md": "494a7b2eb10657f43a0785a72717a098fe79c00ecda2b2452afe3b6baad71e4c",
+  "Docs/BLUEPRINT_API.md": "5e72e6a408789a69e75267691cd0cb30074df2b6c481a414b7dee240134ba762",
   "Docs/CPP_API.md": "59ca1d9a3a741fdcf89a33d9b5614e9994f730392e901efe9bfca4442d7256e5",
   "Docs/INSTALLATION.md": "183d446729b49e16c9b14a14bce76b23fc5759c5baf9a62ea2e4030f7c3a8e49",
   "Docs/LIMITATIONS.md": "aef824e05d45f6d6a8eae63f0a9f29252ab0986053e5bfe8ec59f70a511eaf25",
@@ -20,7 +20,7 @@
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "a1e1c1c993999b43273f6d825711efccbf96f6531f8545c5dce4782fa5ddba68"
+  "sha256": "afacb3223c78abfea4de9abad6441f0e55fe184e0fc381d3502dbb5a24264be8"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

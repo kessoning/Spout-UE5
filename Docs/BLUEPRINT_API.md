@@ -66,7 +66,7 @@ static bool SpoutSenderWithOptions(FName SpoutName,
 Since 1.2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a
 frame-rate cap ([FSpoutSendOptions](#struct-fspoutsendoptions)). Everything else is as Spout Sender. Leave Options
 unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout Sender; any other value adds
-one GPU pass per published frame for this name. See the [sender guide](SENDER.md#output-options-since-120).
+one GPU pass per published frame for this name. See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-120).
 
 - Returns: as Spout Sender. A frame the frame-rate cap skips returns `true` with nothing queued, and receivers keep
   the last frame.
@@ -561,7 +561,7 @@ Spout Receiver actor's Alpha). One per receiver session, like the colour space.
 Since 1.2.0. How a sender publishes its frames: the Options input of Spout Sender With Options, the Output section of
 the Spout Sender actor and of the Spout Camera Sender component. Make it with Make Spout Send Options. The defaults
 send the source as it is, with no extra work; any other value adds one GPU pass per published frame for that name.
-See the [sender guide](SENDER.md#output-options-since-120).
+See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-120).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
