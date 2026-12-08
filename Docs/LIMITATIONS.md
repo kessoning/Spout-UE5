@@ -178,19 +178,20 @@ off by default. They served only the synchronous receive. In the measured runs t
 did not reach its delivery target (distinct frames delivered stayed below 99.95 %), and while it
 waited it kept the render thread busy, about 0.3 to 0.45 ms per frame at the median and 0.6 to
 0.75 ms at the 99th percentile. Async Receive, the default, takes each new frame without it, and
-[frame sync](RECEIVER.md#frame-data-and-frame-sync-since-20) takes it as soon as the sender
+[frame sync](https://github.com/kessoning/Spout-UE5/blob/main/Docs/RECEIVER.md#frame-data-and-frame-sync-since-20) takes it as soon as the sender
 publishes. Setting one of these variables in an ini file or in the console no longer has any
 effect.
 
 ### Async Receive (the default)
 
 Async Receive is the default receive mode. It is chosen per receiver: the `Async Receive` input of
-Spout Receiver and Spout Receiver With Material (on by default), or the checkbox of the same name on
-the shipped receiver example (Spout section of its Details, on by default). Turn it off for the
+Spout Receiver and Spout Receiver With Material, the setting of the same name on the Spout Receiver
+actor and on a Spout Media Source, or the checkbox on the shipped receiver example (Spout section of
+its Details). It is on by default everywhere. Turn it off for the
 synchronous receive. It moves receive work off the render thread: a worker thread with its own device
 takes the sender's texture and waits for the copy, and the render thread only queues a copy of the
-newest completed image (waiting at most 1 ms per frame for a copy already in progress, below). Until
-the end of October 2026 it was an opt-in beta, off by default.
+newest completed image (waiting at most 1 ms per frame for a copy already in progress, below). Before
+1.0.0 it was an opt-in beta, off by default.
 
 - **Existing Blueprints.** When a Blueprint loads, Unreal rebuilds its nodes against the plugin. A
   receive node's Async Receive input that was left at its earlier default (off) takes the new default
@@ -219,7 +220,7 @@ the end of October 2026 it was an opt-in beta, off by default.
 - **Console variables.** No console variable selects the receive mode; the old
   `r.Spout.AsyncReceive` has been removed.
   `r.Spout.AsyncReceive.GpuPriority` (default 0) is a diagnostic for Async Receive sessions.
-- **Measured against the synchronous receive.** On the RTX 2060 laptop, UE 5.8 packaged, in a
+- **Measured against the synchronous receive.** On an RTX 2060 laptop, UE 5.8 packaged, in a
   GPU-bound test scene at the highest Unreal scalability level at which the scene alone meets the
   release test's frame-pacing limits, receiving the plugin's native test sender at 1080p. That
   sender holds Spout's access lock until its GPU work completes. Runs of 180 seconds with the
@@ -481,7 +482,7 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
   throttled warning: one name has one source.
 - Spout Sender and Spout Receiver actors (added in the final 1.0.0 release):
   - Checked in Play In Editor on UE 5.8 and in a packaged Development game on UE 5.3 to 5.8, on one machine (see
-    [release readiness](RELEASE_READINESS.md#final-release-additions)). Multi-player Play In Editor, World Partition streaming and
+    [release readiness](RELEASE_READINESS.md#final-release-additions-100)). Multi-player Play In Editor, World Partition streaming and
     Shipping builds were not checked for the actors.
   - A sender actor checks once, when it starts, that no other producer publishes its name. A Blueprint or C++
     sender that starts the same name afterwards is not detected, and the actor's close then ends that stream too.

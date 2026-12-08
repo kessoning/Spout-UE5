@@ -34,11 +34,10 @@ In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category
 
 ## What's new in 2.0
 
-Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settings that only kept old behaviour available. Saved Blueprints and assets keep working, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources. See [Moving from 1.x](CHANGELOG.md#moving-from-1x) in the changelog for what was removed.
+Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settings that only kept old behaviour available. Saved Blueprints and assets keep working, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources. [Moving from 1.x](#moving-from-1x) below says what to check.
 
 - **Frame data:** **Set Spout Frame Data** publishes a text with a sender's frames (a frame number, a cue, camera values as JSON) and **Get Spout Frame Data** reads it, from Unreal or from any application that uses the Spout SDK's memory buffer.
 - **Frame sync:** **Signal Frame Sync** in a sender's output options signals each published frame, and **Set Spout Receiver Wait For Sender Sync** makes a receiver take each frame as soon as it is signalled. Compatible with the Spout SDK's `SetFrameSync` and `WaitFrameSync`.
-
 - **Output options for senders:** the Spout Sender actor's new **Output** section, and the new **Spout Sender With Options** node, choose how frames are published: **Alpha** (Unchanged, Opaque, Invert, Premultiply, Auto), **Publish As** (Same As Source, 8-bit, 16-bit Float), **Color** (Auto, sRGB to match the viewport, Linear), **Output Size** (a percentage or a fixed size, with a filtered reduction), **Flip Vertically** and **Max Frame Rate**. With the defaults nothing extra runs; any other value adds one GPU pass per published frame.
 - **Opaque by default for new senders:** a standard scene writes alpha 0, which many applications show as transparent. A Spout Sender placed from now on starts with Alpha Auto (opaque for viewport and camera sources). Existing senders and the Spout Sender node are unchanged.
 - **The viewport's colours in any application:** a 16-bit float or 10-bit render target published as 8-bit, or with Color sRGB, carries the values the viewport shows, so it no longer looks too dark elsewhere. 8-bit also suits applications that take 8-bit streams only.
@@ -48,7 +47,26 @@ Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settin
 - **Media Framework:** a **Spout Media Source** asset plays a sender in a Media Player, so it shows on a Media Texture, and a **Spout Media Output** asset publishes a viewport or a render target through Media Capture (Create Media Capture, then Capture Active Scene Viewport or Capture Texture Render Target 2D). See [Media Framework](https://github.com/kessoning/Spout-UE5/blob/main/Docs/MEDIA_FRAMEWORK.md).
 - **Camera data:** **Publish Camera Data** on a camera sender sends, with every frame, the view it was rendered with (location, rotation, field of view, projection, frame number, time and timecode) as JSON. **Get Spout Camera Data** reads it in another Unreal game; other applications read the JSON from the sender's frame data.
 - **Deprecated:** **Spout Info**, **Get Sender Info** and **Get Max Senders** still work but show a warning when a Blueprint that uses them is compiled. Use **List Spout Senders** and **Get Max Spout Senders** instead.
-- **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop` (every stream uses the shared-slot path, the default since 1.0.0), the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](CHANGELOG.md#moving-from-1x).
+- **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop` (every stream uses the shared-slot path, the default since 1.0.0), the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](#moving-from-1x).
+
+### Moving from 1.x
+
+- Install over the previous version and rebuild the project. No asset or Blueprint needs to change.
+- If a project or configuration file sets a removed console variable, delete the line. The engine reports the
+  unknown variable and ignores it, and the plugin behaves as with that variable's 1.x default. The removed variables
+  are `r.Spout.SharedSlotInterop`, the `r.Spout.Dev.*` switches, `r.Spout.FrameWaitMs`, `r.Spout.FrameWaitBudgetMs`,
+  `r.Spout.FrameWaitPollUs` and `r.Spout.FrameCountRecheck`.
+- C++ code that names `ESpoutReceiveMode::AsyncBeta` must use `ESpoutReceiveMode::Async`. Blueprints and saved
+  values need nothing: a core redirect loads the old value as the new one.
+- Deprecated functions still compile and work, with a warning that names the replacement.
+- A Blueprint class derived from the Spout function library (`USpoutBPFunctionLibrary`) must be reparented to
+  Blueprint Function Library. Function libraries are not meant to be subclassed, and no example did so.
+- The plugin's content moved into two folders: `Materials` (the materials the plugin uses) and `Examples` (the example
+  Blueprints and their render targets). Three examples were renamed: `BP_SpoutSenderExample_` is
+  `BP_SpoutSenderExample`, `RT_SpoutSenderTest_` is `RT_SpoutSenderExample` and `RT_SpoutReceiverTest` is
+  `RT_SpoutReceiverExample`. Levels, Blueprints and material instances saved with 1.x find them through core
+  redirects; resave them to store the new paths. Object paths written as text in C++ or configuration files should be
+  updated, because the redirects do not cover the three renamed assets there.
 
 ## What's new in 1.1.0
 
@@ -122,7 +140,7 @@ A precompiled ZIP only works with the engine version it was built for. Download 
 
 ### Requirements
 
-- Windows 64-bit, Unreal Engine 5.3 to 5.9, and the **DirectX 12** RHI. The plugin does not start on any other RHI and logs `SpoutPlugin requires DX12 RHI.`
+- Windows 64-bit, Unreal Engine 5.3 to 5.9, and the **DirectX 12** RHI. The plugin does not start on any other RHI and logs `SpoutPlugin requires DX12 RHI; interop disabled for this session.`
 - Both applications sharing a stream must run on the same GPU.
 - The engine's **Media IO Framework** plugin (it also enables OpenColorIO). Unreal enables it together with Spout; both ship with the engine.
 - To build from source or package a game: Visual Studio 2022 with the *Game development with C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version. Opening a project with the precompiled plugin in a matching editor needs no compiler.
@@ -136,7 +154,7 @@ A precompiled ZIP only works with the engine version it was built for. Download 
 
 ### Fab
 
-Install the plugin to your engine version from Fab, then enable **Spout Plugin** in Edit > Plugins and set the project to DirectX 12 as above. Fab builds the plugin from the same source.
+Once the Fab listing is live: install the plugin to your engine version from Fab, then enable **Spout Plugin** in Edit > Plugins and set the project to DirectX 12 as above. Fab builds the plugin from the same source.
 
 ### Build from source
 

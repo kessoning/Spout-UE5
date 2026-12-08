@@ -244,8 +244,8 @@ checkbox of the shipped receiver example, on by default. It moves receive work o
 thread: a worker thread takes the sender's texture and waits for the copy, and the render thread
 only queues a copy of the newest completed image. Turn it off for the synchronous receive, where the
 render thread waits for each copy. Its measured differences from the synchronous receive, and their
-limits, are in [limitations](LIMITATIONS.md#async-receive-the-default). Until the end of October
-2026 it was an opt-in beta named `Async Receive (Beta)`, off by default.
+limits, are in [limitations](LIMITATIONS.md#async-receive-the-default). Before 1.0.0 it was an
+opt-in beta named `Async Receive (Beta)`, off by default.
 
 - **Default:** on, for new nodes, C++ callers that leave the argument out, and the example actor.
 - **Existing graphs:** when a graph loads, a node's input left at the earlier default (off) takes the
@@ -269,9 +269,9 @@ limits, are in [limitations](LIMITATIONS.md#async-receive-the-default). Until th
   the checkbox before Play. A change made while playing is refused (and logged) until the receiver
   closes, which the example does at the end of Play; the next Play uses the new value.
 - **Fallback:** a session that asked for it but cannot use it runs synchronously and keeps
-  delivering frames. That happens for senders whose format is not BGRA8 or RGBA8 (so a 10-bit
-  sender received with Color Space `SRGB` is decoded on the synchronous path), when the worker's
-  device or resources cannot be created, and after a worker failure. The reason is logged once and
+  delivering frames. That happens when the worker's device or resources cannot be created, and
+  after a worker failure. Every format the receiver accepts works asynchronously, including the
+  10-bit sRGB decode. The reason is logged once and
   reported in the status (below). A later sender size, format or handle is tried again.
 - **CPU readback:** while `r.Spout.GPUReceiver` is 0, a session that asked for it uses the CPU
   readback path instead (no worker), and the status says so; at 1 it starts its worker again, or

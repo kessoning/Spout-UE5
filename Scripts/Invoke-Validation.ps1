@@ -15,7 +15,7 @@
 
         1. Script self-test and manifest-schema check
         2. Documentation validation
-        3. Automation suite on the engine floors
+        3. Automation suite on the oldest and newest declared engines
         4. BuildPlugin matrix                       (-BoundaryOnly / -FullMatrix)
         5. Packaged-host matrix                     (-BoundaryOnly / -FullMatrix)
         6. Performance baselines                    (-Performance)
@@ -25,8 +25,8 @@
     Passed, Failed or Skipped with its reason, and the exit code is non-zero if ANY stage failed.
 
     Modes:
-        (none)         fast: stages 1-3 on the two engine floors only
-        -BoundaryOnly  stages 1-5 on UE 5.3 and UE 5.8, both configurations
+        (none)         fast: stages 1-3 on the oldest and newest declared engines only
+        -BoundaryOnly  stages 1-5 on the oldest and newest declared engines (UE 5.3 and UE 5.9), both configurations
         -FullMatrix    stages 1-5 on the whole declared matrix
         -Performance   adds stage 6
         -CleanSource   adds stage 7

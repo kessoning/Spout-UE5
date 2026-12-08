@@ -5,7 +5,8 @@ Work top to bottom within each section. The plugin logs to the `LogSpoutPlugin` 
 
 ## Plugin does not compile
 
-- Confirm the plugin is in the project `Plugins/` folder, not the engine plugins folder.
+- Confirm the plugin is installed once: either in the project's `Plugins/` folder or in the engine (for
+  example by Fab), not both.
 - Confirm you are on a supported engine (5.3 to 5.9) and have Visual Studio 2022 with the C++
   toolchain and a matching Windows SDK.
 - Regenerate Visual Studio project files, then rebuild.
@@ -67,7 +68,7 @@ The packaged game stages files differently from the editor, so check these in or
    build; if it is missing, the build itself is broken.
 3. **Confirm the packaged game runs on DX12.** If the project's default RHI is DX11, the GPU
    does not support DX12, or the game is launched with `-d3d11`, the plugin logs `SpoutPlugin
-   requires DX12 RHI.` and disables itself. The editor and the packaged game can end up on
+   requires DX12 RHI; interop disabled for this session.` and disables itself. The editor and the packaged game can end up on
    different RHIs, which makes this the classic "works in editor only" cause.
 4. **Use a Development package to read the log.** Shipping builds compile logging out by
    default, so a disabled plugin looks like silent nothing. Package in Development, run, then
@@ -97,8 +98,9 @@ The packaged game stages files differently from the editor, so check these in or
 - Confirm only one sender is using that name.
 - For the GameViewport source, make sure the game window is actively rendering and not
   minimized.
-- Look for `Spout interop initialized:` in the log to confirm the interop came up (since 1.1.0; earlier
-  releases logged `SpoutDX11on12 Initialized.`).
+- Look for `Spout interop initialized:` in the log to confirm the interop came up. 2.0 logs
+  `Spout interop initialized: shared-slot path.`; 1.1.x added the D3D11-on-12 device state, and earlier
+  releases logged `SpoutDX11on12 Initialized.`
 
 ## Spout Demo Receiver shows "No sender detected" for an sRGB render target
 
@@ -249,8 +251,8 @@ the current setting.
 
 ## Stream name mismatch
 
-- Names are case-sensitive and must match exactly between sender and receiver. Use Spout Info
-  to list the exact names currently registered.
+- Names are case-sensitive and must match exactly between sender and receiver. Use List Spout
+  Senders to list the exact names currently registered.
 
 ## Multiple senders conflict
 

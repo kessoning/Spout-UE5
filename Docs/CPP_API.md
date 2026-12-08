@@ -11,9 +11,10 @@ Reference; the C++ signatures there are the source of truth and are not repeated
 |---|---|---|
 | `SpoutPlugin` | Runtime | The public API: `USpoutBPFunctionLibrary`, `ASpoutSenderActor`, `ASpoutReceiverActor`, `USpoutCameraSenderComponent`, `USpoutSettings`, the enums and structs. Depend on this module. |
 | `SpoutPluginShaders` | Runtime | Global shaders (the 10-bit sRGB decode, the passes behind send options and receive alpha). Internal; no public API. |
+| `SpoutMedia` | Runtime | The Media Framework assets (since 2.0): `USpoutMediaSource` (`SpoutMediaSource.h`) and `USpoutMediaOutput` (`SpoutMediaOutput.h`). Depend on it only to use them from C++; see [Media Framework](MEDIA_FRAMEWORK.md). |
 | `SpoutPluginEditor` | Editor | Registers the two actors in the Place Actors panel and runs their editor streams. Internal; no public API. |
 
-All three modules are Windows 64-bit only (`PlatformAllowList` Win64 in `SpoutPlugin.uplugin`).
+All four modules are Windows 64-bit only (`PlatformAllowList` Win64 in `SpoutPlugin.uplugin`).
 
 ## Project setup
 
@@ -37,9 +38,10 @@ if (Target.Platform == UnrealTargetPlatform.Win64)
 #include "SpoutSenderActor.h"         // ASpoutSenderActor
 #include "SpoutReceiverActor.h"       // ASpoutReceiverActor
 #include "SpoutCameraSenderComponent.h" // USpoutCameraSenderComponent (since 2.0)
+#include "SpoutSettings.h"             // USpoutSettings, ESpoutStartupPolicy
 ```
 
-The module's public dependencies are Core, CoreUObject, Engine, RHI and RenderCore. Its public headers do not include
+The module's public dependencies are Core, CoreUObject, DeveloperSettings, Engine, RHI and RenderCore. Its public headers do not include
 any Direct3D or Spout SDK header.
 
 ## Rules that apply to every call
@@ -79,6 +81,11 @@ Blueprint node name, the C++ function and the parameters correspond one to one.
 | Get Max Spout Senders | `GetMaxSpoutSenders()` | `int32` |
 | List Spout Senders | `ListSpoutSenders(TArray<FSpoutSenderInfo>& Senders)` | `bool` |
 | Get Spout Receiver Session Info | `GetSpoutReceiverSessionInfo(FName SpoutName)` | `FSpoutReceiverSessionInfo` |
+| Set Spout Frame Data (since 2.0) | `SetSpoutFrameData(FName SpoutName, const FString& Text, int32 BufferSize = 4096)` | `bool` |
+| Get Spout Frame Data (since 2.0) | `GetSpoutFrameData(FName SpoutName, FString& Text)` | `bool` |
+| Get Spout Camera Data (since 2.0) | `GetSpoutCameraData(FName SpoutName, FSpoutCameraData& CameraData)` | `bool` |
+| Parse Spout Camera Data (since 2.0) | `ParseSpoutCameraData(const FString& Text, FSpoutCameraData& CameraData)` | `bool` |
+| Set Spout Receiver Wait For Sender Sync (since 2.0) | `SetSpoutReceiverWaitForSenderSync(FName SpoutName, bool bWait)` | `void` |
 | Create Texture Render Target 2D | `CreateTextureRenderTarget2D(int32 Width = 1024, int32 Height = 768, EPixelFormat Format = PF_B8G8R8A8, bool bForceLinearGamma = true)` | `UTextureRenderTarget2D*` |
 
 C++-specific notes:
@@ -101,13 +108,15 @@ C++-specific notes:
 
 ## Types
 
-All types are declared in `SpoutBPFunctionLibrary.h`, the send and receive options in `SpoutSendOptions.h` (which it includes)
-and the receiver actor's two enums in `SpoutReceiverActor.h`. The Blueprint API Reference describes every value.
+All types are declared in `SpoutBPFunctionLibrary.h`, the send and receive options in `SpoutSendOptions.h` and the
+camera data in `SpoutCameraData.h` (both included by it), the receiver actor's two enums in `SpoutReceiverActor.h` and
+`ESpoutStartupPolicy` in `SpoutSettings.h`. The Blueprint API Reference describes every value.
 
 | Type | Values or fields |
 |---|---|
 | `ESpoutSendTextureFrom` | `GameViewport` (Game Viewport (Whole Window)), `TextureRenderTarget2D`, `GameViewportOnly` (the default), `Camera` (actor and camera component only, since 2.0) |
-| `FSpoutSendOptions` (since 2.0) | `Alpha` (`ESpoutSendAlpha`: `Unchanged`, `Opaque`, `Invert`, `Premultiply`, `Auto`), `PublishAs` (`ESpoutSendFormat`: `SameAsSource`, `Bgra8`, `Rgba16Float`), `Color` (`ESpoutSendColor`: `Auto`, `SRGB`, `Linear`), `Size` (`ESpoutSendSize`: `SameAsSource`, `Percentage`, `Fixed`), `SizePercentage`, `FixedSize`, `bFlipVertically`, `MaxFrameRate` |
+| `FSpoutSendOptions` (since 2.0) | `Alpha` (`ESpoutSendAlpha`: `Unchanged`, `Opaque`, `Invert`, `Premultiply`, `Auto`), `PublishAs` (`ESpoutSendFormat`: `SameAsSource`, `Bgra8`, `Rgba16Float`), `Color` (`ESpoutSendColor`: `Auto`, `SRGB`, `Linear`), `Size` (`ESpoutSendSize`: `SameAsSource`, `Percentage`, `Fixed`), `SizePercentage`, `FixedSize`, `bFlipVertically`, `MaxFrameRate`, `bSignalFrameSync` |
+| `FSpoutCameraData` (since 2.0) | `Frame`, `Time`, `Timecode`, `TimecodeRate`, `Location`, `Rotation`, `FieldOfView`, `bOrthographic`, `OrthoWidth`, `Width`, `Height` |
 | `ESpoutReceiveAlpha` (since 2.0) | `Use`, `Ignore`, `Invert` |
 | `ESpoutColorSpace` | `Auto`, `SRGB`, `Linear` |
 | `ESpoutReceiveMode` | `Synchronous`, `Async` (shown as Async Receive; `AsyncBeta` before 2.0) |

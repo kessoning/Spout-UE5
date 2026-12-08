@@ -90,7 +90,7 @@ window.RENDER_A = function () {
   const reqs = [
     ["Windows 64-bit", "The only supported platform.", "must"],
     ["Unreal Engine " + SPOUT.facts.engine.replace("UE ", ""), "Each prebuilt archive matches exactly one engine version.", "must"],
-    ["DirectX 12 RHI enabled", "The plugin will not initialize on any other RHI. It logs \"SpoutPlugin requires DX12 RHI.\" and stops.", "must"],
+    ["DirectX 12 RHI enabled", "The plugin will not initialize on any other RHI. It logs \"SpoutPlugin requires DX12 RHI; interop disabled for this session.\" and stops.", "must"],
     ["Spout.dll", "Bundled under Source/ThirdParty/Spout/lib/amd64/ and staged to the plugin's Binaries/Win64/ at build time.", "must"],
     ["Media IO Framework", "An engine plugin that Unreal enables together with this one (it also enables OpenColorIO). It provides the Media Capture behind the Spout Media Output. Ships with the engine; leave it on.", "must"],
     ["Same GPU on both ends", "Spout's shared textures do not span GPUs. A sender on another graphics card is refused, and the log names both GPUs.", "must"],
@@ -159,7 +159,7 @@ window.RENDER_A = function () {
       </div>
 
       <div class="tab-panel" id="t4">
-        <p>Open the Output Log (<code>Window &gt; Output Log</code>, or <code>Saved/Logs/&lt;Project&gt;.log</code>) and look for <code>Spout Plugin Loaded</code> from <code>LogSpoutPlugin</code>. On first use you should also see <code>Spout interop initialized: shared-slot path, D3D11-on-12 device not needed.</code></p>
+        <p>Open the Output Log (<code>Window &gt; Output Log</code>, or <code>Saved/Logs/&lt;Project&gt;.log</code>) and look for <code>Spout Plugin Loaded</code> from <code>LogSpoutPlugin</code>. On first use you should also see <code>Spout interop initialized: shared-slot path.</code></p>
         ${C.callout("warn", "If Spout.dll is missing", "The plugin logs an explicit startup error or warning naming the paths it checked. See Troubleshooting for the recovery steps.")}
         ${C.figure("SP-013")}
       </div>
@@ -317,7 +317,7 @@ window.RENDER_A = function () {
     <div class="reveal"><p>All graphs and actors receiving one name share one receiver session and one texture. The first accepted receive decides its <strong>Color Space</strong>, <strong>Async Receive</strong> mode and <strong>Alpha</strong>; a call asking for others is refused (Alpha Conflict for alpha) until Close Receiver, while the open session keeps running. A Spout Receiver actor joining a stream opened with other settings uses those and says so in its Status.</p></div>
 
     <h3 class="block-title reveal">Async Receive</h3>
-    <div class="reveal"><p>On by default (an advanced input of both nodes, a setting of the actor). A worker thread takes the sender's texture and waits for the copy, and the render thread only queues a copy of the newest completed image. Turn it off for the synchronous receive, where the render thread waits for each copy. A sender format other than BGRA8 or RGBA8, or a worker failure, makes the session run synchronously; <code>Get Spout Stream Status</code> reports the requested mode, the effective one and why.</p></div>
+    <div class="reveal"><p>On by default (an advanced input of both nodes, a setting of the actor). A worker thread takes the sender's texture and waits for the copy, and the render thread only queues a copy of the newest completed image. Turn it off for the synchronous receive, where the render thread waits for each copy. A worker that cannot be created, or that failed, makes the session run synchronously (every receivable format works asynchronously); <code>Get Spout Stream Status</code> reports the requested mode, the effective one and why.</p></div>
 
     <h3 class="block-title reveal">Receive paths &mdash; <code>r.Spout.GPUReceiver</code></h3>
     <div class="reveal"><p>Both paths produce the same image; the difference is performance only.</p>

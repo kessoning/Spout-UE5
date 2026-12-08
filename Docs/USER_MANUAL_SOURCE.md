@@ -69,10 +69,10 @@ It applies no gamma or colour change when sending, unless an output option asks 
 ## Requirements
 
 - Windows 64-bit.
-- Unreal Engine 5.3 to 5.9. Each prebuilt archive matches exactly one engine version. On Fab the plugin is listed
-  for the engine versions Fab offers.
-- The DirectX 12 RHI. The plugin does not initialize on any other RHI; it logs `SpoutPlugin requires DX12 RHI.`
-  and stops.
+- Unreal Engine 5.3 to 5.9. Each prebuilt archive matches exactly one engine version. Once the Fab listing is live,
+  Fab lists the plugin for the engine versions it offers.
+- The DirectX 12 RHI. The plugin does not initialize on any other RHI; it logs
+  `SpoutPlugin requires DX12 RHI; interop disabled for this session.` and stops.
 - Both applications sharing a stream on the same GPU. Spout's shared textures do not span GPUs.
 - The engine's Media IO Framework plugin, which Unreal enables together with this plugin (it also enables
   OpenColorIO). It provides the Media Capture behind the Spout Media Output. Both ship with the engine.

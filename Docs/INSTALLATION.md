@@ -17,8 +17,9 @@ Three tasks have different requirements:
 
 - Windows 64-bit.
 - Unreal Engine 5 (5.3 through 5.9).
-- The project must run on the DirectX 12 RHI. The plugin creates a D3D11-on-D3D12 interop
-  device and logs `SpoutPlugin requires DX12 RHI.` and stops if the active RHI is not D3D12.
+- The project must run on the DirectX 12 RHI. The plugin opens its own Direct3D 11 device on the
+  GPU Unreal renders with. If the active RHI is not D3D12, it logs
+  `SpoutPlugin requires DX12 RHI; interop disabled for this session.` and stops.
 - For source builds and for packaging: Visual Studio 2022 with the C++ workload and toolchain and
   a Windows SDK supported by your engine version.
 - `Spout.dll` (bundled under `Source/ThirdParty/Spout/lib/amd64/` and staged to the plugin's
@@ -30,8 +31,8 @@ Three tasks have different requirements:
 ## Option A - Precompiled binary release
 
 Free precompiled ZIPs, one per engine version (UE 5.3 to 5.9), are published on the project's GitHub Releases page
-(`https://github.com/kessoning/Spout-UE5/releases`). The plugin is also available on Fab, which installs it into the
-engine.
+(`https://github.com/kessoning/Spout-UE5/releases`). Once its Fab listing is live, Fab also offers the plugin and installs
+it into the engine.
 
 1. Download the ZIP that matches your exact Unreal Engine version. A binary built for one
    engine version will not load in another.

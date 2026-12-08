@@ -39,8 +39,7 @@ named sender is not currently available, in which case the outputs are not updat
 ## Finding and matching senders
 
 - Use [List Spout Senders](BLUEPRINT_API.md#list-spout-senders) to list the running senders with their size,
-  format, application and whether they run on Unreal's graphics card ([Spout Info](BLUEPRINT_API.md#spout-info)
-  gives names, widths and heights only).
+  format, application and whether they run on Unreal's graphics card.
 - The Spout Name must match the sender exactly. A mismatch returns no data.
 - When a receiver stays black, [Get Spout Receiver Session Info](BLUEPRINT_API.md#get-spout-receiver-session-info)
   gives the outcome of its last receive call and the setting to change. A sender whose texture is on another
@@ -86,8 +85,8 @@ default when it loads, unless the box is unchecked again or a value is connected
 The setting applies per sender name. All graphs and actors receiving one name share one receiver
 session, the first accepted receive decides its mode, and a call asking for the other mode is
 refused and logged until the receiver is closed. To change it, set it before Play, or close the
-receiver and receive again. A sender format other than BGRA8 or RGBA8, or a failure of the worker,
-makes the session run synchronously; `GetSpoutStreamStatus` reports the requested mode, the
+receiver and receive again. A worker that cannot be created, or that failed, makes the session run
+synchronously; `GetSpoutStreamStatus` reports the requested mode, the
 effective mode and why. While `r.Spout.GPUReceiver` is 0, a session that asked for Async Receive
 uses the CPU readback path instead. Details: [Async Receive](BLUEPRINT_API.md#async-receive) and
 [limitations](LIMITATIONS.md#async-receive-the-default).
