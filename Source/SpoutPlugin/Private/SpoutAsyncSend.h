@@ -69,6 +69,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/Runnable.h"
 #include "SpoutLogThrottle.h"
 #include "SpoutSendRing.h"
@@ -274,7 +275,7 @@ private:
 	/** The stream's name, quoted for the outcome log's rows. */
 	const FString LogName;
 
-	mutable FCriticalSection StateMutex;
+	mutable FSpoutMutex StateMutex{ESpoutLockRank::AsyncSendState};
 	SpoutSendRing::FRing Ring{SlotsPerSet};
 	TArray<FFrameTrace> Traces;
 	TArray<TSharedPtr<FSet, ESPMode::ThreadSafe>> Sets;
@@ -302,7 +303,7 @@ private:
 	std::atomic<bool> bFailed{false};
 	/** The outcome of frames that end because the stream failed (FailedRemoved, or FailedFill for Unreal's device). */
 	std::atomic<uint8> FailedOutcome{static_cast<uint8>(SpoutSendRing::EOutcome::FailedRemoved)};
-	mutable FCriticalSection FailureMutex;
+	mutable FSpoutMutex FailureMutex{ESpoutLockRank::AsyncSendFailure};
 	FString Failure;
 	std::atomic<bool> bStopped{false};
 

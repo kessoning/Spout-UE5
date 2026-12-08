@@ -5,6 +5,7 @@
 // Measurement instrumentation. This file compiles to nothing unless the build is a measurement
 // build (SPOUT_WITH_INSTRUMENT, see SpoutInstrument.h).
 #include "SpoutInstrument.h"
+#include "SpoutLockRank.h"
 
 #if SPOUT_WITH_INSTRUMENT
 
@@ -127,7 +128,7 @@ namespace
 		void Enqueue(const SpoutInstrument::FRecord& R)
 		{
 			{
-				FScopeLock L(&Mutex);
+				FSpoutScopeLock L(&Mutex);
 				Records.Add(R);
 			}
 			EnsureStarted();
@@ -136,7 +137,7 @@ namespace
 		void EnqueueLine(FString&& Line)
 		{
 			{
-				FScopeLock L(&Mutex);
+				FSpoutScopeLock L(&Mutex);
 				Lines.Add(MoveTemp(Line));
 			}
 			EnsureStarted();
@@ -168,7 +169,7 @@ namespace
 		void EnsureStarted()
 		{
 			if (bStarted.load()) return;
-			FScopeLock L(&StartMutex);
+			FSpoutScopeLock L(&StartMutex);
 			if (bStarted.load()) return;
 			WakeEvent = FPlatformProcess::GetSynchEventFromPool(false);
 			Thread = FRunnableThread::Create(this, TEXT("SpoutInstrumentWriter"), 0, TPri_BelowNormal);
@@ -213,7 +214,7 @@ namespace
 			TArray<SpoutInstrument::FRecord> R;
 			TArray<FString> L;
 			{
-				FScopeLock Lock(&Mutex);
+				FSpoutScopeLock Lock(&Mutex);
 				R = MoveTemp(Records);
 				L = MoveTemp(Lines);
 				Records.Reset();
@@ -230,7 +231,8 @@ namespace
 			Writer->Flush();
 		}
 
-		FCriticalSection Mutex, StartMutex;
+		FSpoutMutex Mutex{ESpoutLockRank::Instrument};
+		FSpoutMutex StartMutex{ESpoutLockRank::InstrumentStart};
 		TArray<SpoutInstrument::FRecord> Records;
 		TArray<FString> Lines;
 		std::atomic<bool> bStarted{false};
@@ -264,9 +266,9 @@ int32 SpoutInstrument::BypassMask()
 
 int32 SpoutInstrument::RegisterStream(const FName& Name, const TCHAR* Role)
 {
-	static FCriticalSection RegisterMutex;
+	static FSpoutMutex RegisterMutex{ESpoutLockRank::InstrumentRegister};
 	static int32 NextId = 0;
-	FScopeLock L(&RegisterMutex);
+	FSpoutScopeLock L(&RegisterMutex);
 	const int32 Id = NextId++;
 	FInstrumentWriter::Get().EnqueueLine(FString::Printf(TEXT("#stream,%d,%s,%s\n"), Id, Role, *Name.ToString()));
 	return Id;

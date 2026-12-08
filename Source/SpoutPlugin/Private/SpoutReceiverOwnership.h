@@ -38,6 +38,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include "UObject/GCObject.h"
 #include "UObject/ObjectPtr.h"
@@ -175,9 +176,9 @@ private:
 	/** Detach-all, clear, release-owned. Shared by Release and ReleaseAll; caller holds the lock. */
 	static void CloseEntry(FEntry& Entry, UTexture2D* FallbackTexture, int32& OutDetachedCount);
 
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::ReceiverOwnership};
 	TMap<FName, FEntry> Entries;
 
 	static FSpoutReceiverOwnership* Instance;
-	static FCriticalSection InstanceMutex;
+	static FSpoutMutex InstanceMutex;
 };

@@ -69,7 +69,7 @@ namespace SpoutActorSupport
 			FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 			if (FSpoutSafeSenderNames* Names = Context.GetSenderNames())
 			{
-				FScopeLock Lock(&Context.GetSpoutMutex());
+				FSpoutScopeLock Lock(&Context.GetSpoutMutex());
 				ANSICHAR Buffer[SpoutMaxSenderNameLen] = {};
 				if (Names->GetActiveSender(Buffer, UE_ARRAY_COUNT(Buffer)))
 				{

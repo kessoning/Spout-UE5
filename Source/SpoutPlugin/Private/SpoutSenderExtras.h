@@ -25,6 +25,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include "SpoutFrameData.h"
 #include "SpoutSyncEvent.h"
@@ -113,7 +114,7 @@ public:
 private:
 	FSpoutSendExtras Resolve(FName SenderName, const FSpoutSendExtras& Extras) const;
 
-	FCriticalSection Mutex;
+	FSpoutMutex Mutex{ESpoutLockRank::PublishExtras};
 	FSpoutFrameDataWriter Writer;
 	FSpoutSyncEventSignal Signal;
 	/** The payload last written, compared by identity: a new Set Spout Frame Data call is a new payload. */

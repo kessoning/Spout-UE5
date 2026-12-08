@@ -3,6 +3,7 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 #include "SpoutSenderExtras.h"
+#include "SpoutLockRank.h"
 #include "SpoutModule.h"
 #include "Containers/StringConv.h"
 #include "Misc/ScopeRWLock.h"
@@ -26,7 +27,7 @@ namespace
 
 	struct FExtrasTable
 	{
-		FRWLock Lock;
+		FSpoutRWLock Lock{ESpoutLockRank::SenderExtras};
 		TMap<FName, FNameExtras> ByName;
 		/** ByName.Num(), readable without the lock: the publish path's "nothing to do" check. */
 		std::atomic<int32> Count{ 0 };
@@ -77,7 +78,7 @@ namespace SpoutSenderExtras
 		Payload->Bytes.Append(Utf8.Get(), Utf8.Length());
 
 		FExtrasTable& T = Table();
-		FRWScopeLock Lock(T.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_Write);
 		T.ByName.FindOrAdd(SenderName).FrameData = Payload;
 		T.Count.store(T.ByName.Num(), std::memory_order_release);
 		return ESetFrameDataResult::Set;
@@ -93,14 +94,14 @@ namespace SpoutSenderExtras
 		FExtrasTable& T = Table();
 		// The common case, a sender sending every frame with the option unchanged, takes the read lock only.
 		{
-			FRWScopeLock Lock(T.Lock, SLT_ReadOnly);
+			FSpoutRWScopeLock Lock(T.Lock, SLT_ReadOnly);
 			const FNameExtras* Found = T.ByName.Find(SenderName);
 			if ((Found ? Found->bSignalFrameSync : false) == bEnabled)
 			{
 				return;
 			}
 		}
-		FRWScopeLock Lock(T.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_Write);
 		T.ByName.FindOrAdd(SenderName).bSignalFrameSync = bEnabled;
 		RemoveIfEmptyLocked(T, SenderName);
 	}
@@ -113,7 +114,7 @@ namespace SpoutSenderExtras
 			return;
 		}
 		FExtrasTable& T = Table();
-		FRWScopeLock Lock(T.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_Write);
 		FNameExtras& Entry = T.ByName.FindOrAdd(SenderName);
 		Entry.FrameData = Extras.FrameData;
 		Entry.bSignalFrameSync = Extras.bSignalFrameSync;
@@ -128,7 +129,7 @@ namespace SpoutSenderExtras
 		{
 			return;
 		}
-		FRWScopeLock Lock(T.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_Write);
 		T.ByName.Remove(SenderName);
 		T.Count.store(T.ByName.Num(), std::memory_order_release);
 	}
@@ -136,7 +137,7 @@ namespace SpoutSenderExtras
 	void Reset()
 	{
 		FExtrasTable& T = Table();
-		FRWScopeLock Lock(T.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_Write);
 		T.ByName.Reset();
 		T.Count.store(0, std::memory_order_release);
 	}
@@ -155,7 +156,7 @@ namespace SpoutSenderExtras
 		{
 			return Extras;
 		}
-		FRWScopeLock Lock(T.Lock, SLT_ReadOnly);
+		FSpoutRWScopeLock Lock(T.Lock, SLT_ReadOnly);
 		if (const FNameExtras* Found = T.ByName.Find(SenderName))
 		{
 			Extras.FrameData = Found->FrameData;
@@ -182,7 +183,7 @@ void FSpoutSenderPublishExtras::BeforePublish(FName SenderName, const ANSICHAR* 
 		return;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	if (Resolved.FrameData == LastWritten || bWriterFailed)
 	{
 		return;
@@ -232,7 +233,7 @@ void FSpoutSenderPublishExtras::AfterPublish(FName SenderName, const ANSICHAR* U
 	{
 		return;
 	}
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	if (!Signal.IsOpen() && !bSignalFailed)
 	{
 		bSignalFailed = !Signal.Open(Utf8SenderName);
@@ -251,7 +252,7 @@ void FSpoutSenderPublishExtras::AfterPublish(FName SenderName, const ANSICHAR* U
 
 void FSpoutSenderPublishExtras::Close()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	Writer.Close();
 	Signal.Close();
 	LastWritten.Reset();

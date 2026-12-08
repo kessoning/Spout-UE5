@@ -26,6 +26,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include "SpoutBPFunctionLibrary.h"
 
@@ -134,7 +135,7 @@ public:
 	int32 NumStreams() const;
 
 private:
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::Session};
 	ESpoutSessionState State = ESpoutSessionState::Running;
 
 	// Starts at 1 so that 0 unambiguously means "no token".
@@ -177,7 +178,7 @@ public:
 	bool Contains(FName Name) const;
 
 private:
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::PendingSenders};
 	TMap<FName, FSpoutStreamToken> Tokens;
 };
 

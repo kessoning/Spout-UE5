@@ -26,25 +26,25 @@ FSpoutSession& FSpoutSession::Get()
 
 ESpoutSessionState FSpoutSession::GetState() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return State;
 }
 
 bool FSpoutSession::IsRunning() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return State == ESpoutSessionState::Running;
 }
 
 uint64 FSpoutSession::GetSessionGeneration() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return SessionGeneration;
 }
 
 FSpoutStreamToken FSpoutSession::OpenStream(FName Name, ESpoutType Type)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (State != ESpoutSessionState::Running)
 	{
@@ -79,7 +79,7 @@ bool FSpoutSession::IsCurrent(const FSpoutStreamToken& Token) const
 		return false;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (State != ESpoutSessionState::Running || Token.Session != SessionGeneration)
 	{
@@ -92,7 +92,7 @@ bool FSpoutSession::IsCurrent(const FSpoutStreamToken& Token) const
 
 bool FSpoutSession::ExecuteIfCurrent(const FSpoutStreamToken& Token, TFunctionRef<void()> Install)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const uint64* Generation = StreamGenerations.Find(TPair<FName, ESpoutType>(Token.Name, Token.Type));
 	if (State != ESpoutSessionState::Running || Token.Session != SessionGeneration
 		|| !Generation || *Generation != Token.Stream)
@@ -105,7 +105,7 @@ bool FSpoutSession::ExecuteIfCurrent(const FSpoutStreamToken& Token, TFunctionRe
 
 void FSpoutSession::CancelStream(FName Name, ESpoutType Type)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	StreamGenerations.Remove(TPair<FName, ESpoutType>(Name, Type));
 	StreamStatus.Remove(TPair<FName, ESpoutType>(Name, Type));
@@ -113,7 +113,7 @@ void FSpoutSession::CancelStream(FName Name, ESpoutType Type)
 
 void FSpoutSession::BeginStop()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	State = ESpoutSessionState::Stopping;
 
@@ -126,7 +126,7 @@ void FSpoutSession::BeginStop()
 
 void FSpoutSession::EndStop()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	// Safe to forget: every token that referenced these generations also referenced the previous
 	// session generation, which BeginStop already left behind.
@@ -137,14 +137,14 @@ void FSpoutSession::EndStop()
 
 uint64 FSpoutSession::GetStreamGeneration(FName Name, ESpoutType Type) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const uint64* Generation = StreamGenerations.Find(TPair<FName, ESpoutType>(Name, Type));
 	return Generation ? *Generation : 0;
 }
 
 int32 FSpoutSession::NumStreams() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return StreamGenerations.Num();
 }
 
@@ -152,7 +152,7 @@ FSpoutSession::FQueuedWork::~FQueuedWork() { Owner->FinishQueued(Token); }
 
 TSharedPtr<FSpoutSession::FQueuedWork, ESPMode::ThreadSafe> FSpoutSession::TryQueue(const FSpoutStreamToken& Token)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const TPair<FName, ESpoutType> Key(Token.Name, Token.Type);
 	const uint64* Generation = StreamGenerations.Find(Key);
 	if (State != ESpoutSessionState::Running || Token.Session != SessionGeneration || !Generation || *Generation != Token.Stream) return nullptr;
@@ -169,13 +169,13 @@ TSharedPtr<FSpoutSession::FQueuedWork, ESPMode::ThreadSafe> FSpoutSession::TryQu
 
 bool FSpoutSession::IsStreamQueueFull(const FSpoutStreamToken& Token) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return PendingByGeneration.FindRef(Token.Stream) >= SpoutLimits::MaxPendingPerStream();
 }
 
 void FSpoutSession::MarkQueued(const FSpoutStreamToken& Token)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const TPair<FName, ESpoutType> Key(Token.Name, Token.Type);
 	if (Token.Session == SessionGeneration && StreamGenerations.FindRef(Key) == Token.Stream)
 		++StreamStatus.FindChecked(Key).AcceptedRequests;
@@ -183,7 +183,7 @@ void FSpoutSession::MarkQueued(const FSpoutStreamToken& Token)
 
 void FSpoutSession::FinishQueued(const FSpoutStreamToken& Token)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	int32& Count = PendingByGeneration.FindChecked(Token.Stream);
 	if (--Count == 0) PendingByGeneration.Remove(Token.Stream);
 	check(Pending > 0); --Pending;
@@ -191,7 +191,7 @@ void FSpoutSession::FinishQueued(const FSpoutStreamToken& Token)
 
 FSpoutStreamStatus FSpoutSession::GetStreamStatus(FName Name, ESpoutType Type) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const TPair<FName, ESpoutType> Key(Name, Type);
 	FSpoutStreamStatus Result = StreamStatus.FindRef(Key);
 	Result.PendingCommands = PendingByGeneration.FindRef(StreamGenerations.FindRef(Key));
@@ -200,7 +200,7 @@ FSpoutStreamStatus FSpoutSession::GetStreamStatus(FName Name, ESpoutType Type) c
 
 FSpoutRuntimeStatus FSpoutSession::GetRuntimeStatus() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	FSpoutRuntimeStatus Result;
 	Result.ActiveStreams = StreamGenerations.Num();
 	Result.PendingCommands = Pending; Result.PeakPendingCommands = PeakPending; Result.RejectedRequests = Rejected;
@@ -214,19 +214,19 @@ void FSpoutPendingSenders::Add(const FSpoutStreamToken& Token)
 		return;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	Tokens.Add(Token.Name, Token);
 }
 
 bool FSpoutPendingSenders::Remove(FName Name)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Tokens.Remove(Name) > 0;
 }
 
 void FSpoutPendingSenders::Drain(TArray<FSpoutStreamToken>& OutTokens)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	OutTokens.Reset();
 	OutTokens.Reserve(Tokens.Num());
@@ -239,19 +239,19 @@ void FSpoutPendingSenders::Drain(TArray<FSpoutStreamToken>& OutTokens)
 
 void FSpoutPendingSenders::Reset()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	Tokens.Reset();
 }
 
 int32 FSpoutPendingSenders::Num() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Tokens.Num();
 }
 
 bool FSpoutPendingSenders::Contains(FName Name) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Tokens.Contains(Name);
 }
 

@@ -55,6 +55,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include "HAL/Runnable.h"
 #include "RHI.h"
@@ -222,7 +223,7 @@ private:
 	const bool bDecodeSrgb;
 
 	/** Guards Pool, Gate, LastReadValue and Outstanding. Held for one call; never across access, a device call or a wait. */
-	mutable FCriticalSection StateMutex;
+	mutable FSpoutMutex StateMutex{ESpoutLockRank::AsyncReceiveState};
 	SpoutAsync::FSlotPool Pool{NumSlots};
 	SpoutAsync::FTransferGate Gate;
 	uint64 LastReadValue = 0;

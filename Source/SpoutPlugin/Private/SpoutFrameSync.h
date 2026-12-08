@@ -14,7 +14,7 @@
  *   - SetNewFrame / GetNewFrame               : the frame-count semaphore that tells a receiver
  *                                               whether the sender has published anything new.
  *
- * Note that the plugin's own SpoutMutex is an FCriticalSection and is not a substitute. It
+ * Note that the plugin's own SpoutMutex is an in-process lock and is not a substitute. It
  * serialises threads inside this process and says nothing at all to a Spout peer in another
  * one.
  *
@@ -63,6 +63,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 #include "SpoutNotificationState.h"
@@ -306,7 +307,7 @@ private:
 	/** The backend's count: -1 unless counting is on and the count is above zero. Mutex held. */
 	int64 ReadBackendCountLocked() const;
 
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::FrameSync};
 
 	TUniquePtr<ISpoutFrameSyncBackend> Backend;
 
@@ -350,13 +351,25 @@ public:
 		, SharedTexture(InSharedTexture)
 		, bAcquired(InFrameSync.AcquireTextureAccess(InSharedTexture))
 	{
+#if SPOUT_CHECK_LOCK_RANKS
+		// The named mutex is held by this scope, not by FrameSync's own lock, so the rank check
+		// tracks it here: anything taken for the copy is checked against SpoutAccess.
+		if (bAcquired)
+		{
+			SpoutLockRank::NoteAcquire(this, ESpoutLockRank::SpoutAccess);
+		}
+#endif
 	}
 
 	~FSpoutTextureAccessScope()
 	{
 		if (bAcquired)
 		{
+			// Releasing takes FrameSync's lock, which ranks above SpoutAccess, while access is still held.
 			FrameSync.ReleaseTextureAccess(SharedTexture);
+#if SPOUT_CHECK_LOCK_RANKS
+			SpoutLockRank::NoteRelease(this);
+#endif
 		}
 	}
 

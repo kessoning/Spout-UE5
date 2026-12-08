@@ -27,7 +27,7 @@ FSpoutNativeDevice& FSpoutNativeDevice::Get()
 
 bool FSpoutNativeDevice::EnsureCreated(FString& OutWhy)
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	if (bDisabled.load())
 	{
 		OutWhy = DisabledWhy;
@@ -142,7 +142,7 @@ bool FSpoutNativeDevice::EnsureCreated(FString& OutWhy)
 
 void FSpoutNativeDevice::ReportDebugLayer()
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	ReportDebugLayerLocked();
 }
 
@@ -175,9 +175,9 @@ void FSpoutNativeDevice::ReportDebugLayerLocked()
 
 void FSpoutNativeDevice::Shutdown()
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	{
-		FScopeLock ContextLock(&ContextMutex);
+		FSpoutScopeLock ContextLock(&ContextMutex);
 		if (Context)
 		{
 			Context->ClearState();
@@ -199,7 +199,7 @@ void FSpoutNativeDevice::Shutdown()
 
 void FSpoutNativeDevice::Disable(const TCHAR* Why, HRESULT Result)
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	if (bDisabled.load())
 	{
 		return;
@@ -212,7 +212,7 @@ void FSpoutNativeDevice::Disable(const TCHAR* Why, HRESULT Result)
 #if SPOUT_WITH_TESTS
 void FSpoutNativeDevice::ReenableForTest()
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	if (Device && Device->GetDeviceRemovedReason() == S_OK)
 	{
 		bDisabled = false;

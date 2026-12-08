@@ -35,6 +35,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "RHI.h"
 #include "SpoutSlotPool.h"
 #include "SpoutInstrument.h"
@@ -161,7 +162,7 @@ private:
 	bool IsIdle(FRetiredSet& Record);
 	static void Release(FRetiredSet& Record);
 
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::GpuRetirement};
 	TArray<TUniquePtr<FRetiredSet>> Records;
 	int64 RetiredCount = 0;
 	int64 ReleasedCount = 0;

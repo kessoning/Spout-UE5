@@ -9,6 +9,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutFormatPolicy.h"
 #include "SpoutFrameSync.h"
@@ -196,8 +197,8 @@ public:
 	 * cumulative for the entry like FrameSync's own count. Render thread writes, any thread reads. Status only.
 	 */
 	std::atomic<int64> AsyncDeliveredFrames{0};
-	void SetAsyncReceiveNote(const FString& Note) { FScopeLock Lock(&ReceiveModeNoteMutex); AsyncReceiveNote = Note; }
-	FString GetAsyncReceiveNote() const { FScopeLock Lock(&ReceiveModeNoteMutex); return AsyncReceiveNote; }
+	void SetAsyncReceiveNote(const FString& Note) { FSpoutScopeLock Lock(&ReceiveModeNoteMutex); AsyncReceiveNote = Note; }
+	FString GetAsyncReceiveNote() const { FSpoutScopeLock Lock(&ReceiveModeNoteMutex); return AsyncReceiveNote; }
 
 	/**
 	 * The shared-slot path (SpoutSharedSlot.h), when the process latched it. Render thread only, apart from
@@ -274,7 +275,7 @@ public:
 	FSpoutLogThrottle RefusedSendLogThrottle;
 
 	// Protects SharedTexture/handle updates across game and render threads.
-	FCriticalSection ResourceMutex;
+	FSpoutMutex ResourceMutex{ESpoutLockRank::Resource};
 	TSharedPtr<FSpoutResourceReservation, ESPMode::ThreadSafe> NativeReservation;
 	// Receiver role: the CPU readback path's staging texture, the upload into Unreal's texture, and their overlap; held
 	// while StagingTexture exists.
@@ -326,7 +327,7 @@ public:
 
 private:
 	/** Guards AsyncReceiveNote only (render thread writes, game thread reads); never held with another lock. */
-	mutable FCriticalSection ReceiveModeNoteMutex;
+	mutable FSpoutMutex ReceiveModeNoteMutex{ESpoutLockRank::ReceiveModeNote};
 	FString AsyncReceiveNote;
 };
 
@@ -361,5 +362,5 @@ private:
 	// Keyed by (Name, Type) so senders and receivers with the same FName coexist.
 	TMap<TPair<FName, ESpoutType>, TSharedPtr<FSpoutSharedSender>> Senders;
 	// Protects registry mutations across threads.
-	mutable FCriticalSection Mutex;
+	mutable FSpoutMutex Mutex{ESpoutLockRank::Registry};
 };

@@ -194,7 +194,7 @@ namespace SpoutAsyncSendTests
 	{
 		const TSharedPtr<FSpoutSharedSender> E = SenderEntry(Name);
 		if (!E) return nullptr;
-		FScopeLock Lock(&E->ResourceMutex);
+		FSpoutScopeLock Lock(&E->ResourceMutex);
 		return E->AsyncSend;
 	}
 

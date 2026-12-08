@@ -261,7 +261,7 @@ bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 	ConsumeWaitTimer = ::CreateWaitableTimerExW(nullptr, nullptr, HighResolutionTimerFlag, TIMER_ALL_ACCESS);
 
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Gate.Reset(); // the stream opens: the current image is owed, whatever the notifications say
 	}
 	Thread = FRunnableThread::Create(this, *FString::Printf(TEXT("SpoutAsyncReceive %s"), *Name.ToString()), 0, TPri_Normal);
@@ -312,7 +312,7 @@ FSpoutAsyncStream::~FSpoutAsyncStream()
 	TUniquePtr<FSpoutGpuRetirement::FRetiredSet> Record = MakeUnique<FSpoutGpuRetirement::FRetiredSet>();
 	Record->What = FString::Printf(TEXT("asynchronous receive objects of '%s' (stream object %llu)"), *Name.ToString(), Generation);
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Pool.Retire();
 		Record->Outstanding = Outstanding;
 	}
@@ -473,7 +473,7 @@ uint32 FSpoutAsyncStream::Run()
 		++Polls;
 		bool bOwed = false;
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			if (bCountUsable)
 			{
 				Gate.ObserveCounted(bNew);
@@ -531,7 +531,7 @@ bool FSpoutAsyncStream::TransferOnce()
 	uint64 SlotReadValue = 0;
 	uint64 Oldest = 0;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Slot = Pool.BeginWrite(ReadDone);
 		if (Slot >= 0) SlotReadValue = Pool.GetSlot(Slot).ReadValue;
 		else Oldest = Pool.OldestPendingReadValue();
@@ -545,7 +545,7 @@ bool FSpoutAsyncStream::TransferOnce()
 		ReadDone = ReadFence->GetCompletedValue();
 		if (ReadDone != MAX_uint64)
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			Slot = Pool.BeginWrite(ReadDone);
 			if (Slot >= 0) SlotReadValue = Pool.GetSlot(Slot).ReadValue;
 		}
@@ -563,7 +563,7 @@ bool FSpoutAsyncStream::TransferOnce()
 		// The bookkeeping never offers a slot whose last read has not completed. Checked against the
 		// fence itself all the same: writing such a slot could corrupt an image Unreal is reading.
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			Pool.AbandonWrite(Slot, SpoutAsync::EAbandon::Cancelled);
 		}
 		::SetEvent(TransferEndedEvent);
@@ -612,7 +612,7 @@ bool FSpoutAsyncStream::TransferOnce()
 #endif
 			bool bSubmitted = false;
 			{
-				FScopeLock ContextLock(&Native.GetContextMutex());
+				FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 				if (ID3D11DeviceContext4* Context = Native.GetContext())
 				{
 					Context->CopyResource(WorkerSlots[Slot].Get(), WorkerSource.Get());
@@ -637,7 +637,7 @@ bool FSpoutAsyncStream::TransferOnce()
 			{
 				bSignalled = SUCCEEDED(CopyResult);
 				{
-					FScopeLock Lock(&StateMutex);
+					FSpoutScopeLock Lock(&StateMutex);
 					if (bSignalled)
 					{
 						Outstanding.NativeSignalled(Value);
@@ -657,7 +657,7 @@ bool FSpoutAsyncStream::TransferOnce()
 				bRemoved = Proven == ESpoutNativeProof::Removed;
 				if (!bSignalled && !bRemoved)
 				{
-					FScopeLock Lock(&StateMutex);
+					FSpoutScopeLock Lock(&StateMutex);
 					Outstanding.ProofCompleted();
 				}
 				bDone = bSignalled && Proven == ESpoutNativeProof::InTime;
@@ -669,7 +669,7 @@ bool FSpoutAsyncStream::TransferOnce()
 	// reaches the sender when the context is flushed.
 	if (bAcquired && bKeyedSource)
 	{
-		FScopeLock ContextLock(&Native.GetContextMutex());
+		FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 		if (ID3D11DeviceContext4* Context = Native.GetContext())
 		{
 			Context->Flush();
@@ -681,7 +681,7 @@ bool FSpoutAsyncStream::TransferOnce()
 	SpoutAsync::EAbandon Why = SpoutAsync::EAbandon::Cancelled;
 	uint64 Sequence = 0;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		if (bDone)
 		{
 			Sequence = Pool.Publish(Slot, Generation, Value, static_cast<int64>(AcquiredAt));
@@ -783,7 +783,7 @@ bool FSpoutAsyncStream::ConsumeOnRenderThread(FRHICommandListImmediate& RHICmdLi
 	{
 		bool bWait = false;
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			Result = Pool.Consume(Generation, LastReadValue + 1, Taken);
 			if (Result == SpoutAsync::EConsume::Consumed)
 			{
@@ -886,7 +886,7 @@ FSpoutAsyncStats FSpoutAsyncStream::GetStats() const
 {
 	FSpoutAsyncStats Out;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		const SpoutAsync::FSlotCounters& N = Pool.GetCounters();
 		Out.Published = N.Published;
 		Out.Consumed = N.Consumed;

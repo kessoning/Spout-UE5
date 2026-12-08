@@ -3,6 +3,7 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 #include "SpoutReceiverExtras.h"
+#include "SpoutLockRank.h"
 #include "SpoutD3DContext.h"
 #include "SpoutFrameData.h"
 #include "Containers/StringConv.h"
@@ -40,7 +41,7 @@ namespace
 		unsigned int Width = 0, Height = 0;
 		DWORD Format = 0;
 		HANDLE Handle = nullptr;
-		FScopeLock SpoutLock(&Context.GetSpoutMutex());
+		FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 		return SenderNames->GetSenderInfo(Utf8Name, Width, Height, Handle, Format);
 	}
 
@@ -53,7 +54,7 @@ namespace
 
 	struct FSyncSettings
 	{
-		FRWLock Lock;
+		FSpoutRWLock Lock{ESpoutLockRank::ReceiverExtras};
 		TSet<FName> Waiting;
 		std::atomic<uint32> Version{ 0 };
 	};
@@ -119,7 +120,7 @@ namespace SpoutReceiverExtras
 			return;
 		}
 		FSyncSettings& S = SyncSettings();
-		FRWScopeLock Lock(S.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(S.Lock, SLT_Write);
 		const bool bChanged = bWait ? !S.Waiting.Contains(SenderName) : S.Waiting.Contains(SenderName);
 		if (!bChanged)
 		{
@@ -144,7 +145,7 @@ namespace SpoutReceiverExtras
 	bool WantsSenderSync(FName SenderName)
 	{
 		FSyncSettings& S = SyncSettings();
-		FRWScopeLock Lock(S.Lock, SLT_ReadOnly);
+		FSpoutRWScopeLock Lock(S.Lock, SLT_ReadOnly);
 		return S.Waiting.Contains(SenderName);
 	}
 
@@ -159,7 +160,7 @@ namespace SpoutReceiverExtras
 	{
 		Readers().Reset();
 		FSyncSettings& S = SyncSettings();
-		FRWScopeLock Lock(S.Lock, SLT_Write);
+		FSpoutRWScopeLock Lock(S.Lock, SLT_Write);
 		if (S.Waiting.Num() > 0)
 		{
 			S.Waiting.Reset();

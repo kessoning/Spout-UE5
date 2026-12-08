@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Giovanni Muzio (Kesson)
 // SPDX-License-Identifier: MIT
 #include "SpoutLimits.h"
+#include "SpoutLockRank.h"
 #include "HAL/IConsoleManager.h"
 #include "SpoutModule.h"
 #include "SpoutValidation.h"
@@ -25,7 +26,7 @@ namespace
 		TEXT("Internal diagnostic of Async Receive, for receivers that use it. 0 (default): the GPU scheduling priority of the worker's device is left alone. ")
 		TEXT("Otherwise, clamped to -7..7, the priority asked for that device relative to the process's other devices. Read once, when the worker's device is created."),
 		ECVF_RenderThreadSafe);
-	FCriticalSection GSpoutLimitBudgetMutex;
+	FSpoutMutex GSpoutLimitBudgetMutex{ESpoutLockRank::LimitBudget};
 	int64 GSpoutLimitReserved = 0, GSpoutLimitPeak = 0, GSpoutLimitRejected = 0;
 }
 
@@ -46,12 +47,12 @@ bool SpoutLimits::FrameBytes(int64 Width, int64 Height, EPixelFormat Format, int
 }
 uint32 SpoutLimits::AccessWaitMs() { return static_cast<uint32>(FMath::Clamp(GSpoutAccessWaitMs.GetValueOnAnyThread(),0,MaxAccessWaitMs)); }
 int32 SpoutLimits::AsyncReceiveGpuPriority() { return FMath::Clamp(GSpoutAsyncReceiveGpuPriority.GetValueOnAnyThread(),-7,7); }
-int64 SpoutLimits::RetainedBytes() { FScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitReserved; }
-int64 SpoutLimits::PeakRetainedBytes() { FScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitPeak; }
-int64 SpoutLimits::RejectedAllocations() { FScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitRejected; }
+int64 SpoutLimits::RetainedBytes() { FSpoutScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitReserved; }
+int64 SpoutLimits::PeakRetainedBytes() { FSpoutScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitPeak; }
+int64 SpoutLimits::RejectedAllocations() { FSpoutScopeLock Lock(&GSpoutLimitBudgetMutex); return GSpoutLimitRejected; }
 TSharedPtr<FSpoutResourceReservation,ESPMode::ThreadSafe> FSpoutResourceReservation::TryReserve(int64 Bytes)
 {
-	FScopeLock Lock(&GSpoutLimitBudgetMutex);
+	FSpoutScopeLock Lock(&GSpoutLimitBudgetMutex);
 	const int64 Limit = int64(FMath::Clamp(GSpoutLimitRetainedMB.GetValueOnAnyThread(),1,65536))*1024*1024;
 	if (Bytes <= 0 || Bytes > Limit || GSpoutLimitReserved > Limit-Bytes) { ++GSpoutLimitRejected; return nullptr; }
 	GSpoutLimitReserved += Bytes; GSpoutLimitPeak = FMath::Max(GSpoutLimitPeak,GSpoutLimitReserved);
@@ -59,7 +60,7 @@ TSharedPtr<FSpoutResourceReservation,ESPMode::ThreadSafe> FSpoutResourceReservat
 }
 FSpoutResourceReservation::~FSpoutResourceReservation()
 {
-	FScopeLock Lock(&GSpoutLimitBudgetMutex);
+	FSpoutScopeLock Lock(&GSpoutLimitBudgetMutex);
 	GSpoutLimitReserved -= Bytes;
 	check(GSpoutLimitReserved >= 0);
 }

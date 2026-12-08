@@ -7,6 +7,7 @@
  * waits, SpoutSendRing.h for the bookkeeping, and SpoutSharedSlot.h for the slot, fence and retirement rules it reuses.
  */
 #include "SpoutAsyncSend.h"
+#include "SpoutLockRank.h"
 
 #if PLATFORM_WINDOWS
 
@@ -83,7 +84,7 @@ namespace
 	std::atomic<uint64> GNextSendSetGeneration{1};
 
 	/** The process's streams, for the flush hook. A leaf lock. */
-	FCriticalSection GSendStreamsMutex;
+	FSpoutMutex GSendStreamsMutex{ESpoutLockRank::AsyncSendStreams};
 	TArray<TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>> GSendStreams;
 
 	FDelegateHandle GFlushEndHandle;
@@ -174,7 +175,7 @@ namespace
 		/** Module startup, before its SetPath: the log may run again after a shutdown. */
 		void Open()
 		{
-			FScopeLock FileLock(&FileMutex);
+			FSpoutScopeLock FileLock(&FileMutex);
 			bClosed = false;
 		}
 
@@ -182,7 +183,7 @@ namespace
 		void SetPath(const FString& NewPath)
 		{
 			{
-				FScopeLock FileLock(&FileMutex);
+				FSpoutScopeLock FileLock(&FileMutex);
 				// After the module's shutdown nothing would join a writer: the variable is read again at the next startup.
 				if (bClosed || NewPath == Path)
 				{
@@ -191,7 +192,7 @@ namespace
 				// What was queued for the old path is written there first; from the swap on, rows queue for the new one.
 				TArray<FString> Lines;
 				{
-					FScopeLock Lock(&Mutex);
+					FSpoutScopeLock Lock(&Mutex);
 					Swap(Lines, Pending);
 					bOn = !NewPath.IsEmpty();
 				}
@@ -208,7 +209,7 @@ namespace
 #if SPOUT_WITH_TESTS
 					SpoutAsyncSendTestHooks::OutcomeLogEventsTaken.fetch_add(1);
 #endif
-					FScopeLock Lock(&Mutex);
+					FSpoutScopeLock Lock(&Mutex);
 					Wake = Event;
 				}
 				Thread = FRunnableThread::Create(this, TEXT("SpoutAsyncSendOutcomeLog"), 0, TPri_Normal);
@@ -218,7 +219,7 @@ namespace
 
 		void Push(FString&& Line)
 		{
-			FScopeLock Lock(&Mutex);
+			FSpoutScopeLock Lock(&Mutex);
 			if (bOn.load())
 			{
 				Pending.Add(MoveTemp(Line));
@@ -228,10 +229,10 @@ namespace
 		/** Writes what is queued now, on the calling thread (serialized with the writer and with path changes). */
 		void Flush()
 		{
-			FScopeLock FileLock(&FileMutex);
+			FSpoutScopeLock FileLock(&FileMutex);
 			TArray<FString> Lines;
 			{
-				FScopeLock Lock(&Mutex);
+				FSpoutScopeLock Lock(&Mutex);
 				Swap(Lines, Pending);
 			}
 			WriteLocked(Lines);
@@ -256,10 +257,10 @@ namespace
 #endif
 			FEvent* Retired = nullptr;
 			{
-				FScopeLock FileLock(&FileMutex);
+				FSpoutScopeLock FileLock(&FileMutex);
 				TArray<FString> Lines;
 				{
-					FScopeLock Lock(&Mutex);
+					FSpoutScopeLock Lock(&Mutex);
 					Swap(Lines, Pending);
 					bOn = false;
 					// Cleared where RequestFlush triggers it: from here on no request holds it, and it can be given back.
@@ -283,7 +284,7 @@ namespace
 		/** Any thread but a worker (a stream's Stop). Wakes the writer, if one runs. */
 		void RequestFlush()
 		{
-			FScopeLock Lock(&Mutex);
+			FSpoutScopeLock Lock(&Mutex);
 			if (!Wake)
 			{
 				return;
@@ -309,10 +310,10 @@ namespace
 			SpoutAsyncSendTestHooks::FOutcomeLogState State;
 			State.bWriter = Thread != nullptr;
 			{
-				FScopeLock FileLock(&FileMutex);
+				FSpoutScopeLock FileLock(&FileMutex);
 				State.bClosed = bClosed;
 			}
-			FScopeLock Lock(&Mutex);
+			FSpoutScopeLock Lock(&Mutex);
 			State.bOn = bOn.load();
 			State.bWake = Wake != nullptr;
 			return State;
@@ -368,8 +369,8 @@ namespace
 			return 0;
 		}
 
-		FCriticalSection Mutex;       // leaf: Pending, bOn's changes, Wake (set, cleared and triggered under it)
-		FCriticalSection FileMutex;   // the appends and Path; never taken under Mutex
+		FSpoutMutex Mutex{ESpoutLockRank::OutcomeLog};             // leaf: Pending, bOn's changes, Wake (set, cleared and triggered under it)
+		FSpoutMutex FileMutex{ESpoutLockRank::OutcomeLogFile};     // the appends and Path; never taken under Mutex
 		TArray<FString> Pending;
 		FString Path;                 // FileMutex
 		bool bHeaderWritten = false;  // FileMutex
@@ -506,7 +507,7 @@ TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> FSpoutAsyncSendStream::Cr
 		Stream->Stop();
 		return nullptr;
 	}
-	FScopeLock Lock(&GSendStreamsMutex);
+	FSpoutScopeLock Lock(&GSendStreamsMutex);
 	GSendStreams.RemoveAll([](const TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>& S) { return !S.IsValid(); });
 	GSendStreams.Add(Stream);
 	return Stream;
@@ -623,7 +624,7 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 	TSharedPtr<FSet, ESPMode::ThreadSafe> Current;
 	ENotAccepted Refusal = ENotAccepted::Count;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Token = InToken;
 		Current = FindSetLocked(Ring.GetCurrentSet());
 		if (Current && Current->Identity != Identity)
@@ -652,7 +653,7 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 	{
 		if (RefusedFor == Identity)
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			NotAcceptedLocked(ENotAccepted::Unpublishable, Origin);
 			return;
 		}
@@ -667,13 +668,13 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout %s: the asynchronous send's slots could not be created for %ux%u (%s). Nothing is published until the source's size or format changes."),
 					*What, Identity.Width, Identity.Height, *Why);
 			}
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			// A budget refusal is counted and tried again on the next send, never latched.
 			NotAcceptedLocked(bBudget ? ENotAccepted::Budget : ENotAccepted::Unpublishable, Origin);
 			return;
 		}
 		RefusedFor = FIdentity();
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Ring.BeginSet(Current->Generation);
 		Sets.Add(Current);
 		++SetsCreated;
@@ -681,7 +682,7 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 
 	int32 Slot = -1;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		ENotAccepted Why = ENotAccepted::NoSlot;
 		Slot = Ring.FindFreeSlot(Why);
 		if (Slot < 0)
@@ -720,7 +721,7 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 		GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Filled.Get(), FillValue);
 	});
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Current->Outstanding.QueueSignalQueued(FillValue);
 		const uint64 Id = Ring.Accept(Slot, FillValue, Now);
 		ensureMsgf(Id != 0, TEXT("Spout %s: a fill was queued into a slot the asynchronous send's bookkeeping refused"), *What);
@@ -755,7 +756,7 @@ uint32 FSpoutAsyncSendStream::Run()
 			continue;
 		}
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			if (bStopRequested && Ring.IsEmpty())
 			{
 				break;
@@ -771,7 +772,7 @@ bool FSpoutAsyncSendStream::Step()
 	if (bFailed.load())
 	{
 		// A frame the render thread accepted while the stream failed ends at once, with the stream's failure.
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		while (const FRingFrame* F = Ring.Oldest())
 		{
 			if (!ResolveLocked(F->Id, static_cast<EOutcome>(FailedOutcome.load())))
@@ -783,7 +784,7 @@ bool FSpoutAsyncSendStream::Step()
 	}
 	FWork W;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		const FRingFrame* Oldest = Ring.Oldest();
 		if (!Oldest)
 		{
@@ -857,7 +858,7 @@ void FSpoutAsyncSendStream::WaitForFill(const FWork& W)
 		return;
 	}
 
-	FScopeLock Lock(&StateMutex);
+	FSpoutScopeLock Lock(&StateMutex);
 	Ring.MarkReady(W.Frame.Id, FPlatformTime::Seconds());
 	if (FFrameTrace* T = FindTraceLocked(W.Frame.Id))
 	{
@@ -875,7 +876,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	struct FNewer { TSharedPtr<FSet, ESPMode::ThreadSafe> Set; uint64 FillValue; };
 	TArray<FNewer, TInlineAllocator<8>> Newer;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		for (const FRingFrame& F : Ring.GetFrames())
 		{
 			if (F.Id <= Id) continue;
@@ -891,7 +892,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	}
 	EStep Next = EStep::Attempt;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		const double Now = FPlatformTime::Seconds();
 		const FRingFrame* F = Ring.Oldest();
 		if (!F || F->Id != Id)
@@ -933,7 +934,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	if (!bInstalled)
 	{
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			NextInstallProbe = FPlatformTime::Seconds() + InstallBackoff;
 			InstallBackoff = FMath::Min(1.0, InstallBackoff * 2.0);
 		}
@@ -962,7 +963,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	// is resolved, which happens after this attempt.
 	FSpoutSendExtras Extras;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		if (const FFrameTrace* T = FindTraceLocked(Id))
 		{
 			Extras = T->Origin.Extras;
@@ -979,7 +980,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 			FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 			HRESULT SignalResult = S_OK;
 			{
-				FScopeLock ContextLock(&Native.GetContextMutex());
+				FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 				if (ID3D11DeviceContext4* Context = Native.GetContext())
 				{
 					Context->CopyResource(Shared.GetReference(), W.Set->NativeSlots[W.Frame.Slot].Get());
@@ -1030,7 +1031,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 		if ((SharedDesc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) != 0)
 		{
 			FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
-			FScopeLock ContextLock(&Native.GetContextMutex());
+			FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 			if (ID3D11DeviceContext4* Context = Native.GetContext())
 			{
 				Context->Flush();
@@ -1047,7 +1048,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	if (!bAcquired)
 	{
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			Ring.NoteAttempt(Id, false);
 			if (FFrameTrace* T = FindTraceLocked(Id))
 			{
@@ -1082,7 +1083,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	}
 	TArray<TSharedPtr<FSet, ESPMode::ThreadSafe>> Unused;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Ring.NoteAttempt(Id, true);
 		if (FFrameTrace* T = FindTraceLocked(Id))
 		{
@@ -1137,7 +1138,7 @@ void FSpoutAsyncSendStream::ResolveOldest(uint64 Id, EOutcome Outcome)
 {
 	TArray<TSharedPtr<FSet, ESPMode::ThreadSafe>> Unused;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		ResolveLocked(Id, Outcome);
 		TakeUnusedSetsLocked(Unused);
 	}
@@ -1149,7 +1150,7 @@ void FSpoutAsyncSendStream::FailStream(const FString& Why, EOutcome OwedOutcome)
 	if (!bFailed.load())
 	{
 		{
-			FScopeLock Lock(&FailureMutex);
+			FSpoutScopeLock Lock(&FailureMutex);
 			Failure = Why;
 		}
 		FailedOutcome = static_cast<uint8>(OwedOutcome);
@@ -1163,7 +1164,7 @@ void FSpoutAsyncSendStream::FailStream(const FString& Why, EOutcome OwedOutcome)
 	// it accepts then ends at the worker's next step); Stop retires it.
 	TArray<TSharedPtr<FSet, ESPMode::ThreadSafe>> Unused;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		while (const FRingFrame* F = Ring.Oldest())
 		{
 			if (!ResolveLocked(F->Id, OwedOutcome))
@@ -1227,7 +1228,7 @@ void FSpoutAsyncSendStream::RetireSets(TArray<TSharedPtr<FSet, ESPMode::ThreadSa
 		Set->Proof.Reset();
 		FSpoutGpuRetirement::Get().Retire(MoveTemp(Record));
 	}
-	FScopeLock Lock(&StateMutex);
+	FSpoutScopeLock Lock(&StateMutex);
 	SetsRetired += Retired.Num();
 	Retired.Reset();
 }
@@ -1240,7 +1241,7 @@ bool FSpoutAsyncSendStream::BeginResolveOwed(uint64& OutUpTo)
 {
 	{
 		// A stream with frames owed has a running worker: it exits only once nothing is owed after a stop.
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		if (Ring.IsEmpty())
 		{
 			return false;
@@ -1258,7 +1259,7 @@ void FSpoutAsyncSendStream::WaitResolved(uint64 UpTo)
 	for (;;)
 	{
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			if (Ring.ResolvedUpTo(UpTo))
 			{
 				return;
@@ -1276,7 +1277,7 @@ void FSpoutAsyncSendStream::Stop()
 	}
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendStop);
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		Ring.BeginStop();
 		bStopRequested = true;
 	}
@@ -1291,14 +1292,14 @@ void FSpoutAsyncSendStream::Stop()
 	}
 	TArray<TSharedPtr<FSet, ESPMode::ThreadSafe>> All;
 	{
-		FScopeLock Lock(&StateMutex);
+		FSpoutScopeLock Lock(&StateMutex);
 		ensureMsgf(Ring.IsEmpty(), TEXT("Spout %s: the asynchronous send stopped with frames owed"), *What);
 		Ring.EndSet();
 		All = MoveTemp(Sets);
 	}
 	RetireSets(All);
 	{
-		FScopeLock Lock(&GSendStreamsMutex);
+		FSpoutScopeLock Lock(&GSendStreamsMutex);
 		GSendStreams.RemoveAll([this](const TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>& S)
 		{
 			const TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> P = S.Pin();
@@ -1315,7 +1316,7 @@ void FSpoutAsyncSendStream::Stop()
 		const FSpoutAsyncSendStats S = GetStats();
 		int32 Untraced = 0;
 		{
-			FScopeLock Lock(&StateMutex);
+			FSpoutScopeLock Lock(&StateMutex);
 			Untraced = Traces.Num();
 		}
 		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("S,%s,%llu,0,0,-1,0,0,0,0,0,0,0,%llu,Summary,%lld,%lld,")
@@ -1341,7 +1342,7 @@ void FSpoutAsyncSendStream::Stop()
 FSpoutAsyncSendStats FSpoutAsyncSendStream::GetStats() const
 {
 	FSpoutAsyncSendStats S;
-	FScopeLock Lock(&StateMutex);
+	FSpoutScopeLock Lock(&StateMutex);
 	const SpoutSendRing::FCounters& C = Ring.GetCounters();
 	S.Accepted = C.Accepted;
 	for (int32 I = 0; I < static_cast<int32>(ENotAccepted::Count); ++I) S.NotAccepted[I] = C.NotAccepted[I];
@@ -1366,7 +1367,7 @@ FSpoutAsyncSendStats FSpoutAsyncSendStream::GetStats() const
 
 FString FSpoutAsyncSendStream::GetFailure() const
 {
-	FScopeLock Lock(&FailureMutex);
+	FSpoutScopeLock Lock(&FailureMutex);
 	return Failure;
 }
 
@@ -1399,7 +1400,7 @@ void FSpoutAsyncSendStream::ResolveAllOwed()
 {
 	TArray<TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>> Live;
 	{
-		FScopeLock Lock(&GSendStreamsMutex);
+		FSpoutScopeLock Lock(&GSendStreamsMutex);
 		for (const TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>& S : GSendStreams)
 		{
 			if (TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> P = S.Pin())
@@ -1467,7 +1468,7 @@ bool SpoutGetAsyncSendStats(const FName& Name, FSpoutAsyncSendStats& Out)
 	}
 	TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Stream;
 	{
-		FScopeLock Lock(&Entry->ResourceMutex);
+		FSpoutScopeLock Lock(&Entry->ResourceMutex);
 		Stream = Entry->AsyncSend;
 	}
 	if (!Stream)

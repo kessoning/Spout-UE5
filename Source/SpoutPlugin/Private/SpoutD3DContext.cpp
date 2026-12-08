@@ -7,6 +7,7 @@
  * context for sender and receiver paths.
  */
 #include "SpoutD3DContext.h"
+#include "SpoutLockRank.h"
 #include "SpoutAsyncReceive.h"
 #include "SpoutDebugCapture.h"
 #include "SpoutFrameSync.h"
@@ -25,7 +26,7 @@ FSpoutD3DContext& FSpoutD3DContext::Get()
 void FSpoutD3DContext::InitializeIfNeeded()
 {
 #if PLATFORM_WINDOWS
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	// Initialization is idempotent and guarded by InitMutex; a failed attempt is retried at most once a second.
 	if (bInitialized || bUnsupportedRHI || bSpoutDllMissing || bInteropUnavailable || FPlatformTime::Seconds() < NextInitializeAttempt)
 	{
@@ -98,7 +99,7 @@ void FSpoutD3DContext::Shutdown()
 #if PLATFORM_WINDOWS
 	// Serialize with InitializeIfNeeded/IsInitialized/IsSpoutAvailable. InitMutex is documented to
 	// guard Shutdown(); taking it here makes that contract real and prevents an init racing teardown.
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 
 	// The shared-slot path's retired objects, before the native device goes: each is released only once its GPU
 	// work is proven finished; what cannot be proven within the bound is kept, never released (SpoutSharedSlot.h).
@@ -128,19 +129,19 @@ void FSpoutD3DContext::Shutdown()
 bool FSpoutD3DContext::IsInitialized() const
 {
 	// InitMutex also guards Shutdown(), so a concurrent teardown cannot race with this read.
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	return bInitialized;
 }
 
 bool FSpoutD3DContext::IsSpoutAvailable() const
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	return bInitialized && FSpoutNativeDevice::Get().GetDevice() != nullptr && SpoutSenderNames && SpoutDirectX;
 }
 
 ID3D11Device* FSpoutD3DContext::GetInteropDevice() const
 {
-	FScopeLock Lock(&InitMutex);
+	FSpoutScopeLock Lock(&InitMutex);
 	if (!bInitialized)
 	{
 		return nullptr;
@@ -163,7 +164,7 @@ spoutDirectX* FSpoutD3DContext::GetSpoutDirectX() const
 	return SpoutDirectX.Get();
 }
 
-FCriticalSection& FSpoutD3DContext::GetSpoutMutex()
+FSpoutMutex& FSpoutD3DContext::GetSpoutMutex()
 {
 	return SpoutMutex;
 }

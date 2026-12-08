@@ -10,6 +10,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 
 #if PLATFORM_WINDOWS
@@ -52,7 +53,7 @@ public:
 	FSpoutSafeSenderNames* GetSenderNames() const;
 	spoutDirectX* GetSpoutDirectX() const;
 
-	FCriticalSection& GetSpoutMutex();
+	FSpoutMutex& GetSpoutMutex();
 
 private:
 	FSpoutD3DContext() = default;
@@ -61,9 +62,9 @@ private:
 
 	// Serializes initialization/shutdown across threads.
 	// Mutable so const accessors (IsInitialized/IsSpoutAvailable) can lock during reads.
-	mutable FCriticalSection InitMutex;
+	mutable FSpoutMutex InitMutex{ESpoutLockRank::D3DContextInit};
 	// Protects Spout global registry access.
-	FCriticalSection SpoutMutex;
+	FSpoutMutex SpoutMutex{ESpoutLockRank::SpoutNames};
 	bool bUnsupportedRHI = false;
 	// Spout.dll did not load: no initialization is attempted again.
 	bool bSpoutDllMissing = false;

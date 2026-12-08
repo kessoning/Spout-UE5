@@ -421,6 +421,19 @@ foreach ($version in $EngineVersions)
         }
     }
 
+    # Development builds check the plugin's lock order at run time. A report fails the stage even
+    # when no test failed, because the out-of-order acquisition may have happened on a thread
+    # that no test was watching.
+    if (Test-Path -LiteralPath $absLog)
+    {
+        $lockOrder = @(Select-String -LiteralPath $absLog -SimpleMatch 'Spout lock order violation' |
+            ForEach-Object { $_.Line.Trim() } | Select-Object -Unique)
+        foreach ($line in $lockOrder)
+        {
+            [void] $problems.Add("lock order check: $line")
+        }
+    }
+
     $row.Problems = $problems.ToArray()
     $row.Status = if ($problems.Count -eq 0) { 'Passed' } else { 'Failed' }
 

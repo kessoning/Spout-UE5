@@ -8,6 +8,7 @@
  * copied on a native D3D11 device, coordinating with the sender registry and D3D context.
  */
 #include "SpoutSender.h"
+#include "SpoutLockRank.h"
 #include "SpoutNativeDevice.h"
 #include "SpoutSenderExtras.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
@@ -505,7 +506,7 @@ namespace
 				else if (Result == ESpoutSlotCopy::SignalFailed && Slot.GetOutstanding().GetProof() != SpoutSlotRules::EProof::Proven)
 				{
 					// The texture may still be written: it is retired, never released, when it is replaced.
-					FScopeLock SenderLock(&Destination.Entry->ResourceMutex);
+					FSpoutScopeLock SenderLock(&Destination.Entry->ResourceMutex);
 					Destination.Entry->bSharedTextureWriteUnproven = true;
 				}
 			}
@@ -546,7 +547,7 @@ namespace
 	{
 		OutTexture = nullptr;
 		{
-			FScopeLock SenderLock(&Sender.ResourceMutex);
+			FSpoutScopeLock SenderLock(&Sender.ResourceMutex);
 			if (Sender.Registration.IsActive() && Sender.SharedTexture && Sender.Width == Identity.Width && Sender.Height == Identity.Height
 				&& Sender.SharedFormat == Identity.Format)
 			{
@@ -561,7 +562,7 @@ namespace
 			{
 				return;
 			}
-			FScopeLock SenderLock(&Sender.ResourceMutex);
+			FSpoutScopeLock SenderLock(&Sender.ResourceMutex);
 			if (Sender.Registration.IsActive() && Sender.SharedTexture)
 			{
 				OutTexture = TRefCountPtr<ID3D11Texture2D>(Sender.SharedTexture.Get());
@@ -608,7 +609,7 @@ namespace
 				return false;
 			}
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout sender '%s': publishing through the asynchronous send."), *Sender->Name.ToString());
-			FScopeLock SenderLock(&Sender->ResourceMutex);
+			FSpoutScopeLock SenderLock(&Sender->ResourceMutex);
 			Sender->AsyncSend = Stream;
 		}
 		FSpoutAsyncSendStream::FIdentity Identity;
@@ -817,7 +818,7 @@ namespace
 
 				ComPtr<ID3D11Texture2D> SharedTexture;
 				{
-					FScopeLock SenderLock(&Sender->ResourceMutex);
+					FSpoutScopeLock SenderLock(&Sender->ResourceMutex);
 					// Re-check under the lock: the registration and the texture must agree at the
 					// moment the destination is captured.
 					if (Sender->Registration.IsActive())
@@ -1009,7 +1010,7 @@ namespace
 			}
 
 			{
-				FScopeLock Lock(&WindowMutex);
+				FSpoutScopeLock Lock(&WindowMutex);
 				// Stored as a raw pointer used only for identity comparison against the window the
 				// delegate passes in. It is never dereferenced, so a destroyed window cannot be touched
 				// through it.
@@ -1043,7 +1044,7 @@ namespace
 			check(IsInGameThread());
 			const bool bWasPending = PendingSenders.Remove(SpoutName);
 			{
-				FScopeLock Lock(&WindowMutex);
+				FSpoutScopeLock Lock(&WindowMutex);
 				ConvertOptions.Remove(SpoutName);
 			}
 			if (OpenNames.Remove(SpoutName) > 0 && OpenNames.Num() == 0)
@@ -1067,7 +1068,7 @@ namespace
 		void ReleaseIdleResources()
 		{
 			check(IsInRenderingThread());
-			FScopeLock SlotLock(&ViewportSlotMutex);
+			FSpoutScopeLock SlotLock(&ViewportSlotMutex);
 			ViewportSlot.Reset();
 			ViewportSlotRefusedFor = FSpoutSlotSend::FIdentity();
 			CropTexture.SafeRelease();
@@ -1150,7 +1151,7 @@ namespace
 			PendingSenders.Reset();
 			OpenNames.Reset();
 
-			FScopeLock Lock(&WindowMutex);
+			FSpoutScopeLock Lock(&WindowMutex);
 			TargetWindow = nullptr;
 			ConvertOptions.Reset();
 		}
@@ -1160,7 +1161,7 @@ namespace
 		{
 			{
 				// Retired with its outstanding GPU work, never dropped (SpoutSharedSlot.h).
-				FScopeLock SlotLock(&ViewportSlotMutex);
+				FSpoutScopeLock SlotLock(&ViewportSlotMutex);
 				ViewportSlot.Reset();
 				ViewportSlotRefusedFor = FSpoutSlotSend::FIdentity();
 				// Game Viewport Only's copy texture. Runs after the render-command flush, so no command still uses it.
@@ -1382,7 +1383,7 @@ namespace
 						// The delegate fires for every window; only consume the queue for the one the
 						// viewport last reported. Pure pointer identity, resolved on the game thread in
 						// QueueSend.
-						FScopeLock Lock(&WindowMutex);
+						FSpoutScopeLock Lock(&WindowMutex);
 						if (TargetWindow != &SlateWindow)
 						{
 							return;
@@ -1402,7 +1403,7 @@ namespace
 					// the others share the plain send of the viewport's image, as before.
 					TArray<FSpoutConvertedSend> ConvertedSends;
 					{
-						FScopeLock Lock(&WindowMutex);
+						FSpoutScopeLock Lock(&WindowMutex);
 						if (ConvertOptions.Num() > 0)
 						{
 							TokensToSend.RemoveAll([this, &ConvertedSends](const FSpoutStreamToken& Token)
@@ -1448,7 +1449,7 @@ namespace
 								// Game Viewport Only (or the level editor's viewport): copy the viewport's rectangle out
 								// of the back buffer on the GPU, then publish that copy like a render target (it is
 								// plugin-owned and holds no back buffer, so a window resize is never blocked by it).
-								FScopeLock SlotLock(&ViewportSlotMutex);
+								FSpoutScopeLock SlotLock(&ViewportSlotMutex);
 								const FTextureRHIRef Cropped = CropBackBufferOnRenderThread(RHICmdList, BackBufferCopy, RectToSend);
 								if (Cropped.IsValid())
 								{
@@ -1469,7 +1470,7 @@ namespace
 							else
 							{
 								// The viewport's slot is used here and released by ReleaseNativeResources.
-								FScopeLock SlotLock(&ViewportSlotMutex);
+								FSpoutScopeLock SlotLock(&ViewportSlotMutex);
 								if (TokensToSend.Num() > 0)
 								{
 									SendTextureOnRenderThread(
@@ -1542,7 +1543,7 @@ namespace
 		// own GPU textures (ForgetSender).
 		TSet<FName> OpenNames;
 
-		FCriticalSection WindowMutex;
+		FSpoutMutex WindowMutex{ESpoutLockRank::ViewportWindow};
 		// The output options of each name whose options convert (SpoutSendConversion.h), from its latest send. Written on
 		// the game thread, read by the back-buffer callback. Guarded by WindowMutex.
 		TMap<FName, FSpoutSendOptions> ConvertOptions;
@@ -1561,7 +1562,7 @@ namespace
 		// The shared-slot path's slot for the viewport source, and the source identity it was last refused for.
 		// Used by the send command and released by ReleaseNativeResources, both under ViewportSlotMutex. Holds no
 		// back buffer: the back buffer is only the source of an RHI copy into it.
-		FCriticalSection ViewportSlotMutex;
+		FSpoutMutex ViewportSlotMutex{ESpoutLockRank::ViewportSlot};
 		TUniquePtr<FSpoutSlotSend> ViewportSlot;
 		FSpoutSlotSend::FIdentity ViewportSlotRefusedFor;
 
@@ -1592,7 +1593,7 @@ namespace
 	bool EnsureSharedSenderTexture(FSpoutSharedSender& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context)
 	{
 		// Sender state can be accessed on the render thread and by BP calls.
-		FScopeLock SenderLock(&Sender.ResourceMutex);
+		FSpoutScopeLock SenderLock(&Sender.ResourceMutex);
 		if (!Sender.CanRetry(Width, Height, Format)) return false;
 		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_EnsureSharedSenderTexture);
 
@@ -1684,7 +1685,7 @@ namespace
 				// device's immediate context is not known. The native context is also used by the asynchronous workers,
 				// so the call is made under that context's lock (entry lock first, then the context lock: the documented
 				// order, SpoutSharedSlot.h).
-				FScopeLock NativeContextLock(&FSpoutNativeDevice::Get().GetContextMutex());
+				FSpoutScopeLock NativeContextLock(&FSpoutNativeDevice::Get().GetContextMutex());
 				bCreated = SpoutDX->CreateSharedDX11Texture(
 					D3D11Device,
 					Width,

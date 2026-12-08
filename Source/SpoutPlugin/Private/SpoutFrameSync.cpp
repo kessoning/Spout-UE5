@@ -11,6 +11,7 @@
  * teardown while a peer holds the mutex -- can be driven through that interface alone.
  */
 #include "SpoutFrameSync.h"
+#include "SpoutLockRank.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include "SpoutLimits.h"
@@ -101,7 +102,7 @@ namespace
 	// Closed SDK backends waiting for the next stream. Bounded so a burst of distinct names cannot
 	// grow it without limit; each pooled object is a few hundred bytes and no kernel handles.
 	// Streams are created and destroyed on both the game and render threads, hence the lock.
-	FCriticalSection GFrameSyncBackendPoolMutex;
+	FSpoutMutex GFrameSyncBackendPoolMutex{ESpoutLockRank::FrameSyncBackendPool};
 	TArray<TUniquePtr<ISpoutFrameSyncBackend>> GFrameSyncBackendPool;
 	constexpr int32 GFrameSyncBackendPoolCapacity = 64;
 
@@ -121,7 +122,7 @@ TUniquePtr<ISpoutFrameSyncBackend> MakeSpoutSdkFrameSyncBackend()
 	}
 
 	{
-		FScopeLock Lock(&GFrameSyncBackendPoolMutex);
+		FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
 		if (GFrameSyncBackendPool.Num() > 0)
 		{
 			TUniquePtr<ISpoutFrameSyncBackend> Recycled = MoveTemp(GFrameSyncBackendPool.Last());
@@ -141,7 +142,7 @@ void RecycleSpoutSdkFrameSyncBackend(TUniquePtr<ISpoutFrameSyncBackend> Backend)
 	{
 		return;
 	}
-	FScopeLock Lock(&GFrameSyncBackendPoolMutex);
+	FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
 	if (GFrameSyncBackendPool.Num() < GFrameSyncBackendPoolCapacity)
 	{
 		GFrameSyncBackendPool.Add(MoveTemp(Backend));
@@ -155,7 +156,7 @@ void DrainSpoutSdkFrameSyncBackendPool()
 #if PLATFORM_WINDOWS
 	TArray<TUniquePtr<ISpoutFrameSyncBackend>> Doomed;
 	{
-		FScopeLock Lock(&GFrameSyncBackendPoolMutex);
+		FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
 		Doomed = MoveTemp(GFrameSyncBackendPool);
 		GFrameSyncBackendPool.Reset();
 	}
@@ -166,7 +167,7 @@ void DrainSpoutSdkFrameSyncBackendPool()
 
 int32 NumPooledSpoutSdkFrameSyncBackends()
 {
-	FScopeLock Lock(&GFrameSyncBackendPoolMutex);
+	FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
 	return GFrameSyncBackendPool.Num();
 }
 
@@ -195,7 +196,7 @@ bool FSpoutFrameSync::Open(const ANSICHAR* Utf8Name)
 		return false;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (!Backend)
 	{
@@ -255,7 +256,7 @@ bool FSpoutFrameSync::Open(const ANSICHAR* Utf8Name)
 
 void FSpoutFrameSync::Close()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (!bOpen)
 	{
@@ -309,7 +310,7 @@ bool FSpoutFrameSync::IsOpen() const
 
 void FSpoutFrameSync::PublishFrame()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	if (!Backend || !bOpen) return;
 
 	++PublishedFrameCount;
@@ -322,7 +323,7 @@ void FSpoutFrameSync::PublishFrame()
 
 bool FSpoutFrameSync::ConsumeNewFrame()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (!Backend || !bOpen)
 	{
@@ -338,7 +339,7 @@ bool FSpoutFrameSync::ConsumeNewFrame()
 
 void FSpoutFrameSync::RequestCurrentFrame()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	if (!bOpen) return;
 	Notify.RequestCurrentFrame();
 }
@@ -350,7 +351,7 @@ void FSpoutFrameSync::MarkFrameConsumed()
 
 bool FSpoutFrameSync::CompleteTransfer()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const bool bDelivered = Notify.CompleteTransfer();
 	if (bDelivered) ++ConsumedFrameCount;
 	return bDelivered;
@@ -358,25 +359,25 @@ bool FSpoutFrameSync::CompleteTransfer()
 
 bool FSpoutFrameSync::HasPendingFrame() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Notify.IsOwed();
 }
 
 bool FSpoutFrameSync::IsAccessHeld() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return bAccessHeld;
 }
 
 int32 FSpoutFrameSync::GetAcquireCount() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return static_cast<int32>(FMath::Min<int64>(AcquireCount, MAX_int32));
 }
 
 int32 FSpoutFrameSync::GetReleaseCount() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return static_cast<int32>(FMath::Min<int64>(ReleaseCount, MAX_int32));
 }
 
@@ -399,7 +400,7 @@ void FSpoutFrameSync::GetStatus(int64& OutFrames, int64& OutAccessMisses) const
 
 bool FSpoutFrameSync::AcquireTextureAccess(void* SharedTexture)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	++AcquireAttemptCount;
 
 	if (bAccessHeld)
@@ -443,7 +444,7 @@ bool FSpoutFrameSync::AcquireTextureAccess(void* SharedTexture)
 
 void FSpoutFrameSync::ReleaseTextureAccess(void* SharedTexture)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	if (!bAccessHeld)
 	{
@@ -472,13 +473,13 @@ int64 FSpoutFrameSync::ReadBackendCountLocked() const
 
 int64 FSpoutFrameSync::GetLastObservedSenderFrame()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Backend ? Backend->GetSenderFrame() : -1;
 }
 
 bool FSpoutFrameSync::PollNotification(bool& bOutCountUsable)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	bOutCountUsable = false;
 	if (!Backend || !bOpen)
 	{
@@ -491,7 +492,7 @@ bool FSpoutFrameSync::PollNotification(bool& bOutCountUsable)
 
 FSpoutFrameSync::FNotificationStats FSpoutFrameSync::GetNotificationStats() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	FNotificationStats Stats;
 	Stats.Notifications = Notify.GetNotifications();
 	Stats.Copies = Notify.GetCopies();

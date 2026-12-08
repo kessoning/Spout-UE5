@@ -11,6 +11,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "SpoutLockRank.h"
 #include "HAL/CriticalSection.h"
 #include <atomic>
 
@@ -62,14 +63,14 @@ public:
 	ID3D11Device5* GetDevice() const { return Device.Get(); }
 	ID3D11DeviceContext4* GetContext() const { return Context.Get(); }
 	/** Guards the immediate context, which is not thread-safe. Held for a copy and its flush, never across a wait. */
-	FCriticalSection& GetContextMutex() { return ContextMutex; }
+	FSpoutMutex& GetContextMutex() { return ContextMutex; }
 
 private:
 	FSpoutNativeDevice() = default;
 	void ReportDebugLayerLocked();
 
-	FCriticalSection InitMutex;
-	FCriticalSection ContextMutex;
+	FSpoutMutex InitMutex{ESpoutLockRank::NativeDeviceInit};
+	FSpoutMutex ContextMutex{ESpoutLockRank::NativeContext};
 	Microsoft::WRL::ComPtr<ID3D11Device5> Device;
 	Microsoft::WRL::ComPtr<ID3D11DeviceContext4> Context;
 	Microsoft::WRL::ComPtr<ID3D11InfoQueue> InfoQueue;

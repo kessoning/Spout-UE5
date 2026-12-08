@@ -234,13 +234,19 @@ bool FSpoutNotificationBundledSdk::RunTest(const FString&)
 	TestTrue(TEXT("three publications are one notification"), Step(3, TEXT("three publications")));
 	TestEqual(TEXT("with the count at 4"), Receiver.GetLastObservedSenderFrame(), int64(4));
 
-	// The copy under the real named access mutex completes as a delivery.
+	// The copy under the real named access mutex completes as a delivery. The two scopes are taken one
+	// after the other, as the plugin never holds two streams' access at once.
 	{
 		FSpoutTextureAccessScope Real(Receiver, nullptr);
-		FSpoutTextureAccessScope Fake(*ModelSync, NotifyFakeTexture);
-		if (TestTrue(TEXT("access acquired on the real name"), Real.IsAcquired()) && TestTrue(TEXT("and on the model"), Fake.IsAcquired()))
+		if (TestTrue(TEXT("access acquired on the real name"), Real.IsAcquired()))
 		{
 			TestTrue(TEXT("the copy is a delivery"), Receiver.CompleteTransfer());
+		}
+	}
+	{
+		FSpoutTextureAccessScope Fake(*ModelSync, NotifyFakeTexture);
+		if (TestTrue(TEXT("and on the model"), Fake.IsAcquired()))
+		{
 			TestTrue(TEXT("as in the model"), ModelSync->CompleteTransfer());
 		}
 	}

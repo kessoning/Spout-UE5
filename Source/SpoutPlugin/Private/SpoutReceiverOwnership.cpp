@@ -6,6 +6,7 @@
  * Implements plugin-side ownership of receiver-created UObjects.
  */
 #include "SpoutReceiverOwnership.h"
+#include "SpoutLockRank.h"
 
 #include "SpoutModule.h"
 
@@ -15,11 +16,11 @@
 #include "UObject/UObjectGlobals.h"
 
 FSpoutReceiverOwnership* FSpoutReceiverOwnership::Instance = nullptr;
-FCriticalSection FSpoutReceiverOwnership::InstanceMutex;
+FSpoutMutex FSpoutReceiverOwnership::InstanceMutex{ESpoutLockRank::ReceiverOwnershipInstance};
 
 FSpoutReceiverOwnership& FSpoutReceiverOwnership::Get()
 {
-	FScopeLock Lock(&InstanceMutex);
+	FSpoutScopeLock Lock(&InstanceMutex);
 	if (!Instance)
 	{
 		// Heap-allocated and destroyed explicitly in TearDown rather than being a function-local
@@ -32,7 +33,7 @@ FSpoutReceiverOwnership& FSpoutReceiverOwnership::Get()
 
 FSpoutReceiverOwnership* FSpoutReceiverOwnership::Peek()
 {
-	FScopeLock Lock(&InstanceMutex);
+	FSpoutScopeLock Lock(&InstanceMutex);
 	return Instance;
 }
 
@@ -40,7 +41,7 @@ void FSpoutReceiverOwnership::TearDown()
 {
 	FSpoutReceiverOwnership* Doomed = nullptr;
 	{
-		FScopeLock Lock(&InstanceMutex);
+		FSpoutScopeLock Lock(&InstanceMutex);
 		Doomed = Instance;
 		Instance = nullptr;
 	}
@@ -139,7 +140,7 @@ void FSpoutReceiverOwnership::CloseEntry(FEntry& Entry, UTexture2D* FallbackText
 
 void FSpoutReceiverOwnership::AdoptTexture(FName ReceiverName, UTexture2D* Texture)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	FEntry& Entry = Entries.FindOrAdd(ReceiverName);
 
@@ -162,7 +163,7 @@ void FSpoutReceiverOwnership::AdoptTexture(FName ReceiverName, UTexture2D* Textu
 
 UTexture2D* FSpoutReceiverOwnership::FindTexture(FName ReceiverName) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const FEntry* Entry = Entries.Find(ReceiverName);
 	return Entry ? Entry->Texture : nullptr;
 }
@@ -174,7 +175,7 @@ bool FSpoutReceiverOwnership::OwnsTexture(FName ReceiverName, const UTexture2D* 
 		return false;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const FEntry* Entry = Entries.Find(ReceiverName);
 	return Entry != nullptr && Entry->Texture == Texture;
 }
@@ -186,7 +187,7 @@ void FSpoutReceiverOwnership::RegisterMaterialBinding(FName ReceiverName, UMater
 		return;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	FEntry& Entry = Entries.FindOrAdd(ReceiverName);
 	PruneDeadBindings(Entry);
@@ -239,7 +240,7 @@ void FSpoutReceiverOwnership::RegisterMaterialBinding(FName ReceiverName, UMater
 bool FSpoutReceiverOwnership::ReleaseMaterialBinding(FName ReceiverName, UMaterialInstanceDynamic* Material, FName ParameterName)
 {
 	check(IsInGameThread());
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	FEntry* Entry = Entries.Find(ReceiverName);
 	if (!Entry) return false;
 	return Entry->MaterialBindings.RemoveAll([&](const FMaterialBinding& Binding)
@@ -257,7 +258,7 @@ bool FSpoutReceiverOwnership::OwnsMaterial(FName ReceiverName, const UMaterialIn
 		return false;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const FEntry* Entry = Entries.Find(ReceiverName);
 	if (!Entry)
 	{
@@ -276,7 +277,7 @@ bool FSpoutReceiverOwnership::OwnsMaterial(FName ReceiverName, const UMaterialIn
 
 int32 FSpoutReceiverOwnership::NumMaterialBindings(FName ReceiverName) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const FEntry* Entry = Entries.Find(ReceiverName);
 	if (!Entry)
 	{
@@ -301,7 +302,7 @@ bool FSpoutReceiverOwnership::HasMaterialBinding(FName ReceiverName, const UMate
 		return false;
 	}
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const FEntry* Entry = Entries.Find(ReceiverName);
 	if (!Entry)
 	{
@@ -322,7 +323,7 @@ bool FSpoutReceiverOwnership::Release(FName ReceiverName)
 {
 	UTexture2D* FallbackTexture = ResolveDetachFallbackTexture();
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	FEntry* Entry = Entries.Find(ReceiverName);
 	if (!Entry)
@@ -353,7 +354,7 @@ void FSpoutReceiverOwnership::ReleaseAll()
 {
 	UTexture2D* FallbackTexture = ResolveDetachFallbackTexture();
 
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	int32 TotalDetached = 0;
 	for (TPair<FName, FEntry>& Pair : Entries)
@@ -377,13 +378,13 @@ void FSpoutReceiverOwnership::ReleaseAll()
 
 int32 FSpoutReceiverOwnership::Num() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Entries.Num();
 }
 
 bool FSpoutReceiverOwnership::Contains(FName ReceiverName) const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Entries.Contains(ReceiverName);
 }
 
@@ -392,7 +393,7 @@ void FSpoutReceiverOwnership::AddReferencedObjects(FReferenceCollector& Collecto
 	// This is the whole of the "keep it alive" mechanism. It reports the references without rooting
 	// anything, so an entry that is dropped becomes collectable on the next pass instead of
 	// surviving until someone remembers to unroot it.
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	for (TPair<FName, FEntry>& Pair : Entries)
 	{

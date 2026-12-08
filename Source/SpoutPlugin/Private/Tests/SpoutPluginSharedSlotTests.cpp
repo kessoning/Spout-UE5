@@ -436,7 +436,7 @@ bool FSpoutSlotRetirement::RunTest(const FString&)
 		D3D11_QUERY_DESC Desc = { D3D11_QUERY_EVENT, 0 };
 		if (!TestTrue(TEXT("an event query on the native device"), Native.GetDevice() && SUCCEEDED(Native.GetDevice()->CreateQuery(&Desc, Query.GetAddressOf())))) return false;
 		{
-			FScopeLock ContextLock(&Native.GetContextMutex());
+			FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 			Native.GetContext()->End(Query.Get());
 			Native.GetContext()->Flush();
 		}
@@ -462,7 +462,7 @@ bool FSpoutSlotRetirement::RunTest(const FString&)
 			// Observe the failure without flushing or changing the production polling behavior.
 			HRESULT QueryResult = E_UNEXPECTED;
 			{
-				FScopeLock ContextLock(&Native.GetContextMutex());
+				FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 				QueryResult = Native.GetContext()->GetData(Query.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
 			}
 			AddInfo(FString::Printf(TEXT("Retirement query timeout: GetData=0x%08x nativeRemoved=0x%08x unrealRemoved=0x%08x pending=%d; query was End/Flush issued and polled for the unchanged two-second bound."),

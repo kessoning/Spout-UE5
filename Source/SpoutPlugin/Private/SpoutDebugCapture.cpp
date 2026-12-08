@@ -6,6 +6,7 @@
  * Implements the debug-layer capture. See SpoutDebugCapture.h.
  */
 #include "SpoutDebugCapture.h"
+#include "SpoutLockRank.h"
 
 #if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
 
@@ -47,7 +48,7 @@ namespace SpoutD3DDiagDetail
 
 	std::atomic<int64> StacksTaken[UE_ARRAY_COUNT(Ids)];
 	std::atomic<int64> TransitionSequence{0};
-	FCriticalSection SiteMutex;
+	FSpoutMutex SiteMutex{ESpoutLockRank::DebugCaptureSite};
 	TMap<FString, int64> SiteCounts;
 
 	bool On()
@@ -194,7 +195,7 @@ namespace SpoutD3DDiag
 			return;
 		}
 		{
-			FScopeLock Lock(&SiteMutex);
+			FSpoutScopeLock Lock(&SiteMutex);
 			int64& Count = SiteCounts.FindOrAdd(FString(Site));
 			if (++Count > TransitionsPerSite)
 			{
@@ -245,7 +246,7 @@ namespace
 	/** Messages of one severity and id logged with their text; all of them are counted. */
 	constexpr int64 TextsPerId = 20;
 
-	FCriticalSection GMutex;
+	FSpoutMutex GMutex{ESpoutLockRank::DebugCapture};
 	ComPtr<ID3D12InfoQueue1> GQueue;
 	DWORD GCookie = 0;
 	bool GRegistered = false;
@@ -254,7 +255,7 @@ namespace
 	std::atomic<int64> GBySeverity[5];
 	/** Callbacks that have entered and not yet returned; the summary waits for 0 after unregistering. */
 	std::atomic<int32> GInFlight{0};
-	FCriticalSection GIdMutex;
+	FSpoutMutex GIdMutex{ESpoutLockRank::DebugCaptureId};
 	TMap<uint64, int64> GById;
 
 	struct FInFlight
@@ -271,7 +272,7 @@ namespace
 		GBySeverity[S].fetch_add(1);
 		int64 Seen = 0;
 		{
-			FScopeLock Lock(&GIdMutex);
+			FSpoutScopeLock Lock(&GIdMutex);
 			int64& Count = GById.FindOrAdd((static_cast<uint64>(S) << 32) | static_cast<uint32>(Id));
 			Seen = ++Count;
 		}
@@ -317,7 +318,7 @@ namespace SpoutDebugCapture
 {
 	void Start()
 	{
-		FScopeLock Lock(&GMutex);
+		FSpoutScopeLock Lock(&GMutex);
 		if (GRegistered || !GRHIGlobals.IsDebugLayerEnabled || !GDynamicRHI || GDynamicRHI->GetInterfaceType() != ERHIInterfaceType::D3D12)
 		{
 			return;
@@ -338,7 +339,7 @@ namespace SpoutDebugCapture
 			Count = 0;
 		}
 		{
-			FScopeLock IdLock(&GIdMutex);
+			FSpoutScopeLock IdLock(&GIdMutex);
 			GById.Reset();
 		}
 		GCookie = 0;
@@ -377,7 +378,7 @@ namespace SpoutDebugCapture
 
 	void Stop()
 	{
-		FScopeLock Lock(&GMutex);
+		FSpoutScopeLock Lock(&GMutex);
 		if (!GRegistered)
 		{
 			return;
@@ -399,7 +400,7 @@ namespace SpoutDebugCapture
 		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: D3D12 summary registered=1 canary=%lld corruption=%lld error=%lld warning=%lld info=%lld message=%lld window_s=%.1f"),
 			GCanary, GBySeverity[0].load(), GBySeverity[1].load(), GBySeverity[2].load(), GBySeverity[3].load(), GBySeverity[4].load(), Window);
 		{
-			FScopeLock IdLock(&GIdMutex);
+			FSpoutScopeLock IdLock(&GIdMutex);
 			for (const TPair<uint64, int64>& Pair : GById)
 			{
 				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: D3D12 count severity=%d id=%d count=%lld"),
@@ -461,7 +462,7 @@ namespace SpoutDebugCapture
 
 	FCounts GetCounts()
 	{
-		FScopeLock Lock(&GMutex);
+		FSpoutScopeLock Lock(&GMutex);
 		FCounts Out;
 		Out.bRegistered = GRegistered;
 		Out.Canary = GCanary;

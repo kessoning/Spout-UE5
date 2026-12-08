@@ -161,7 +161,7 @@ int32 USpoutBPFunctionLibrary::SetMaxSenders(int32 Max)
 
 	// Spout sender registry is not thread-safe; guard with the shared mutex.
 	// SetMaxSenders itself returns void, so read the value back to report what actually took effect.
-	FScopeLock SpoutLock(&Context.GetSpoutMutex());
+	FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 	SenderNames->SetMaxSenders(Max);
 	const int32 EffectiveMax = SenderNames->GetMaxSenders();
 
@@ -370,7 +370,7 @@ bool USpoutBPFunctionLibrary::SpoutInfo(TArray<FSenderStruct>& Senders)
 	// Access to the global Spout sender list is serialized via SpoutMutex. That mutex is
 	// process-local, so the list can still be mutated by another process between the count query
 	// and any indexed lookup — every lookup below is therefore treated as able to fail.
-	FScopeLock SpoutLock(&Context.GetSpoutMutex());
+	FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 
 	const int32 ReportedCount = SenderNames->GetSenderCount();
 	if (ReportedCount < 0)
@@ -493,7 +493,7 @@ bool USpoutBPFunctionLibrary::GetSenderInfo(FName SpoutName, FSenderStruct& OutS
 
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 	{
-		FScopeLock SpoutLock(&Context.GetSpoutMutex());
+		FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 		spoutSenderNames* SenderNames = Context.GetSenderNames();
 		if (!SenderNames)
 		{
@@ -539,7 +539,7 @@ int32 USpoutBPFunctionLibrary::GetMaxSpoutSenders()
 	if (spoutSenderNames* SenderNames = Context.GetSenderNames())
 	{
 		// Spout registry uses global state; protect access.
-		FScopeLock SpoutLock(&Context.GetSpoutMutex());
+		FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 		return SenderNames->GetMaxSenders();
 	}
 	return 0;
@@ -579,7 +579,7 @@ bool USpoutBPFunctionLibrary::ListSpoutSenders(TArray<FSpoutSenderInfo>& Senders
 		SharedTextureInfo Shared = {};
 		bool bShared = false;
 		{
-			FScopeLock SpoutLock(&Context.GetSpoutMutex());
+			FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 			if (!SenderNames->GetSenderInfo(Utf8Name.GetData(), Width, Height, Handle, Format))
 			{
 				continue; // gone since the enumeration

@@ -15,6 +15,7 @@
  * setting. A session that asks for the synchronous receive (bAsyncReceive false) uses the paths above.
  */
 #include "SpoutReceiver.h"
+#include "SpoutLockRank.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SpoutLimits.h"
 #include "SpoutInstrument.h"
@@ -158,14 +159,14 @@ namespace
 		}
 
 		// Spout sender list is shared process-wide; guard with the mutex.
-		FScopeLock SpoutLock(&Context.GetSpoutMutex());
+		FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 		return SenderNames->GetSenderInfo(Utf8Name, OutWidth, OutHeight, OutHandle, OutFormat);
 	}
 
 	bool UpdateSharedReceiverTexture(FSpoutSharedSender& Receiver, unsigned int Width, unsigned int Height, HANDLE SharedHandle, DXGI_FORMAT Format)
 	{
 		check(IsInRenderingThread());
-		FScopeLock ReceiverLock(&Receiver.ResourceMutex);
+		FSpoutScopeLock ReceiverLock(&Receiver.ResourceMutex);
 		if (!Receiver.CanRetry(Width, Height, Format, SharedHandle)) return false;
 		bool bFrameSyncOpen = Receiver.FrameSync.IsOpen();
 		if (!bFrameSyncOpen)
@@ -259,7 +260,7 @@ namespace
 	// CPU path: return shared + staging (creating/resizing the staging texture on demand).
 	bool GetSharedAndStaging(FSpoutSharedSender& Receiver, ComPtr<ID3D11Texture2D>& OutShared, ComPtr<ID3D11Texture2D>& OutStaging, uint32& OutWidth, uint32& OutHeight)
 	{
-		FScopeLock ReceiverLock(&Receiver.ResourceMutex);
+		FSpoutScopeLock ReceiverLock(&Receiver.ResourceMutex);
 		if (!Receiver.SharedTexture)
 		{
 			return false;
@@ -421,7 +422,7 @@ namespace
 		}
 		FSpoutAsyncStream::FIdentity Identity;
 		{
-			FScopeLock ReceiverLock(&Receiver.ResourceMutex);
+			FSpoutScopeLock ReceiverLock(&Receiver.ResourceMutex);
 			Identity.SharedHandle = Receiver.SharedHandle;
 			Identity.Width = Receiver.Width;
 			Identity.Height = Receiver.Height;
@@ -516,7 +517,7 @@ namespace
 
 		FSpoutSlotReceive::FIdentity Identity;
 		{
-			FScopeLock ReceiverLock(&Receiver->ResourceMutex);
+			FSpoutScopeLock ReceiverLock(&Receiver->ResourceMutex);
 			if (!Receiver->SharedTexture)
 			{
 				return;
@@ -705,14 +706,14 @@ namespace
 		}
 
 		// The native device the staging texture was created on; the asynchronous workers share its context.
-		FCriticalSection& ContextMutex = FSpoutNativeDevice::Get().GetContextMutex();
+		FSpoutMutex& ContextMutex = FSpoutNativeDevice::Get().GetContextMutex();
 		ID3D11DeviceContext* ImmediateContext = FSpoutNativeDevice::Get().GetContext();
 		if (!ImmediateContext || !SharedTexture || !StagingTexture)
 		{
 			return;
 		}
 		{
-			FScopeLock Lock(&ContextMutex);
+			FSpoutScopeLock Lock(&ContextMutex);
 			if (!Receiver->CpuCompletion.Prepare(ImmediateContext)) return;
 		}
 
@@ -723,7 +724,7 @@ namespace
 			D3D11_TEXTURE2D_DESC SharedDesc = {};
 			SharedTexture->GetDesc(&SharedDesc);
 			const bool bKeyedShared = (SharedDesc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) != 0;
-			ON_SCOPE_EXIT { if (bKeyedShared) { FScopeLock Lock(&ContextMutex); ImmediateContext->Flush(); } };
+			ON_SCOPE_EXIT { if (bKeyedShared) { FSpoutScopeLock Lock(&ContextMutex); ImmediateContext->Flush(); } };
 			SPOUT_INSTRUMENT(if (bInstrument) Rec.TAccess0 = SpoutInstrument::Now();)
 			FSpoutTextureAccessScope Access(Receiver->FrameSync, SharedTexture.Get());
 			SPOUT_INSTRUMENT(if (bInstrument) { Rec.TAcquire = SpoutInstrument::Now(); Rec.Acquired = Access.IsAcquired() ? 1 : 0; })
@@ -741,7 +742,7 @@ namespace
 			// A Flush alone submits asynchronously and cannot hand ownership back safely.
 			// Match the worker's lock order: peer access, then the native context. Never
 			// hold that context while attempting to acquire access another user may hold.
-			FScopeLock CopyLock(&ContextMutex);
+			FSpoutScopeLock CopyLock(&ContextMutex);
 			ImmediateContext->CopyResource(StagingTexture.Get(), SharedTexture.Get());
 			SPOUT_INSTRUMENT(if (bInstrument) Rec.TCopyRec = SpoutInstrument::Now();)
 			const HRESULT StagingResult = Receiver->CpuCompletion.Wait(ImmediateContext);
@@ -753,7 +754,7 @@ namespace
 		}
 		SPOUT_INSTRUMENT(if (bInstrument) Rec.TRelease = SpoutInstrument::Now();)
 
-		FScopeLock MapLock(&ContextMutex);
+		FSpoutScopeLock MapLock(&ContextMutex);
 		D3D11_MAPPED_SUBRESOURCE Mapped = {};
 		HRESULT MapResult;
 #if SPOUT_WITH_TESTS

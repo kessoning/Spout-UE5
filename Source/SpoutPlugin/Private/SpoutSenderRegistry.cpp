@@ -23,7 +23,7 @@ bool FSpoutSdkSenderNameBackend::CreateSender(const ANSICHAR* Utf8Name, uint32 W
 	}
 
 	// The adapter owns exact-name registration under the SDK's cross-process registry lock.
-	FScopeLock SpoutLock(&Context.GetSpoutMutex());
+	FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 	return SenderNames->CreateSenderExact(
 		Utf8Name,
 		Width,
@@ -41,7 +41,7 @@ bool FSpoutSdkSenderNameBackend::UpdateSender(const ANSICHAR* Utf8Name, uint32 W
 		return false;
 	}
 
-	FScopeLock SpoutLock(&Context.GetSpoutMutex());
+	FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 	return SenderNames->UpdateSender(
 		Utf8Name,
 		Width,
@@ -59,7 +59,7 @@ void FSpoutSdkSenderNameBackend::ReleaseSenderName(const ANSICHAR* Utf8Name)
 		return;
 	}
 
-	FScopeLock SpoutLock(&Context.GetSpoutMutex());
+	FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
 	SenderNames->ReleaseSenderName(Utf8Name);
 }
 
@@ -88,7 +88,7 @@ FSpoutSharedSender::~FSpoutSharedSender()
 	// holds this entry any more, so nothing can hand the stream another frame.
 	TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Stream;
 	{
-		FScopeLock Lock(&ResourceMutex);
+		FSpoutScopeLock Lock(&ResourceMutex);
 		Stream = MoveTemp(AsyncSend);
 	}
 	if (Stream)
@@ -103,7 +103,7 @@ FSpoutSharedSender::~FSpoutSharedSender()
 void FSpoutSharedSender::ReleaseResources()
 {
 	// Release shared textures and native resources under lock.
-	FScopeLock Lock(&ResourceMutex);
+	FSpoutScopeLock Lock(&ResourceMutex);
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_ReleaseNativeResources);
 
 	// The asynchronous receive first: its worker thread is the one that takes Spout access for this
@@ -166,7 +166,7 @@ FSpoutSenderRegistry& FSpoutSenderRegistry::Get()
 TSharedPtr<FSpoutSharedSender> FSpoutSenderRegistry::FindOrAdd(const FName& Name, ESpoutType Type)
 {
 	// Registry access is shared across game/render threads.
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 
 	const TPair<FName, ESpoutType> Key(Name, Type);
 	if (TSharedPtr<FSpoutSharedSender>* Existing = Senders.Find(Key))
@@ -185,7 +185,7 @@ TSharedPtr<FSpoutSharedSender> FSpoutSenderRegistry::FindOrAdd(const FName& Name
 
 TSharedPtr<FSpoutSharedSender> FSpoutSenderRegistry::Find(const FName& Name, ESpoutType Type)
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	const TPair<FName, ESpoutType> Key(Name, Type);
 	if (TSharedPtr<FSpoutSharedSender>* Existing = Senders.Find(Key))
 	{
@@ -202,7 +202,7 @@ void FSpoutSenderRegistry::Remove(const FName& Name, ESpoutType Type)
 	// no reason. Keeping registry removal to a plain map operation avoids that widened lock scope.
 	TSharedPtr<FSpoutSharedSender> Removed;
 	{
-		FScopeLock Lock(&Mutex);
+		FSpoutScopeLock Lock(&Mutex);
 		Senders.RemoveAndCopyValue(TPair<FName, ESpoutType>(Name, Type), Removed);
 	}
 }
@@ -212,7 +212,7 @@ void FSpoutSenderRegistry::Clear()
 	// Same reasoning as Remove, for every entry at once.
 	TArray<TSharedPtr<FSpoutSharedSender>> Removed;
 	{
-		FScopeLock Lock(&Mutex);
+		FSpoutScopeLock Lock(&Mutex);
 		Senders.GenerateValueArray(Removed);
 		Senders.Empty();
 	}
@@ -220,6 +220,6 @@ void FSpoutSenderRegistry::Clear()
 
 int32 FSpoutSenderRegistry::Num() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	return Senders.Num();
 }

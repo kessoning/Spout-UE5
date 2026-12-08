@@ -10,6 +10,7 @@
  * duplicated there rather than shared.
  */
 #include "SpoutSharedSlot.h"
+#include "SpoutLockRank.h"
 
 #if PLATFORM_WINDOWS
 
@@ -271,7 +272,7 @@ namespace
 #endif
 		auto IssueQuery = [&Native, Proof]()
 		{
-			FScopeLock ContextLock(&Native.GetContextMutex());
+			FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 			ID3D11DeviceContext4* Context = Native.GetContext();
 			if (!Context)
 			{
@@ -322,7 +323,7 @@ namespace
 			{
 				HRESULT QueryResult = S_FALSE;
 				{
-					FScopeLock ContextLock(&Native.GetContextMutex());
+					FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 					ID3D11DeviceContext4* Context = Native.GetContext();
 					QueryResult = Context ? Context->GetData(Proof, nullptr, 0, ProofQueryGetDataFlags) : DXGI_ERROR_DEVICE_REMOVED;
 				}
@@ -448,14 +449,14 @@ namespace SpoutInterop
 {
 	namespace
 	{
-		FCriticalSection GLatchMutex;
+		FSpoutMutex GLatchMutex{ESpoutLockRank::SlotLatch};
 		std::atomic<uint8> GMode{static_cast<uint8>(EMode::Unlatched)};
 		FString GReason;
 	}
 
 	void LatchOnce()
 	{
-		FScopeLock Lock(&GLatchMutex);
+		FSpoutScopeLock Lock(&GLatchMutex);
 		if (static_cast<EMode>(GMode.load()) != EMode::Unlatched)
 		{
 			return;
@@ -526,7 +527,7 @@ namespace SpoutInterop
 
 	FString GetLatchReason()
 	{
-		FScopeLock Lock(&GLatchMutex);
+		FSpoutScopeLock Lock(&GLatchMutex);
 		return GReason;
 	}
 }
@@ -545,7 +546,7 @@ FSpoutGpuRetirement::~FSpoutGpuRetirement()
 {
 	// Static destruction, or an instance other than Get()'s going away. Nothing here may release an object whose work
 	// is not proven finished, and the devices may already be gone: what is left is kept for the rest of the process.
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	for (TUniquePtr<FRetiredSet>& Record : Records)
 	{
 		static_cast<void>(Record.Release()); // deliberately never deleted
@@ -560,7 +561,7 @@ void FSpoutGpuRetirement::Retire(TUniquePtr<FRetiredSet> Record)
 		return;
 	}
 	Record->RetiredAt = FPlatformTime::Seconds();
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	++RetiredCount;
 	Records.Add(MoveTemp(Record));
 }
@@ -571,7 +572,7 @@ bool FSpoutGpuRetirement::IsIdle(FRetiredSet& Record)
 	if (Record.Outstanding.NeedsProofQuery() && Record.Proof && !bNativeRemoved)
 	{
 		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
-		FScopeLock ContextLock(&Native.GetContextMutex());
+		FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 		if (ID3D11DeviceContext4* Context = Native.GetContext())
 		{
 			if (Context->GetData(Record.Proof.Get(), nullptr, 0, ProofQueryGetDataFlags) == S_OK)
@@ -587,7 +588,7 @@ bool FSpoutGpuRetirement::IsIdle(FRetiredSet& Record)
 		// Unreal's device was removed, and the D3D12 view of the native fence no longer reports the native device's
 		// progress. An event query on the native context proves its earlier work instead.
 		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
-		FScopeLock ContextLock(&Native.GetContextMutex());
+		FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (Context && !Record.ViewLostProof && SUCCEEDED(CreateProofQuery(Record.ViewLostProof)) && Record.ViewLostProof)
 		{
@@ -629,7 +630,7 @@ void FSpoutGpuRetirement::Release(FRetiredSet& Record)
 int32 FSpoutGpuRetirement::Poll()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SlotRetirementPoll);
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	int32 ReleasedNow = 0;
 	for (int32 I = Records.Num() - 1; I >= 0; --I)
 	{
@@ -651,7 +652,7 @@ void FSpoutGpuRetirement::DrainForShutdown(uint32 TimeoutMs)
 	{
 		Poll();
 		{
-			FScopeLock Lock(&Mutex);
+			FSpoutScopeLock Lock(&Mutex);
 			if (Records.Num() == 0)
 			{
 				break;
@@ -663,7 +664,7 @@ void FSpoutGpuRetirement::DrainForShutdown(uint32 TimeoutMs)
 		}
 		FPlatformProcess::SleepNoStats(0.001f);
 	}
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	for (TUniquePtr<FRetiredSet>& Record : Records)
 	{
 		const SpoutSlotRules::FOutstanding& O = Record->Outstanding;
@@ -684,7 +685,7 @@ void FSpoutGpuRetirement::DrainForShutdown(uint32 TimeoutMs)
 
 FSpoutGpuRetirement::FStats FSpoutGpuRetirement::GetStats() const
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	FStats Stats;
 	Stats.Retired = RetiredCount;
 	Stats.Released = ReleasedCount;
@@ -696,7 +697,7 @@ FSpoutGpuRetirement::FStats FSpoutGpuRetirement::GetStats() const
 #if SPOUT_WITH_TESTS
 void FSpoutGpuRetirement::DiscardForTest()
 {
-	FScopeLock Lock(&Mutex);
+	FSpoutScopeLock Lock(&Mutex);
 	for (TUniquePtr<FRetiredSet>& Record : Records)
 	{
 		Release(*Record);
@@ -884,7 +885,7 @@ ESpoutSlotCopy FSpoutSlotReceive::CopyAndWait(int32 Slot, uint64& OutValue)
 	HRESULT SignalResult = S_OK;
 	uint64 Value = 0;
 	{
-		FScopeLock ContextLock(&Native.GetContextMutex());
+		FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (!Context)
 		{
@@ -1022,7 +1023,7 @@ bool FSpoutSlotReceive::PublishAndConsume(int32 Slot, uint64 Value, FRHICommandL
 void FSpoutSlotReceive::FlushKeyedRelease()
 {
 	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
-	FScopeLock ContextLock(&Native.GetContextMutex());
+	FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 	if (ID3D11DeviceContext4* Context = Native.GetContext())
 	{
 		Context->Flush();
@@ -1196,7 +1197,7 @@ ESpoutSlotCopy FSpoutSlotSend::DrainInto(ID3D11Texture2D* Destination)
 	HRESULT SignalResult = S_OK;
 	uint64 Value = 0;
 	{
-		FScopeLock ContextLock(&Native.GetContextMutex());
+		FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (!Context)
 		{
@@ -1244,7 +1245,7 @@ ESpoutSlotCopy FSpoutSlotSend::DrainInto(ID3D11Texture2D* Destination)
 void FSpoutSlotSend::FlushKeyedRelease()
 {
 	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
-	FScopeLock ContextLock(&Native.GetContextMutex());
+	FSpoutScopeLock ContextLock(&Native.GetContextMutex());
 	if (ID3D11DeviceContext4* Context = Native.GetContext())
 	{
 		Context->Flush();
@@ -1266,7 +1267,7 @@ namespace SpoutSlotTestHooks
 
 	namespace
 	{
-		FCriticalSection GCaptureMutex;
+		FSpoutMutex GCaptureMutex{ESpoutLockRank::SlotCapture};
 		bool GCaptureArmed = false;
 		bool GCaptureTaken = false;
 		TArray<FLinearColor> GCapturePixels;
@@ -1276,7 +1277,7 @@ namespace SpoutSlotTestHooks
 
 	void ArmSourceCapture()
 	{
-		FScopeLock Lock(&GCaptureMutex);
+		FSpoutScopeLock Lock(&GCaptureMutex);
 		GCaptureArmed = true;
 		GCaptureTaken = false;
 		GCapturePixels.Reset();
@@ -1286,7 +1287,7 @@ namespace SpoutSlotTestHooks
 
 	bool TakeSourceCapture(TArray<FLinearColor>& OutPixels, FIntPoint& OutSize, EPixelFormat& OutFormat)
 	{
-		FScopeLock Lock(&GCaptureMutex);
+		FSpoutScopeLock Lock(&GCaptureMutex);
 		if (!GCaptureTaken)
 		{
 			return false;
@@ -1301,7 +1302,7 @@ namespace SpoutSlotTestHooks
 	void OnSourceCopied(FRHICommandListImmediate& RHICmdList, FRHITexture* Source)
 	{
 		{
-			FScopeLock Lock(&GCaptureMutex);
+			FSpoutScopeLock Lock(&GCaptureMutex);
 			if (!GCaptureArmed || !Source)
 			{
 				return;
@@ -1316,7 +1317,7 @@ namespace SpoutSlotTestHooks
 		FReadSurfaceDataFlags Flags(RCM_MinMax);
 		Flags.SetLinearToGamma(false);
 		RHICmdList.ReadSurfaceData(Source, FIntRect(0, 0, Size.X, Size.Y), Pixels, Flags);
-		FScopeLock Lock(&GCaptureMutex);
+		FSpoutScopeLock Lock(&GCaptureMutex);
 		GCapturePixels = MoveTemp(Pixels);
 		GCaptureSize = Size;
 		GCaptureFormat = Source->GetFormat();
