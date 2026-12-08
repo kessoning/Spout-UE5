@@ -8,6 +8,7 @@
  * copied on a native D3D11 device, coordinating with the sender registry and D3D context.
  */
 #include "SpoutSender.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutSenderExtras.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SpoutAsyncSend.h"
@@ -1657,7 +1658,7 @@ namespace
 
 			spoutDirectX* SpoutDX = Context.GetSpoutDirectX();
 			// The texture peers open is created on the native device, where the copies into it run.
-			ID3D11Device* D3D11Device = FSpoutAsyncDevice::Get().GetDevice();
+			ID3D11Device* D3D11Device = FSpoutNativeDevice::Get().GetDevice();
 			if (!SpoutDX || !D3D11Device)
 			{
 				if (Sender.RegistrationLogThrottle.ShouldLog())
@@ -1681,7 +1682,7 @@ namespace
 				// device's immediate context is not known. The native context is also used by the asynchronous workers,
 				// so the call is made under that context's lock (entry lock first, then the context lock: the documented
 				// order, SpoutSharedSlot.h).
-				FScopeLock NativeContextLock(&FSpoutAsyncDevice::Get().GetContextMutex());
+				FScopeLock NativeContextLock(&FSpoutNativeDevice::Get().GetContextMutex());
 				bCreated = SpoutDX->CreateSharedDX11Texture(
 					D3D11Device,
 					Width,

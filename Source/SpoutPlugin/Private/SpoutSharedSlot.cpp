@@ -18,13 +18,14 @@
 #include "SpoutColorDecode.h"
 #include "SpoutLimits.h"
 #include "SpoutModule.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutNativeWork.h"
 #include "HAL/PlatformProcess.h"
 #include "ID3D12DynamicRHI.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 using Microsoft::WRL::ComPtr;
 
@@ -35,7 +36,7 @@ namespace
 
 	ID3D11Device5* NativeDevice()
 	{
-		return FSpoutAsyncDevice::Get().GetDevice();
+		return FSpoutNativeDevice::Get().GetDevice();
 	}
 
 	bool IsNativeRemoved()
@@ -119,17 +120,6 @@ namespace
 				FPlatformProcess::SleepNoStats(0.001f);
 			}
 		}
-	}
-
-	/** Queues a wait of Unreal's graphics queue on a fence another device signals. RHI thread. */
-	void QueueWaitManualFence(FRHICommandListImmediate& Cmd, ID3D12Fence* Fence, uint64 Value)
-	{
-#if ENGINE_MINOR_VERSION >= 8
-		// No CPU-side "has signalled" flag: the value was observed reached on the CPU before this was queued.
-		GetID3D12DynamicRHI()->RHIWaitManualFence(Cmd, Fence, Value, TSharedPtr<std::atomic<bool>>());
-#else
-		GetID3D12DynamicRHI()->RHIWaitManualFence(Cmd, Fence, Value);
-#endif
 	}
 
 	/** A D3D12 fence on Unreal's device. bShared also opens it on the native device (OutNative). */
@@ -267,7 +257,7 @@ namespace
 	ENativeProof WaitForNativeWork(ID3D12Fence* View, uint64 Value, bool bSignalled, ID3D11Query* Proof, uint32 BoundMs, HANDLE Event, const FString& What,
 		int32 TestNotBeforeMs = 0, bool bSlotTestHooks = true)
 	{
-		FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 		const double Start = FPlatformTime::Seconds();
 		double NotBefore = Start;
 #if SPOUT_WITH_TESTS
@@ -279,10 +269,10 @@ namespace
 		static_cast<void>(TestNotBeforeMs);
 		static_cast<void>(bSlotTestHooks);
 #endif
-		auto IssueQuery = [&Async, Proof]()
+		auto IssueQuery = [&Native, Proof]()
 		{
-			FScopeLock ContextLock(&Async.GetContextMutex());
-			ID3D11DeviceContext4* Context = Async.GetContext();
+			FScopeLock ContextLock(&Native.GetContextMutex());
+			ID3D11DeviceContext4* Context = Native.GetContext();
 			if (!Context)
 			{
 				return false;
@@ -332,8 +322,8 @@ namespace
 			{
 				HRESULT QueryResult = S_FALSE;
 				{
-					FScopeLock ContextLock(&Async.GetContextMutex());
-					ID3D11DeviceContext4* Context = Async.GetContext();
+					FScopeLock ContextLock(&Native.GetContextMutex());
+					ID3D11DeviceContext4* Context = Native.GetContext();
 					QueryResult = Context ? Context->GetData(Proof, nullptr, 0, ProofQueryGetDataFlags) : DXGI_ERROR_DEVICE_REMOVED;
 				}
 #if SPOUT_WITH_TESTS
@@ -441,7 +431,7 @@ namespace SpoutNativeWork
 
 	void QueueWait(FRHICommandListImmediate& Cmd, ID3D12Fence* Fence, uint64 Value)
 	{
-		QueueWaitManualFence(Cmd, Fence, Value);
+		SpoutEngineCompat::QueueWaitManualFence(Cmd, Fence, Value);
 	}
 
 	void AddRetiredObject(TArray<TRefCountPtr<IUnknown>>& Objects, IUnknown* Object)
@@ -472,7 +462,7 @@ namespace SpoutInterop
 		}
 		EMode Chosen = EMode::Unavailable;
 		FString Why;
-		if (FSpoutAsyncDevice::Get().EnsureCreated(Why))
+		if (FSpoutNativeDevice::Get().EnsureCreated(Why))
 		{
 			Chosen = EMode::SharedSlot;
 			GReason = TEXT("the native D3D11 device exists on Unreal's adapter");
@@ -580,9 +570,9 @@ bool FSpoutGpuRetirement::IsIdle(FRetiredSet& Record)
 	const bool bNativeRemoved = IsNativeRemoved();
 	if (Record.Outstanding.NeedsProofQuery() && Record.Proof && !bNativeRemoved)
 	{
-		FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-		FScopeLock ContextLock(&Async.GetContextMutex());
-		if (ID3D11DeviceContext4* Context = Async.GetContext())
+		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+		FScopeLock ContextLock(&Native.GetContextMutex());
+		if (ID3D11DeviceContext4* Context = Native.GetContext())
 		{
 			if (Context->GetData(Record.Proof.Get(), nullptr, 0, ProofQueryGetDataFlags) == S_OK)
 			{
@@ -596,9 +586,9 @@ bool FSpoutGpuRetirement::IsIdle(FRetiredSet& Record)
 	{
 		// Unreal's device was removed, and the D3D12 view of the native fence no longer reports the native device's
 		// progress. An event query on the native context proves its earlier work instead.
-		FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-		FScopeLock ContextLock(&Async.GetContextMutex());
-		ID3D11DeviceContext4* Context = Async.GetContext();
+		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+		FScopeLock ContextLock(&Native.GetContextMutex());
+		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (Context && !Record.ViewLostProof && SUCCEEDED(CreateProofQuery(Record.ViewLostProof)) && Record.ViewLostProof)
 		{
 			Context->End(Record.ViewLostProof.Get());
@@ -852,7 +842,7 @@ FSpoutSlotReceive::~FSpoutSlotReceive()
 	Record->Reservation = MoveTemp(Reservation);
 	FSpoutGpuRetirement::Get().Retire(MoveTemp(Record));
 	// With the native debug layer on: what it stored about these objects so far.
-	FSpoutAsyncDevice::Get().ReportDebugLayer();
+	FSpoutNativeDevice::Get().ReportDebugLayer();
 }
 
 void FSpoutSlotReceive::Fail(const TCHAR* Why, HRESULT Result)
@@ -886,7 +876,7 @@ ESpoutSlotCopy FSpoutSlotReceive::CopyAndWait(int32 Slot, uint64& OutValue)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SlotReceiveCopy);
 	OutValue = 0;
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 	if (bFailed || Slot < 0 || Slot >= NumSlots)
 	{
 		return ESpoutSlotCopy::NotStarted;
@@ -894,8 +884,8 @@ ESpoutSlotCopy FSpoutSlotReceive::CopyAndWait(int32 Slot, uint64& OutValue)
 	HRESULT SignalResult = S_OK;
 	uint64 Value = 0;
 	{
-		FScopeLock ContextLock(&Async.GetContextMutex());
-		ID3D11DeviceContext4* Context = Async.GetContext();
+		FScopeLock ContextLock(&Native.GetContextMutex());
+		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (!Context)
 		{
 			Fail(TEXT("the native device is gone"), E_UNEXPECTED);
@@ -993,7 +983,7 @@ bool FSpoutSlotReceive::PublishAndConsume(int32 Slot, uint64 Value, FRHICommandL
 	const uint64 SignalValue = Taken.ReadValue;
 	RHICmdList.EnqueueLambda([Written, WaitValue](FRHICommandListImmediate& Cmd)
 	{
-		QueueWaitManualFence(Cmd, Written.Get(), WaitValue);
+		SpoutEngineCompat::QueueWaitManualFence(Cmd, Written.Get(), WaitValue);
 	});
 	bool bWritten = true;
 	if (bDecodeSrgb)
@@ -1031,9 +1021,9 @@ bool FSpoutSlotReceive::PublishAndConsume(int32 Slot, uint64 Value, FRHICommandL
 
 void FSpoutSlotReceive::FlushKeyedRelease()
 {
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-	FScopeLock ContextLock(&Async.GetContextMutex());
-	if (ID3D11DeviceContext4* Context = Async.GetContext())
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+	FScopeLock ContextLock(&Native.GetContextMutex());
+	if (ID3D11DeviceContext4* Context = Native.GetContext())
 	{
 		Context->Flush();
 	}
@@ -1121,7 +1111,7 @@ FSpoutSlotSend::~FSpoutSlotSend()
 	Event = nullptr;
 	Record->Reservation = MoveTemp(Reservation);
 	FSpoutGpuRetirement::Get().Retire(MoveTemp(Record));
-	FSpoutAsyncDevice::Get().ReportDebugLayer();
+	FSpoutNativeDevice::Get().ReportDebugLayer();
 }
 
 void FSpoutSlotSend::Fail(const TCHAR* Why, HRESULT Result)
@@ -1198,7 +1188,7 @@ SpoutSlotRules::EWait FSpoutSlotSend::WaitFilled(uint64 Value)
 ESpoutSlotCopy FSpoutSlotSend::DrainInto(ID3D11Texture2D* Destination)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SlotSendDrain);
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 	if (bFailed || !Destination)
 	{
 		return ESpoutSlotCopy::NotStarted;
@@ -1206,8 +1196,8 @@ ESpoutSlotCopy FSpoutSlotSend::DrainInto(ID3D11Texture2D* Destination)
 	HRESULT SignalResult = S_OK;
 	uint64 Value = 0;
 	{
-		FScopeLock ContextLock(&Async.GetContextMutex());
-		ID3D11DeviceContext4* Context = Async.GetContext();
+		FScopeLock ContextLock(&Native.GetContextMutex());
+		ID3D11DeviceContext4* Context = Native.GetContext();
 		if (!Context)
 		{
 			Fail(TEXT("the native device is gone"), E_UNEXPECTED);
@@ -1253,9 +1243,9 @@ ESpoutSlotCopy FSpoutSlotSend::DrainInto(ID3D11Texture2D* Destination)
 
 void FSpoutSlotSend::FlushKeyedRelease()
 {
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-	FScopeLock ContextLock(&Async.GetContextMutex());
-	if (ID3D11DeviceContext4* Context = Async.GetContext())
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+	FScopeLock ContextLock(&Native.GetContextMutex());
+	if (ID3D11DeviceContext4* Context = Native.GetContext())
 	{
 		Context->Flush();
 	}

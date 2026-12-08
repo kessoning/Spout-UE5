@@ -17,7 +17,7 @@
  * Unreal 5.3 registers no callback of its own; 5.8 does, for its log. This one is independent of either.
  *
  * Native D3D11 (the plugin's own device): its info queue keeps corruption, errors and warnings (the asynchronous
- * receive denies only info and message severities) and FSpoutAsyncDevice::ReportDebugLayer logs them. This module
+ * receive denies only info and message severities) and FSpoutNativeDevice::ReportDebugLayer logs them. This module
  * logs the evidence that nothing was hidden: the storage and retrieval filters as read back, the stored-message
  * limit, and how many messages that limit discarded.
  *

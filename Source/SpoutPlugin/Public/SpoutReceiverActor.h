@@ -162,7 +162,7 @@ public:
 
 	/**
 	 * The settings in effect for this stream, which can differ from the ones above when the stream is shared, and the
-	 * receive path in use: a sender that Async Receive cannot take (10-bit or float) is received synchronously.
+	 * receive path in use, and the reason when Async Receive was asked for but the stream is received synchronously.
 	 */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Transient, Category = "Spout|Status")
 	FString AppliedSettings;

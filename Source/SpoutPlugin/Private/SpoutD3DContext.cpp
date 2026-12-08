@@ -11,6 +11,7 @@
 #include "SpoutDebugCapture.h"
 #include "SpoutFrameSync.h"
 #include "SpoutModule.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutSharedSlot.h"
 
 #include "RHI.h"
@@ -107,7 +108,7 @@ void FSpoutD3DContext::Shutdown()
 	SpoutDebugCapture::Stop();
 
 	// The asynchronous receive's device. Its streams were destroyed with their registry entries.
-	FSpoutAsyncDevice::Get().Shutdown();
+	FSpoutNativeDevice::Get().Shutdown();
 
 	// Pooled frame-count backends are SDK objects; destroy them while Spout.dll is still loaded.
 	DrainSpoutSdkFrameSyncBackendPool();
@@ -134,7 +135,7 @@ bool FSpoutD3DContext::IsInitialized() const
 bool FSpoutD3DContext::IsSpoutAvailable() const
 {
 	FScopeLock Lock(&InitMutex);
-	return bInitialized && FSpoutAsyncDevice::Get().GetDevice() != nullptr && SpoutSenderNames && SpoutDirectX;
+	return bInitialized && FSpoutNativeDevice::Get().GetDevice() != nullptr && SpoutSenderNames && SpoutDirectX;
 }
 
 ID3D11Device* FSpoutD3DContext::GetInteropDevice() const
@@ -144,7 +145,7 @@ ID3D11Device* FSpoutD3DContext::GetInteropDevice() const
 	{
 		return nullptr;
 	}
-	return FSpoutAsyncDevice::Get().GetDevice();
+	return FSpoutNativeDevice::Get().GetDevice();
 }
 
 ID3D12CommandQueue* FSpoutD3DContext::GetD3D12CommandQueue() const

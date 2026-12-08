@@ -8,6 +8,7 @@
  * bookkeeping.
  */
 #include "SpoutAsyncReceive.h"
+#include "SpoutColorDecode.h"
 
 #if PLATFORM_WINDOWS
 
@@ -16,6 +17,7 @@
 #include "SpoutInstrument.h"
 #include "SpoutLimits.h"
 #include "SpoutModule.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutNativeWork.h"
 #include "SpoutReceiverExtras.h"
 #include "Containers/StringConv.h"
@@ -26,7 +28,7 @@
 #include "RHICommandList.h"
 #include "RHIGlobals.h"
 #include "RenderingThread.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include <dxgi1_4.h>
@@ -78,234 +80,18 @@ namespace
 		}
 	}
 
-	/** Queues a wait of Unreal's graphics queue on a fence another device signals. RHI thread. */
-	void WaitManualFence(FRHICommandListImmediate& Cmd, ID3D12Fence* Fence, uint64 Value)
-	{
-#if ENGINE_MINOR_VERSION >= 8
-		// No CPU-side "has signalled" flag: the copy this value stands for completed before the
-		// slot was published, so the queue waits on the fence itself and finds it reached.
-		GetID3D12DynamicRHI()->RHIWaitManualFence(Cmd, Fence, Value, TSharedPtr<std::atomic<bool>>());
-#else
-		GetID3D12DynamicRHI()->RHIWaitManualFence(Cmd, Fence, Value);
-#endif
-	}
 }
-
-// ---------------------------------------------------------------------------------------------
-// The worker's device
-// ---------------------------------------------------------------------------------------------
-
-FSpoutAsyncDevice& FSpoutAsyncDevice::Get()
-{
-	static FSpoutAsyncDevice Instance;
-	return Instance;
-}
-
-bool FSpoutAsyncDevice::EnsureCreated(FString& OutWhy)
-{
-	FScopeLock Lock(&InitMutex);
-	if (bDisabled.load())
-	{
-		OutWhy = DisabledWhy;
-		return false;
-	}
-	if (Device && Context)
-	{
-		return true;
-	}
-	auto Refuse = [this, &OutWhy](const FString& Why)
-	{
-		DisabledWhy = Why;
-		OutWhy = Why;
-		bDisabled = true;
-		return false;
-	};
-	if (!GDynamicRHI || GDynamicRHI->GetInterfaceType() != ERHIInterfaceType::D3D12)
-	{
-		return Refuse(TEXT("the RHI is not D3D12"));
-	}
-	ID3D12Device* Device12 = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
-	if (!Device12)
-	{
-		return Refuse(TEXT("Unreal's D3D12 device is not available"));
-	}
-	const LUID Wanted = Device12->GetAdapterLuid();
-	ComPtr<IDXGIFactory4> Factory;
-	HRESULT Result = CreateDXGIFactory1(IID_PPV_ARGS(Factory.GetAddressOf()));
-	if (FAILED(Result))
-	{
-		return Refuse(FString::Printf(TEXT("the DXGI factory could not be created (hr=0x%08x)"), static_cast<uint32>(Result)));
-	}
-	ComPtr<IDXGIAdapter1> Adapter;
-	Result = Factory->EnumAdapterByLuid(Wanted, IID_PPV_ARGS(Adapter.GetAddressOf()));
-	if (FAILED(Result) || !Adapter)
-	{
-		return Refuse(FString::Printf(TEXT("the adapter Unreal renders with was not found (hr=0x%08x)"), static_cast<uint32>(Result)));
-	}
-	const D3D_FEATURE_LEVEL FeatureLevels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
-	ComPtr<ID3D11Device> BaseDevice;
-	ComPtr<ID3D11DeviceContext> BaseContext;
-	// With Unreal's debug layer on, this device is a debug device as well, so both sides of the
-	// slots and fences are checked. Without the SDK layers installed it is made as usual.
-	bool bDebugLayer = GRHIGlobals.IsDebugLayerEnabled;
-	Result = D3D11CreateDevice(Adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT | (bDebugLayer ? D3D11_CREATE_DEVICE_DEBUG : 0),
-		FeatureLevels, 2, D3D11_SDK_VERSION, BaseDevice.GetAddressOf(), nullptr, BaseContext.GetAddressOf());
-	if (FAILED(Result) && bDebugLayer)
-	{
-		UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout asynchronous receive: the worker device could not be made with the D3D11 debug layer (hr=0x%08x); made without it."), static_cast<uint32>(Result));
-		bDebugLayer = false;
-		Result = D3D11CreateDevice(Adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, FeatureLevels, 2, D3D11_SDK_VERSION,
-			BaseDevice.GetAddressOf(), nullptr, BaseContext.GetAddressOf());
-	}
-	if (FAILED(Result) || !BaseDevice || !BaseContext)
-	{
-		return Refuse(FString::Printf(TEXT("the worker's D3D11 device could not be created (hr=0x%08x)"), static_cast<uint32>(Result)));
-	}
-	// The adapter of the device that was actually made, compared again: a mismatch is refused.
-	ComPtr<IDXGIDevice> DxgiDevice;
-	ComPtr<IDXGIAdapter> MadeOn;
-	DXGI_ADAPTER_DESC MadeDesc = {};
-	if (FAILED(BaseDevice.As(&DxgiDevice)) || FAILED(DxgiDevice->GetAdapter(MadeOn.GetAddressOf())) || FAILED(MadeOn->GetDesc(&MadeDesc))
-		|| MadeDesc.AdapterLuid.LowPart != Wanted.LowPart || MadeDesc.AdapterLuid.HighPart != Wanted.HighPart)
-	{
-		return Refuse(TEXT("the worker's device is not on the adapter Unreal renders with"));
-	}
-	ComPtr<ID3D11Device5> Device5;
-	ComPtr<ID3D11DeviceContext4> Context4;
-	if (FAILED(BaseDevice.As(&Device5)) || FAILED(BaseContext.As(&Context4)))
-	{
-		return Refuse(TEXT("the D3D11 device has no shared fences (ID3D11Device5 and ID3D11DeviceContext4 are needed)"));
-	}
-	// A diagnostic, off by default: with 0 the device's GPU scheduling priority is left alone.
-	const int32 GpuPriority = SpoutLimits::AsyncReceiveGpuPriority();
-	if (GpuPriority != 0)
-	{
-		const HRESULT PriorityResult = DxgiDevice->SetGPUThreadPriority(GpuPriority);
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout asynchronous receive: GPU priority %d asked for the worker device (hr=0x%08x)."),
-			GpuPriority, static_cast<uint32>(PriorityResult));
-	}
-	// The priority in force is read back from the device in every case, asked for or not, so that
-	// the log records what the device actually runs with.
-	int GpuPriorityNow = 0;
-	const HRESULT PriorityReadResult = DxgiDevice->GetGPUThreadPriority(&GpuPriorityNow);
-	const FString EffectivePriority = SUCCEEDED(PriorityReadResult) ? FString::Printf(TEXT("%d"), static_cast<int32>(GpuPriorityNow)) : FString(TEXT("unreadable"));
-	if (bDebugLayer && SUCCEEDED(BaseDevice.As(&InfoQueue)) && InfoQueue)
-	{
-		// Corruption, errors and warnings are kept. Informational messages (every object made or
-		// released produces one) are not.
-		D3D11_MESSAGE_SEVERITY Denied[] = { D3D11_MESSAGE_SEVERITY_INFO, D3D11_MESSAGE_SEVERITY_MESSAGE };
-		D3D11_INFO_QUEUE_FILTER Filter = {};
-		Filter.DenyList.NumSeverities = 2;
-		Filter.DenyList.pSeverityList = Denied;
-		// This queue belongs to the new device. Replace its default filter rather than
-		// append to it (the SDK layer can already deny INFO). Do not clear messages.
-		InfoQueue->ClearStorageFilter();
-		InfoQueue->ClearRetrievalFilter();
-		const HRESULT FilterResult = InfoQueue->AddStorageFilterEntries(&Filter);
-		if (FAILED(FilterResult))
-		{
-			InfoQueue.Reset();
-			return Refuse(FString::Printf(TEXT("the worker debug filter could not be configured (hr=0x%08x)"), static_cast<uint32>(FilterResult)));
-		}
-	}
-	DebugLayerMessages = 0;
-	Device = MoveTemp(Device5);
-	Context = MoveTemp(Context4);
-	UE_LOG(LogSpoutPlugin, Log, TEXT("Spout asynchronous receive: worker device created on '%s' (D3D11 debug layer %s, GPU priority setting %d, effective %s)."),
-		MadeDesc.Description, InfoQueue ? TEXT("on") : TEXT("off"), GpuPriority, *EffectivePriority);
-	return true;
-}
-
-void FSpoutAsyncDevice::ReportDebugLayer()
-{
-	FScopeLock Lock(&InitMutex);
-	ReportDebugLayerLocked();
-}
-
-void FSpoutAsyncDevice::ReportDebugLayerLocked()
-{
-	if (!InfoQueue)
-	{
-		return;
-	}
-	const uint64 Stored = InfoQueue->GetNumStoredMessages();
-	for (uint64 I = 0; I < Stored; ++I)
-	{
-		SIZE_T Length = 0;
-		if (FAILED(InfoQueue->GetMessage(I, nullptr, &Length)) || Length < sizeof(D3D11_MESSAGE))
-		{
-			continue;
-		}
-		TArray<uint8> Buffer;
-		Buffer.SetNumZeroed(static_cast<int32>(Length));
-		D3D11_MESSAGE* Message = reinterpret_cast<D3D11_MESSAGE*>(Buffer.GetData());
-		if (SUCCEEDED(InfoQueue->GetMessage(I, Message, &Length)) && Message->Severity <= D3D11_MESSAGE_SEVERITY_WARNING)
-		{
-			++DebugLayerMessages;
-			UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout asynchronous receive: D3D11 debug layer message (severity %d, id %d): %s"),
-				static_cast<int32>(Message->Severity), static_cast<int32>(Message->ID), ANSI_TO_TCHAR(Message->pDescription));
-		}
-	}
-	InfoQueue->ClearStoredMessages();
-}
-
-void FSpoutAsyncDevice::Shutdown()
-{
-	FScopeLock Lock(&InitMutex);
-	{
-		FScopeLock ContextLock(&ContextMutex);
-		if (Context)
-		{
-			Context->ClearState();
-			Context->Flush();
-		}
-		Context.Reset();
-	}
-	if (InfoQueue)
-	{
-		ReportDebugLayerLocked();
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout asynchronous receive: the worker device's D3D11 debug layer reported %lld messages in this process (corruption, errors and warnings; %llu more were dropped by its storage limit)."),
-			DebugLayerMessages, static_cast<uint64>(InfoQueue->GetNumMessagesDiscardedByMessageCountLimit()));
-		InfoQueue.Reset();
-	}
-	Device.Reset();
-	bDisabled = false;
-	DisabledWhy.Reset();
-}
-
-void FSpoutAsyncDevice::Disable(const TCHAR* Why, HRESULT Result)
-{
-	FScopeLock Lock(&InitMutex);
-	if (bDisabled.load())
-	{
-		return;
-	}
-	DisabledWhy = FString::Printf(TEXT("%s (hr=0x%08x)"), Why, static_cast<uint32>(Result));
-	bDisabled = true;
-	UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout asynchronous receive is off for this process: %s. Streams use the synchronous path."), *DisabledWhy);
-}
-
-#if SPOUT_WITH_TESTS
-void FSpoutAsyncDevice::ReenableForTest()
-{
-	FScopeLock Lock(&InitMutex);
-	if (Device && Device->GetDeviceRemovedReason() == S_OK)
-	{
-		bDisabled = false;
-		DisabledWhy.Reset();
-	}
-}
-#endif
 
 // ---------------------------------------------------------------------------------------------
 // One stream
 // ---------------------------------------------------------------------------------------------
 
-FSpoutAsyncStream::FSpoutAsyncStream(const FName& InName, int32 InInstrumentStream, FSpoutFrameSync& InFrameSync, const FIdentity& InIdentity)
+FSpoutAsyncStream::FSpoutAsyncStream(const FName& InName, int32 InInstrumentStream, FSpoutFrameSync& InFrameSync, const FIdentity& InIdentity, bool bInDecodeSrgb)
 	: Name(InName)
 	, InstrumentStream(InInstrumentStream)
 	, FrameSync(InFrameSync)
 	, Identity(InIdentity)
+	, bDecodeSrgb(bInDecodeSrgb)
 	, Generation(GNextGeneration.fetch_add(1))
 {
 	GLiveAsyncStreams.fetch_add(1);
@@ -316,11 +102,23 @@ int32 FSpoutAsyncStream::GetLiveStreams()
 	return GLiveAsyncStreams.load();
 }
 
-TUniquePtr<FSpoutAsyncStream> FSpoutAsyncStream::Create(const FName& Name, int32 InstrumentStream, FSpoutFrameSync& FrameSync, const FIdentity& Identity, EPixelFormat PixelFormat, FString& OutWhy)
+bool FSpoutAsyncStream::SupportsFormat(DXGI_FORMAT Format)
+{
+	return SpoutFormatPolicy::ResolveReceiverFormat(static_cast<uint32>(Format)).IsUsable();
+}
+
+TUniquePtr<FSpoutAsyncStream> FSpoutAsyncStream::Create(const FName& Name, int32 InstrumentStream, FSpoutFrameSync& FrameSync, const FIdentity& Identity, EPixelFormat PixelFormat, bool bDecodeSrgb, FString& OutWhy)
 {
 	check(IsInRenderingThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncStreamCreate);
-	TUniquePtr<FSpoutAsyncStream> Stream(new FSpoutAsyncStream(Name, InstrumentStream, FrameSync, Identity));
+#if SPOUT_WITH_TESTS
+	if (SpoutAsyncReceiveTestHooks::RefuseStreams.load())
+	{
+		OutWhy = TEXT("refused by the automation tests");
+		return nullptr;
+	}
+#endif
+	TUniquePtr<FSpoutAsyncStream> Stream(new FSpoutAsyncStream(Name, InstrumentStream, FrameSync, Identity, bDecodeSrgb));
 	if (!Stream->Initialize(PixelFormat, OutWhy))
 	{
 		return nullptr;
@@ -330,8 +128,8 @@ TUniquePtr<FSpoutAsyncStream> FSpoutAsyncStream::Create(const FName& Name, int32
 
 bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 {
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-	if (!Async.EnsureCreated(OutWhy))
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+	if (!Native.EnsureCreated(OutWhy))
 	{
 		return false;
 	}
@@ -342,7 +140,7 @@ bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 	}
 	if (!SupportsFormat(Identity.Format))
 	{
-		OutWhy = FString::Printf(TEXT("it supports 8-bit senders (BGRA8 and RGBA8), and this sender is %s"),
+		OutWhy = FString::Printf(TEXT("it cannot take this sender's format, %s"),
 			*SpoutFormatPolicy::DescribeDxgiFormat(static_cast<uint32>(Identity.Format)));
 		return false;
 	}
@@ -353,7 +151,7 @@ bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 		return false;
 	}
 	ID3D12Device* Device12 = static_cast<ID3D12Device*>(GDynamicRHI->RHIGetNativeDevice());
-	ID3D11Device5* Device11 = Async.GetDevice();
+	ID3D11Device5* Device11 = Native.GetDevice();
 	if (!Device12 || !Device11)
 	{
 		OutWhy = TEXT("a device is not available");
@@ -439,8 +237,10 @@ bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 		Result = Device11->OpenSharedResource1(SlotHandle, IID_PPV_ARGS(WorkerSlots[I].GetAddressOf()));
 		::CloseHandle(SlotHandle);
 		if (FAILED(Result) || !WorkerSlots[I]) return Refuse(TEXT("a slot texture could not be opened on the worker's device"), Result);
-		SlotTextures[I] = GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(PixelFormat, ETextureCreateFlags::Shared | ETextureCreateFlags::DisableSRVCreation,
-			FClearValueBinding::None, SlotResources[I].Get());
+		// A slot is only copied from, unless the deliveries decode it in a shader (SpoutColorDecode.h).
+		const ETextureCreateFlags SlotFlags = bDecodeSrgb ? (ETextureCreateFlags::Shared | ETextureCreateFlags::ShaderResource)
+			: (ETextureCreateFlags::Shared | ETextureCreateFlags::DisableSRVCreation);
+		SlotTextures[I] = GetID3D12DynamicRHI()->RHICreateTexture2DFromResource(PixelFormat, SlotFlags, FClearValueBinding::None, SlotResources[I].Get());
 		if (!SlotTextures[I].IsValid())
 		{
 			OutWhy = TEXT("a slot texture could not be wrapped for Unreal");
@@ -547,7 +347,7 @@ FSpoutAsyncStream::~FSpoutAsyncStream()
 	if (TransferEndedEvent) ::CloseHandle(TransferEndedEvent);
 	if (StopEvent) ::CloseHandle(StopEvent);
 	// With the debug layer on: what the worker's device had to say about this stream's resources.
-	FSpoutAsyncDevice::Get().ReportDebugLayer();
+	FSpoutNativeDevice::Get().ReportDebugLayer();
 	GLiveAsyncStreams.fetch_sub(1);
 }
 
@@ -706,7 +506,7 @@ uint32 FSpoutAsyncStream::Run()
 bool FSpoutAsyncStream::TransferOnce()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncTransfer);
-	FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+	FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 	SPOUT_INSTRUMENT(
 		const bool bInstrument = SpoutInstrument::IsEnabled();
 		SpoutInstrument::FRecord Rec;
@@ -812,8 +612,8 @@ bool FSpoutAsyncStream::TransferOnce()
 #endif
 			bool bSubmitted = false;
 			{
-				FScopeLock ContextLock(&Async.GetContextMutex());
-				if (ID3D11DeviceContext4* Context = Async.GetContext())
+				FScopeLock ContextLock(&Native.GetContextMutex());
+				if (ID3D11DeviceContext4* Context = Native.GetContext())
 				{
 					Context->CopyResource(WorkerSlots[Slot].Get(), WorkerSource.Get());
 					Value = ++WrittenValue;
@@ -869,8 +669,8 @@ bool FSpoutAsyncStream::TransferOnce()
 	// reaches the sender when the context is flushed.
 	if (bAcquired && bKeyedSource)
 	{
-		FScopeLock ContextLock(&Async.GetContextMutex());
-		if (ID3D11DeviceContext4* Context = Async.GetContext())
+		FScopeLock ContextLock(&Native.GetContextMutex());
+		if (ID3D11DeviceContext4* Context = Native.GetContext())
 		{
 			Context->Flush();
 		}
@@ -909,16 +709,16 @@ bool FSpoutAsyncStream::TransferOnce()
 	{
 		// A removed device or a failed fence call ends the asynchronous path for the process; a copy
 		// that keeps finishing after its bound ends it for this stream. Either way the caller falls back.
-		ID3D11Device5* WorkerDevice = Async.GetDevice();
+		ID3D11Device5* WorkerDevice = Native.GetDevice();
 		const HRESULT Removed = WorkerDevice ? WorkerDevice->GetDeviceRemovedReason() : DXGI_ERROR_DEVICE_REMOVED;
 		if (bRemoved || Removed != S_OK)
 		{
-			Async.Disable(TEXT("the worker's device was removed"), Removed != S_OK ? Removed : DXGI_ERROR_DEVICE_REMOVED);
+			Native.Disable(TEXT("the worker's device was removed"), Removed != S_OK ? Removed : DXGI_ERROR_DEVICE_REMOVED);
 			Fail(TEXT("the worker's device was removed"), Removed != S_OK ? Removed : DXGI_ERROR_DEVICE_REMOVED);
 		}
 		else if (FAILED(CopyResult))
 		{
-			Async.Disable(TEXT("a written-fence signal failed"), CopyResult);
+			Native.Disable(TEXT("a written-fence signal failed"), CopyResult);
 			Fail(TEXT("a written-fence signal failed"), CopyResult);
 		}
 		else if (++ConsecutiveTimeouts >= MaxConsecutiveTimeouts)
@@ -1050,20 +850,36 @@ bool FSpoutAsyncStream::ConsumeOnRenderThread(FRHICommandListImmediate& RHICmdLi
 	const uint64 ReadValueToSignal = Taken.ReadValue;
 	RHICmdList.EnqueueLambda([Written, WrittenValueToWaitFor](FRHICommandListImmediate& Cmd)
 	{
-		WaitManualFence(Cmd, Written.Get(), WrittenValueToWaitFor);
+		SpoutEngineCompat::QueueWaitManualFence(Cmd, Written.Get(), WrittenValueToWaitFor);
 	});
-	RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::Unknown, ERHIAccess::CopySrc));
-	RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::Unknown, ERHIAccess::CopyDest));
-	RHICmdList.CopyTexture(Slot, Destination, FRHICopyTextureInfo());
-	RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
-	RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
+	bool bDelivered = true;
+	if (bDecodeSrgb)
+	{
+		// The decode pass takes the copy's place: the same queue position, behind the written fence and ahead of the
+		// read signal, and the same end states (slot and destination in SRVMask).
+		if (!SpoutColorDecode::DecodeSrgbToLinear(RHICmdList, Slot, ERHIAccess::Unknown, Destination, ERHIAccess::Unknown, ERHIAccess::SRVMask))
+		{
+			// Unreachable while the slot and the destination have the session's size. The read signal below is still
+			// queued, so the slot returns to the pool; this image is not delivered.
+			bDelivered = false;
+			UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the sRGB decode pass could not be recorded for this frame."), *Name.ToString());
+		}
+	}
+	else
+	{
+		RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::Unknown, ERHIAccess::CopySrc));
+		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::Unknown, ERHIAccess::CopyDest));
+		RHICmdList.CopyTexture(Slot, Destination, FRHICopyTextureInfo());
+		RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::CopySrc, ERHIAccess::SRVMask));
+		RHICmdList.Transition(FRHITransitionInfo(Destination, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
+	}
 	RHICmdList.EnqueueLambda([Read, ReadValueToSignal](FRHICommandListImmediate& Cmd)
 	{
 		GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Read.Get(), ReadValueToSignal);
 	});
 	// The row's end is the end of the call: the three operations are queued, none was waited for.
 	SPOUT_INSTRUMENT(if (bInstrument) { Rec.TRestore = SpoutInstrument::Now(); SpoutInstrument::Push(Rec); })
-	return true;
+	return bDelivered;
 }
 
 FSpoutAsyncStats FSpoutAsyncStream::GetStats() const
@@ -1095,6 +911,7 @@ namespace SpoutAsyncReceiveTestHooks
 	std::atomic<int32> DelayCompletionMs{0};
 	std::atomic<int32> FailSignals{0};
 	std::atomic<bool> ResetInFlightWaitBudget{false};
+	std::atomic<bool> RefuseStreams{false};
 }
 #endif
 

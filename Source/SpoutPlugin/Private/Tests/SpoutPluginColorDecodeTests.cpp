@@ -13,7 +13,7 @@
 //                no lighting, tone mapping, exposure or post process), shows the source codes' display values
 //   session      one interpretation per session; Auto and Linear on 10-bit are the same one
 //   lifecycle    resize, sender restart under the same name, receiver close and reopen
-//   async        Async Receive asked for on a 10-bit sender falls back to the synchronous path and decodes
+//   async        Async Receive on a 10-bit sender decodes on its worker's slots, every texel exact
 //   controls     sRGB on float is refused; sRGB on 8-bit is the sampler's decode
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
@@ -40,7 +40,7 @@
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 #define SPOUT_DECODE_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 
@@ -517,7 +517,7 @@ bool FSpoutDecodeLifecycle::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeAsync, "SpoutPlugin.ColorDecode.AsyncRequestFallsBackAndDecodes", SPOUT_DECODE_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeAsync, "SpoutPlugin.ColorDecode.AsyncReceiveDecodes", SPOUT_DECODE_FLAGS)
 bool FSpoutDecodeAsync::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
@@ -528,11 +528,20 @@ bool FSpoutDecodeAsync::RunTest(const FString&)
 	FString First;
 	UTexture2D* Texture = nullptr; UMaterialInstanceDynamic* Material = nullptr;
 	TestTrue(TEXT("sRGB with Async Receive asked for is accepted"), ReceiveWithInput(Name, nullptr, Texture, Material, nullptr, ESpoutColorSpace::SRGB, /*bAsync*/ true));
-	TestTrue(TEXT("a second call too"), ReceiveWithInput(Name, nullptr, Texture, Material, nullptr, ESpoutColorSpace::SRGB, /*bAsync*/ true));
-	if (Texture) TestEqual(TEXT("the synchronous path decodes every texel ") + First, DecodeMisses(Read(Texture), First), 0);
+	// The worker transfers the frame after the first call made it: later calls take the decoded image.
+	int32 Misses = -1;
+	for (const double End = FPlatformTime::Seconds() + 5.0; FPlatformTime::Seconds() < End;)
+	{
+		TestTrue(TEXT("a later call too"), ReceiveWithInput(Name, nullptr, Texture, Material, nullptr, ESpoutColorSpace::SRGB, /*bAsync*/ true));
+		First.Reset();
+		Misses = Texture ? DecodeMisses(Read(Texture), First) : -1;
+		if (Misses == 0) break;
+		FPlatformProcess::Sleep(0.002f);
+	}
+	TestEqual(TEXT("Async Receive decodes every texel ") + First, Misses, 0);
 	const FSpoutStreamStatus Status = USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver);
-	TestEqual(TEXT("the effective mode is synchronous"), static_cast<int32>(Status.EffectiveReceiveMode), static_cast<int32>(ESpoutReceiveMode::Synchronous));
-	TestFalse(TEXT("and the status says why"), Status.ReceiveModeNote.IsEmpty());
+	TestEqual(TEXT("the effective mode is Async"), static_cast<int32>(Status.EffectiveReceiveMode), static_cast<int32>(ESpoutReceiveMode::Async));
+	TestTrue(FString::Printf(TEXT("with no note ('%s')"), *Status.ReceiveModeNote), Status.ReceiveModeNote.IsEmpty());
 	Close(Name, Texture, Material);
 	USpoutBPFunctionLibrary::CloseSender(Name);
 	FlushRenderingCommands();
@@ -592,11 +601,7 @@ namespace SpoutColorDecodeCost
 			{
 				const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(Name, W, H, Format)
 					.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable).SetInitialState(ERHIAccess::SRVMask);
-#if ENGINE_MINOR_VERSION >= 8
-				return Cmd.CreateTexture(Desc);
-#else
-				return RHICreateTexture(Desc);
-#endif
+				return SpoutEngineCompat::CreateTexture(Cmd, Desc);
 			};
 			FTextureRHIRef Source = Make(TEXT("SpoutCostSource"), PF_A2B10G10R10);
 			FTextureRHIRef Copy = Make(TEXT("SpoutCostCopy"), PF_A2B10G10R10);

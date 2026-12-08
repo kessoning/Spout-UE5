@@ -30,6 +30,8 @@ so it costs about as much as a second screen would. The frame cap helps here too
 
 Senders can also be paused now: the stream stays up and the other app keeps showing the last picture, instead of
 losing the connection. And on the receiving side, Unreal can ignore or flip the transparency of what it receives.
+The faster receive mode also works now with high-precision streams, like another Unreal's viewport, where before
+those quietly fell back to the slower mode.
 
 Two things for people who build bigger setups. A sender can now send a little piece of text along with every frame,
 like a frame number, a cue name or a camera position, and the app on the other end reads it with the matching frame.
@@ -50,6 +52,9 @@ suggests their newer replacements when you compile.
 
 A small one that bugged me: the Spout actors had a chunky black square as their icon in the Outliner. They now get a
 clean white Spout logo that blends in with Unreal's own icons, and the new camera sender gets it too.
+
+Another small one: if your Blueprint closed a receiver after Unreal had already closed it at the end of Play, the log
+showed a warning that made it sound like you'd done something wrong. Now it just says the receiver was already closed.
 
 The documentation website got a full refresh too. It was still describing the very first version, so it now covers
 everything up to 2.0: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit

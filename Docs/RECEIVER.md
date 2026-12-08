@@ -98,7 +98,7 @@ The Color Space pin (advanced) decides how the received bytes are read. **Auto**
 frames as sRGB, whether the sender publishes `_UNORM` or `_UNORM_SRGB`, and keeps 10-bit and
 16-bit float frames linear. **Linear** applies no decoding. **sRGB** decodes sRGB-encoded values:
 8-bit frames through the texture sampler, 10-bit frames by decoding each frame into a linear 16-bit
-float texture (exact sRGB function, alpha unchanged, on the synchronous receive); it is refused for
+float texture (exact sRGB function, alpha unchanged, with either receive mode); it is refused for
 16-bit float frames. See [ESpoutColorSpace](BLUEPRINT_API.md#espoutcolorspace).
 
 **Receiving an Unreal viewport stream: use sRGB.** The GameViewport sender publishes the back

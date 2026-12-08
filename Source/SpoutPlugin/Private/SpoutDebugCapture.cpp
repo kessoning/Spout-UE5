@@ -10,6 +10,7 @@
 #if PLATFORM_WINDOWS && !UE_BUILD_SHIPPING
 
 #include "SpoutAsyncReceive.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutModule.h"
 #include "HAL/PlatformProcess.h"
 #include "RHI.h"
@@ -214,7 +215,7 @@ namespace SpoutD3DDiag
 	// settings or filter any message, and is absent from ordinary plugin builds.
 	void RunEngineOnly()
 	{
-		if (!IsOn() || FSpoutD3DContext::Get().IsInitialized() || FSpoutAsyncDevice::Get().GetDevice())
+		if (!IsOn() || FSpoutD3DContext::Get().IsInitialized() || FSpoutNativeDevice::Get().GetDevice())
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout D3D engine-only: refused (diagnostic off or interop already initialized)"));
 			RequestEngineExit(TEXT("Spout engine-only diagnostic refused"));
@@ -226,7 +227,7 @@ namespace SpoutD3DDiag
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 		{
 			const bool bInterop = FSpoutD3DContext::Get().IsInitialized();
-			const bool bNative = FSpoutAsyncDevice::Get().GetDevice() != nullptr;
+			const bool bNative = FSpoutNativeDevice::Get().GetDevice() != nullptr;
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout D3D engine-only: end interop=%d native=%d"), bInterop ? 1 : 0, bNative ? 1 : 0);
 			RequestEngineExit(TEXT("Spout engine-only diagnostic finished"));
 			return false;
@@ -420,7 +421,7 @@ namespace SpoutDebugCapture
 		{
 			return;
 		}
-		ID3D11Device5* Device = FSpoutAsyncDevice::Get().GetDevice();
+		ID3D11Device5* Device = FSpoutNativeDevice::Get().GetDevice();
 		if (!Device)
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: native D3D11 at %s: no native device"), Where);

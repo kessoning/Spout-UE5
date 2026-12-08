@@ -29,6 +29,7 @@
 #include "HAL/Event.h"
 #include "SpoutD3DContext.h"
 #include "SpoutLimits.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutReceiver.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
@@ -99,7 +100,7 @@ namespace SpoutAsyncBetaTests
 		FlushRenderingCommands();
 	}
 
-	/** Raw texels of a pattern that changes with Sequence, in Format's own layout (BGRA8, RGBA8 or RGBA16F). */
+	/** Raw texels of a pattern that changes with Sequence, in Format's own layout (BGRA8, RGBA8, RGB10A2 or RGBA16F). */
 	TArray<uint8> MakePattern(EPixelFormat Format, int32 W, int32 H, int32 Sequence)
 	{
 		const int32 Bytes = Format == PF_FloatRGBA ? 8 : 4;
@@ -291,7 +292,7 @@ bool FSpoutAsyncBetaDefault::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 
 #if WITH_METADATA
 	// A new Blueprint node takes its input's default from the function's metadata: Async Receive on.
@@ -383,7 +384,9 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	// no worker while it is 0, the CPU path delivers, the note says why; at 1 the session starts its worker.
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	// The forced refusal is reported as a failure would be; it is the expected outcome here.
+	AddExpectedMessage(TEXT("refused by the automation tests"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	FSpoutNativeDevice::Get().ReenableForTest();
 	IConsoleVariable* Path = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.GPUReceiver"));
 	if (!TestNotNull(TEXT("the receive path setting is registered"), Path)) return false;
 	const int32 PathBefore = Path->GetInt();
@@ -423,9 +426,11 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	FlushRenderingCommands();
 	TestEqual(TEXT("no worker left"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
 
-	// A sender Async Receive refuses (RGBA16F): after the setting went to 0 and back, the note gives the refusal's own
-	// reason again, not the setting.
-	const FName Half = AB::UniqueName(TEXT("CpuPathHalf"));
+	// A stream Async Receive refuses: after the setting went to 0 and back, the note gives the refusal's own reason
+	// again, not the setting. Every sender format is served, so the refusal is the test hook's.
+	SpoutAsyncReceiveTestHooks::RefuseStreams = true;
+	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::RefuseStreams = false; };
+	const FName Half = AB::UniqueName(TEXT("CpuPathRefused"));
 	TStrongObjectPtr<UTextureRenderTarget2D> HalfSource(AB::MakeSource(32, 16, PF_FloatRGBA));
 	AB::FConsumer H;
 	H.Node = AB::FConsumer::ENode::Receiver;
@@ -433,7 +438,7 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	AB::Upload(HalfSource.Get(), 1);
 	AB::Send(Half, HalfSource.Get());
 	TestTrue(TEXT("RGBA16F at 1: arrives exactly, synchronously"), AB::ReceiveExact(Half, H, HalfSource.Get()));
-	TestTrue(TEXT("RGBA16F at 1: the note gives the format"), AB::Status(Half).ReceiveModeNote.Contains(TEXT("BGRA8 and RGBA8")));
+	TestTrue(TEXT("RGBA16F at 1: the note gives the refusal"), AB::Status(Half).ReceiveModeNote.Contains(TEXT("refused by the automation tests")));
 	Path->Set(0, ECVF_SetByCode);
 	AB::Upload(HalfSource.Get(), 2);
 	AB::Send(Half, HalfSource.Get());
@@ -444,7 +449,7 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	AB::Send(Half, HalfSource.Get());
 	TestTrue(TEXT("RGBA16F back at 1: arrives exactly"), AB::ReceiveExact(Half, H, HalfSource.Get()));
 	const FSpoutStreamStatus HS = AB::Status(Half);
-	TestTrue(FString::Printf(TEXT("RGBA16F back at 1: the note gives the format again ('%s')"), *HS.ReceiveModeNote), HS.ReceiveModeNote.Contains(TEXT("BGRA8 and RGBA8")));
+	TestTrue(FString::Printf(TEXT("RGBA16F back at 1: the note gives the refusal again ('%s')"), *HS.ReceiveModeNote), HS.ReceiveModeNote.Contains(TEXT("refused by the automation tests")));
 	TestTrue(TEXT("RGBA16F back at 1: still synchronous"), HS.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
 	TestEqual(TEXT("RGBA16F: no worker"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
 	AB::Close(Half, H);
@@ -621,11 +626,16 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
+	// The forced refusal is reported as a failure would be; it is the expected outcome here.
+	AddExpectedMessage(TEXT("refused by the automation tests"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	const FName Name = AB::UniqueName(TEXT("Fallback"));
 	AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;
 
-	// An RGBA16F sender: the asynchronous path handles BGRA8 and RGBA8 only.
+	// A stream the asynchronous path cannot be made for. Every sender format is served, so the refusal is the test
+	// hook's, as one for an unavailable device would be.
+	SpoutAsyncReceiveTestHooks::RefuseStreams = true;
+	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::RefuseStreams = false; };
 	TStrongObjectPtr<UTextureRenderTarget2D> Half(AB::MakeSource(32, 16, PF_FloatRGBA));
 	for (int32 Sequence = 1; Sequence <= 2; ++Sequence)
 	{
@@ -635,11 +645,12 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 	FSpoutStreamStatus S = AB::Status(Name);
 	TestTrue(TEXT("RGBA16F: requested Async Receive"), S.RequestedReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("RGBA16F: but effective synchronous"), S.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
-	TestTrue(TEXT("RGBA16F: and the status says why"), S.ReceiveModeNote.Contains(TEXT("BGRA8 and RGBA8")));
+	TestTrue(TEXT("RGBA16F: and the status says why"), S.ReceiveModeNote.Contains(TEXT("refused by the automation tests")));
 	TestEqual(TEXT("RGBA16F: no worker"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
 	AddInfo(FString::Printf(TEXT("fallback note: %s"), *S.ReceiveModeNote));
 
-	// The same name, the sender restarted in BGRA8: a new sender identity the asynchronous path serves.
+	// The same name, the sender restarted in BGRA8: a new sender identity, which is tried again and served.
+	SpoutAsyncReceiveTestHooks::RefuseStreams = false;
 	USpoutBPFunctionLibrary::CloseSender(Name);
 	FlushRenderingCommands();
 	TStrongObjectPtr<UTextureRenderTarget2D> Bgra(AB::MakeSource(32, 16, PF_B8G8R8A8));
@@ -654,6 +665,36 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 	USpoutBPFunctionLibrary::CloseSender(Name);
 	FlushRenderingCommands();
 	TestEqual(TEXT("closed: no worker left"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaFormats, "SpoutPlugin.AsyncBeta.TenBitAndFloatSendersRunAsynchronously", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncBetaFormats::RunTest(const FString&)
+{
+	namespace AB = SpoutAsyncBetaTests;
+	if (!AB::RequireSharedSlot(*this)) return false;
+	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
+	for (const EPixelFormat Format : { PF_A2B10G10R10, PF_FloatRGBA })
+	{
+		const TCHAR* What = Format == PF_FloatRGBA ? TEXT("RGBA16F") : TEXT("RGB10A2");
+		const FName Name = AB::UniqueName(What);
+		AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;
+		TStrongObjectPtr<UTextureRenderTarget2D> Source(AB::MakeSource(32, 16, Format));
+		for (int32 Sequence = 1; Sequence <= 3; ++Sequence)
+		{
+			AB::Upload(Source.Get(), Sequence); AB::Send(Name, Source.Get());
+			TestTrue(FString::Printf(TEXT("%s: sequence %d arrives exactly"), What, Sequence), AB::ReceiveExact(Name, C, Source.Get()));
+		}
+		const FSpoutStreamStatus S = AB::Status(Name);
+		TestTrue(FString::Printf(TEXT("%s: effective Async Receive"), What), S.EffectiveReceiveMode == ESpoutReceiveMode::Async);
+		TestTrue(FString::Printf(TEXT("%s: no note ('%s')"), What, *S.ReceiveModeNote), S.ReceiveModeNote.IsEmpty());
+		TestEqual(FString::Printf(TEXT("%s: one worker"), What), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
+		TestTrue(FString::Printf(TEXT("%s: the received texture keeps the sender's format"), What), C.Texture && C.Texture->GetPixelFormat() == Format);
+		AB::Close(Name, C);
+		USpoutBPFunctionLibrary::CloseSender(Name);
+		FlushRenderingCommands();
+		TestEqual(FString::Printf(TEXT("%s: closed, no worker left"), What), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
+	}
 	return true;
 }
 
@@ -789,7 +830,7 @@ bool FSpoutAsyncBetaLateCopy::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
 	const FName Name = AB::UniqueName(TEXT("Late"));
 	AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;
@@ -831,7 +872,7 @@ bool FSpoutAsyncBetaInFlightWait::RunTest(const FString&)
 	// transfer, bounded at 1 ms. Here the copy is held for 300 ms, so the call must give up at the bound.
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
 	const FName Name = AB::UniqueName(TEXT("InFlight"));
 	AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;
@@ -883,14 +924,14 @@ bool FSpoutAsyncBetaFailedSignal::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT
 	{
 		SpoutAsyncReceiveTestHooks::FailSignals = 0;
 		SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0;
-		FSpoutAsyncDevice::Get().ReenableForTest();
+		FSpoutNativeDevice::Get().ReenableForTest();
 	};
-	AddExpectedMessage(TEXT("asynchronous receive is off for this process"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	AddExpectedMessage(TEXT("Async Receive is off for this process"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	// The pattern is a regular expression: no parentheses.
 	AddExpectedMessage(TEXT("stopped .a written-fence signal failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
@@ -918,7 +959,7 @@ bool FSpoutAsyncBetaFailedSignal::RunTest(const FString&)
 			Freed > 0.0 && (Freed - Held) * 1000.0 >= DelayMs - 50.0);
 	}
 	TestTrue(TEXT("the stream failed"), AB::WaitUntil([&] { return AB::Entry(Name) && (!AB::Entry(Name)->Async || AB::Entry(Name)->Async->HasFailed()); }, 2.0) > 0.0);
-	TestTrue(TEXT("a failed signal turns the asynchronous path off for the process, as before"), FSpoutAsyncDevice::Get().IsDisabled());
+	TestTrue(TEXT("a failed signal turns the asynchronous path off for the process, as before"), FSpoutNativeDevice::Get().IsDisabled());
 	TestTrue(TEXT("the image still arrives exactly, through the synchronous fallback"), AB::ReceiveExact(Name, C, Source.Get()));
 	const FSpoutStreamStatus S = AB::Status(Name);
 	TestTrue(TEXT("the effective mode is synchronous"), S.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
@@ -934,7 +975,7 @@ bool FSpoutAsyncBetaCloseOutstanding::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	const FName Name = AB::UniqueName(TEXT("CloseOutstanding"));
@@ -970,7 +1011,7 @@ bool FSpoutAsyncBetaStopOutstanding::RunTest(const FString&)
 {
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	const FName Name = AB::UniqueName(TEXT("StopOutstanding"));
@@ -1070,7 +1111,7 @@ bool FSpoutAsyncBetaReceiverBudget::RunTest(const FString&)
 	// is reserved for the sender's texture or for a CPU readback the path does not use.
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	const FName Name = AB::UniqueName(TEXT("Budget"));
 	AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AB::MakeSource(64, 32, PF_B8G8R8A8));

@@ -26,6 +26,7 @@
 #include "SpoutFormatPolicy.h"
 #include "SpoutFrameSync.h"
 #include "SpoutLogThrottle.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutReceiverExtras.h"
 #include "SpoutReceiverOwnership.h"
 #include "SpoutRHIState.h"
@@ -38,7 +39,7 @@
 #include "SpoutValidation.h"
 #include "SpoutColorDecode.h"
 #include "SpoutSendConvert.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
@@ -121,11 +122,7 @@ namespace
 		// the upload, and shader-readable for the decode pass.
 		const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("SpoutDecodeSource"), Width, Height, Format)
 			.SetFlags(ETextureCreateFlags::ShaderResource | ETextureCreateFlags::RenderTargetable).SetInitialState(ERHIAccess::RTV);
-#if ENGINE_MINOR_VERSION >= 8
-		FTextureRHIRef Texture = RHICmdList.CreateTexture(Desc);
-#else
-		FTextureRHIRef Texture = RHICreateTexture(Desc);
-#endif
+		FTextureRHIRef Texture = SpoutEngineCompat::CreateTexture(RHICmdList, Desc);
 		if (!Texture) return nullptr;
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::RTV, ERHIAccess::SRVMask));
 		Receiver.DecodeSource = Texture;
@@ -201,7 +198,7 @@ namespace
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(Spout_OpenSharedResource);
 			// Opened on the native device, where every copy out of it runs.
-			ID3D11Device* Device = FSpoutAsyncDevice::Get().GetDevice();
+			ID3D11Device* Device = FSpoutNativeDevice::Get().GetDevice();
 			if (!Device) return false;
 			hr = Device->OpenSharedResource(
 				SharedHandle,
@@ -316,7 +313,7 @@ namespace
 
 			// Staging texture is owned by the receiver and recreated on size changes.
 			ComPtr<ID3D11Texture2D> NewStaging;
-			ID3D11Device* Device = FSpoutAsyncDevice::Get().GetDevice();
+			ID3D11Device* Device = FSpoutNativeDevice::Get().GetDevice();
 			if (!Device) return false;
 			HRESULT hr = Device->CreateTexture2D(&Desc, nullptr, NewStaging.GetAddressOf());
 			if (FAILED(hr))
@@ -380,7 +377,7 @@ namespace
 	 * receiver, so a session that asked for Async Receive steps aside meanwhile: no worker is kept, the stream uses
 	 * the CPU path, and the note says why. At 1 again, the next call starts a worker.
 	 */
-	bool ReceiveOnRenderThread_Async(FSpoutSharedSender& Receiver, bool bAsyncRequested, bool bGPUPath, FRHITexture* Destination, EPixelFormat PixelFormat, FRHICommandListImmediate& RHICmdList)
+	bool ReceiveOnRenderThread_Async(FSpoutSharedSender& Receiver, bool bAsyncRequested, bool bGPUPath, FRHITexture* Destination, EPixelFormat PixelFormat, bool bDecodeSrgb, FRHICommandListImmediate& RHICmdList)
 	{
 		check(IsInRenderingThread());
 		if (bAsyncRequested && !bGPUPath)
@@ -430,7 +427,7 @@ namespace
 			Identity.Height = Receiver.Height;
 			Identity.Format = Receiver.SharedFormat;
 		}
-		if (Receiver.Async && (Receiver.Async->HasFailed() || Receiver.Async->GetIdentity() != Identity))
+		if (Receiver.Async && (Receiver.Async->HasFailed() || Receiver.Async->GetIdentity() != Identity || Receiver.Async->DecodesSrgb() != bDecodeSrgb))
 		{
 			if (Receiver.Async->HasFailed())
 			{
@@ -456,14 +453,14 @@ namespace
 				MeasurementStream = Receiver.InstrumentId;
 			)
 			FString Why;
-			Receiver.Async = FSpoutAsyncStream::Create(Receiver.Name, MeasurementStream, Receiver.FrameSync, Identity, PixelFormat, Why);
+			Receiver.Async = FSpoutAsyncStream::Create(Receiver.Name, MeasurementStream, Receiver.FrameSync, Identity, PixelFormat, bDecodeSrgb, Why);
 			if (!Receiver.Async)
 			{
 				Receiver.AsyncRefusedFor = Identity;
 				Receiver.bAsyncReceiveActive.store(false);
 				Receiver.SetAsyncReceiveNote(FString::Printf(TEXT("Async Receive is not available for this sender: %s."), *Why));
-				// A sender format Async Receive does not take is expected (an Unreal viewport stream is 10-bit) and is
-				// reported quietly; anything else is a failure worth a warning.
+				// Async Receive takes every format the receiver can open, so a format refusal is already reported by the
+				// receive itself and is only noted here; any other refusal is a failure worth a warning.
 				if (FSpoutAsyncStream::SupportsFormat(Identity.Format))
 				{
 					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': Async Receive was requested but is not used (%s); the stream uses the synchronous receive."),
@@ -479,14 +476,6 @@ namespace
 			Receiver.SetAsyncReceiveNote(FString());
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': Async Receive started (worker generation %llu)."),
 				*Receiver.Name.ToString(), Receiver.Async->GetGeneration());
-		}
-		if (!Destination)
-		{
-			// A decoding session passes no destination: Async Receive handles 8-bit senders only, so it never starts for
-			// one (refused above); this keeps a destination of the wrong format from ever being written.
-			Receiver.Async.Reset();
-			Receiver.bAsyncReceiveActive.store(false);
-			return false;
 		}
 		Receiver.bAsyncReceiveActive.store(true);
 		if (Receiver.Async->ConsumeOnRenderThread(RHICmdList, Destination, Receiver.ReceivedFrameNumber))
@@ -716,8 +705,8 @@ namespace
 		}
 
 		// The native device the staging texture was created on; the asynchronous workers share its context.
-		FCriticalSection& ContextMutex = FSpoutAsyncDevice::Get().GetContextMutex();
-		ID3D11DeviceContext* ImmediateContext = FSpoutAsyncDevice::Get().GetContext();
+		FCriticalSection& ContextMutex = FSpoutNativeDevice::Get().GetContextMutex();
+		ID3D11DeviceContext* ImmediateContext = FSpoutNativeDevice::Get().GetContext();
 		if (!ImmediateContext || !SharedTexture || !StagingTexture)
 		{
 			return;
@@ -1267,10 +1256,10 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 			}
 			const uint64 PreviousFrame = Receiver->ReceivedFrameNumber;
 			bool bCpuUploaded = false;
-			// A decoding session (Color Space sRGB on a 10-bit sender): the shared-slot path decodes from its slot in place of
-			// its copy; the CPU readback writes the frame into DecodeSource, decoded from below.
+			// A decoding session (Color Space sRGB on a 10-bit sender): Async Receive and the shared-slot path decode from their
+			// slot in place of its copy; the CPU readback writes the frame into DecodeSource, decoded from below.
 			FRHITexture* DecodeFrom = nullptr;
-			if (ReceiveOnRenderThread_Async(*Receiver, bAsyncRequested, bUseGPUPath, bDecodeSrgb ? nullptr : TextureRHI.GetReference(), StreamPixelFormat, RHICmdList))
+			if (ReceiveOnRenderThread_Async(*Receiver, bAsyncRequested, bUseGPUPath, TextureRHI.GetReference(), StreamPixelFormat, bDecodeSrgb, RHICmdList))
 			{
 				// Async Receive, requested by this session: the worker made the transfer; nothing more here.
 			}

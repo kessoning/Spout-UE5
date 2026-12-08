@@ -6,7 +6,7 @@
  * The shared-slot interop path: the sender and the synchronous receiver move pixels without wrapping any
  * engine-owned resource for D3D11.
  *
- * D3D11 work runs on the native D3D11 device the asynchronous receive creates (FSpoutAsyncDevice), on Unreal's
+ * D3D11 work runs on the native D3D11 device the asynchronous receive creates (FSpoutNativeDevice), on Unreal's
  * adapter. It touches only two kinds of resource: textures Spout peers share, and "slots". A slot is a texture this
  * plugin creates on Unreal's D3D12 device in a shared heap, with simultaneous access, opens on the native device by
  * NT handle and makes an RHI texture of. Unreal moves pixels between its own resources and a slot with an ordinary
@@ -68,7 +68,7 @@ namespace SpoutInterop
 
 	/**
 	 * Fixes the interop path once per process. Called by FSpoutD3DContext::Initialize before any stream exists. It
-	 * creates the native device (FSpoutAsyncDevice) and latches SharedSlot when that device is on Unreal's adapter,
+	 * creates the native device (FSpoutNativeDevice) and latches SharedSlot when that device is on Unreal's adapter,
 	 * or Unavailable, with the reason, when it cannot be created or is proven to be on another adapter. Later calls do
 	 * nothing.
 	 */

@@ -116,8 +116,18 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   Receive). `+EnumRedirects` in the new `Config/BaseSpoutPlugin.ini` map saved `AsyncBeta` values in assets, levels and
   Blueprint pins to `Async`. The file is listed in `Config/FilterPlugin.ini` so every archive ships it, and
   `build.ps1`'s archive audit and `Scripts/Validate-Documentation.ps1` check that it does.
+- **Async Receive takes 10-bit and 16-bit float senders** (RGB10A2, RGBA16F and their typeless variants), such as
+  another Unreal's viewport stream, instead of receiving them synchronously. A 10-bit session with Color Space sRGB is
+  decoded from the worker's slot in place of its copy. A refusal for the sender's format is now limited to formats no
+  receive accepts.
 - `USpoutBPFunctionLibrary` is no longer `Blueprintable`, and `GlobalShutdown` is private to the module (it runs at
   module shutdown and releases the process-wide Direct3D and Spout resources that every stream uses).
+- `CloseReceiver` on a receiver that is already closed (by the end of Play, or by another caller of the same name)
+  logs that the receiver was already closed and leaves the supplied texture untouched. It used to warn that the texture
+  "is not the texture this plugin created for that receiver", which read as a caller mistake.
+- Internal: the version-dependent RHI calls are in one header (`SpoutEngineCompat.h`), and every engine-version check
+  uses `UE_VERSION_OLDER_THAN`. The Direct3D 11 device that Async Receive and the asynchronous sender share is its own
+  class (`FSpoutNativeDevice`). No behaviour changes.
 
 ### Deprecated
 These still work and will be removed in a later major version. Each shows a deprecation warning in Blueprints and C++

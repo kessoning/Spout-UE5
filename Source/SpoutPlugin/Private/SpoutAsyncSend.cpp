@@ -16,6 +16,7 @@
 #include "SpoutLimits.h"
 #include "SpoutLogThrottle.h"
 #include "SpoutModule.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutNativeWork.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
@@ -513,7 +514,7 @@ TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> FSpoutAsyncSendStream::Cr
 
 bool FSpoutAsyncSendStream::Initialize(FString& OutWhy)
 {
-	if (!SpoutInterop::IsSharedSlot() || !FSpoutAsyncDevice::Get().GetDevice() || !GDynamicRHI)
+	if (!SpoutInterop::IsSharedSlot() || !FSpoutNativeDevice::Get().GetDevice() || !GDynamicRHI)
 	{
 		OutWhy = TEXT("the shared-slot path or one of its devices is not available");
 		return false;
@@ -975,11 +976,11 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 			AcquiredAt = FPlatformTime::Seconds();
 			AcquiredQpc = FPlatformTime::Cycles64();
 			TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendDrain);
-			FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+			FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 			HRESULT SignalResult = S_OK;
 			{
-				FScopeLock ContextLock(&Async.GetContextMutex());
-				if (ID3D11DeviceContext4* Context = Async.GetContext())
+				FScopeLock ContextLock(&Native.GetContextMutex());
+				if (ID3D11DeviceContext4* Context = Native.GetContext())
 				{
 					Context->CopyResource(Shared.GetReference(), W.Set->NativeSlots[W.Frame.Slot].Get());
 					Value = ++W.Set->DrainedValue;
@@ -1028,9 +1029,9 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 		Shared->GetDesc(&SharedDesc);
 		if ((SharedDesc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) != 0)
 		{
-			FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
-			FScopeLock ContextLock(&Async.GetContextMutex());
-			if (ID3D11DeviceContext4* Context = Async.GetContext())
+			FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
+			FScopeLock ContextLock(&Native.GetContextMutex());
+			if (ID3D11DeviceContext4* Context = Native.GetContext())
 			{
 				Context->Flush();
 			}
@@ -1334,7 +1335,7 @@ void FSpoutAsyncSendStream::Stop()
 			*GetFailure().Replace(TEXT(","), TEXT(" ")).Replace(TEXT(";"), TEXT(" "))));
 		FSpoutSendOutcomeLog::Get().RequestFlush();
 	}
-	FSpoutAsyncDevice::Get().ReportDebugLayer();
+	FSpoutNativeDevice::Get().ReportDebugLayer();
 }
 
 FSpoutAsyncSendStats FSpoutAsyncSendStream::GetStats() const

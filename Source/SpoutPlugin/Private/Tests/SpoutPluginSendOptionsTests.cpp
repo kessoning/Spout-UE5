@@ -37,7 +37,7 @@
 #include "Misc/Guid.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "Misc/EngineVersionComparison.h"
 #include "TextureResource.h"
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
@@ -562,7 +562,7 @@ bool FSpoutSendOptionsCap::RunTest(const FString&)
 	// The refusal is logged at most once every 5 s for all callers, so it may not appear here: tolerated, not required.
 	// UE 5.6 added the optional expectation (-1). Earlier engines reject it, and a warning nobody expected only marks the
 	// test as passed with warnings there.
-#if ENGINE_MAJOR_VERSION > 5 || ENGINE_MINOR_VERSION >= 6
+#if !UE_VERSION_OLDER_THAN(5, 6, 0)
 	AddExpectedMessage(TEXT("which this plugin cannot share"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, -1);
 #endif
 	TestFalse(TEXT("an unsupported render target is refused"), SendWith(Refused, Unsupported.Get(), Options));

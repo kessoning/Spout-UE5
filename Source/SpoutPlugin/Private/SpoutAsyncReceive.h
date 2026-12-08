@@ -20,7 +20,7 @@
  * here, it uses the synchronous path and says why once.
  *
  * Parts:
- *   FSpoutAsyncDevice  one native D3D11 device per process, on the adapter Unreal renders with
+ *   FSpoutNativeDevice one native D3D11 device per process, on the adapter Unreal renders with (SpoutNativeDevice.h)
  *   FSpoutAsyncStream  one receive stream at one sender identity (size, format, share handle):
  *                      three private slot textures, two shared fences, one worker thread
  * The bookkeeping (which slot may be written, which is read, what starts a transfer) is
@@ -84,56 +84,6 @@ class FSpoutResourceReservation;
 #undef GetNextSibling
 #endif
 
-/** The plugin's native D3D11 device, on Unreal's adapter. It has no part in Unreal's queue. */
-class FSpoutAsyncDevice
-{
-public:
-	static FSpoutAsyncDevice& Get();
-
-	/**
-	 * Creates the device on first use, on the adapter of Unreal's D3D12 device (the LUIDs are
-	 * compared). False when the asynchronous path cannot be used in this process; OutWhy says why.
-	 * A refusal is remembered: there is no retry loop.
-	 */
-	bool EnsureCreated(FString& OutWhy);
-
-	/** Releases the device. Streams must be gone first; the ordered teardown calls it. */
-	void Shutdown();
-
-	/**
-	 * With Unreal's debug layer on (-d3ddebug) the worker's device is a debug device too. This writes
-	 * the messages its debug layer has stored to the log, one warning each, and forgets them. Called
-	 * when a stream is destroyed and at shutdown, which also logs the total for the process.
-	 */
-	void ReportDebugLayer();
-
-	/** Turns the asynchronous path off for the process (device removed, a failed fence or handle call). */
-	void Disable(const TCHAR* Why, HRESULT Result);
-	bool IsDisabled() const { return bDisabled.load(); }
-#if SPOUT_WITH_TESTS
-	/** Tests only: undoes Disable after an injected failure, while the device itself still exists and is not removed. */
-	void ReenableForTest();
-#endif
-
-	ID3D11Device5* GetDevice() const { return Device.Get(); }
-	ID3D11DeviceContext4* GetContext() const { return Context.Get(); }
-	/** Guards the immediate context, which is not thread-safe. Held for a copy and its flush, never across a wait. */
-	FCriticalSection& GetContextMutex() { return ContextMutex; }
-
-private:
-	FSpoutAsyncDevice() = default;
-	void ReportDebugLayerLocked();
-
-	FCriticalSection InitMutex;
-	FCriticalSection ContextMutex;
-	Microsoft::WRL::ComPtr<ID3D11Device5> Device;
-	Microsoft::WRL::ComPtr<ID3D11DeviceContext4> Context;
-	Microsoft::WRL::ComPtr<ID3D11InfoQueue> InfoQueue;
-	int64 DebugLayerMessages = 0;
-	std::atomic<bool> bDisabled{false};
-	FString DisabledWhy;
-};
-
 /** Counters of one asynchronous stream, as FSpoutAsyncStream::GetStats copies them. */
 struct FSpoutAsyncStats
 {
@@ -172,19 +122,23 @@ public:
 	 * Null when a precondition fails; OutWhy then says which, and the caller uses the synchronous
 	 * path. FrameSync must be open and must outlive the stream; the stream is the only user of its
 	 * access and notification calls while it exists.
+	 * bDecodeSrgb: each delivery decodes the slot's sRGB-encoded 10-bit values into the linear 16-bit float destination
+	 * (SpoutColorDecode.h) in place of the copy; the slots are then made shader-readable.
 	 */
-	static TUniquePtr<FSpoutAsyncStream> Create(const FName& Name, int32 InstrumentStream, FSpoutFrameSync& FrameSync, const FIdentity& Identity, EPixelFormat PixelFormat, FString& OutWhy);
+	static TUniquePtr<FSpoutAsyncStream> Create(const FName& Name, int32 InstrumentStream, FSpoutFrameSync& FrameSync, const FIdentity& Identity, EPixelFormat PixelFormat, bool bDecodeSrgb, FString& OutWhy);
 
 	/**
-	 * Whether Async Receive can take a sender of this format: the 8-bit BGRA8 and RGBA8 senders. Other formats (10-bit,
-	 * 16-bit float) are received synchronously, which is expected rather than a failure.
+	 * Whether Async Receive can take a sender of this format: every format the receiver accepts (BGRA8, RGBA8, RGB10A2,
+	 * RGBA16F, their sRGB and typeless variants). The slots have the sender's own format, so nothing is converted.
 	 */
-	static bool SupportsFormat(DXGI_FORMAT Format) { return Format == DXGI_FORMAT_B8G8R8A8_UNORM || Format == DXGI_FORMAT_R8G8B8A8_UNORM; }
+	static bool SupportsFormat(DXGI_FORMAT Format);
 
 	/** Any thread. Stops the worker (it finishes a transfer in progress and releases access) and releases everything. */
 	virtual ~FSpoutAsyncStream();
 
 	const FIdentity& GetIdentity() const { return Identity; }
+	/** Whether deliveries decode sRGB to linear (Create's bDecodeSrgb). A session that needs the other is a new stream. */
+	bool DecodesSrgb() const { return bDecodeSrgb; }
 	/** This stream object's generation: a number no other stream object of the process has. */
 	uint64 GetGeneration() const { return Generation; }
 	/**
@@ -213,7 +167,7 @@ public:
 	virtual void Stop() override;
 
 private:
-	FSpoutAsyncStream(const FName& InName, int32 InInstrumentStream, FSpoutFrameSync& InFrameSync, const FIdentity& InIdentity);
+	FSpoutAsyncStream(const FName& InName, int32 InInstrumentStream, FSpoutFrameSync& InFrameSync, const FIdentity& InIdentity, bool bInDecodeSrgb);
 
 	bool Initialize(EPixelFormat PixelFormat, FString& OutWhy);
 	/** One attempt at the owed transfer. False when it was skipped or given up; it stays owed. */
@@ -265,6 +219,7 @@ private:
 	const int32 InstrumentStream;
 	FSpoutFrameSync& FrameSync;
 	const FIdentity Identity;
+	const bool bDecodeSrgb;
 
 	/** Guards Pool, Gate, LastReadValue and Outstanding. Held for one call; never across access, a device call or a wait. */
 	mutable FCriticalSection StateMutex;
@@ -339,6 +294,11 @@ namespace SpoutAsyncReceiveTestHooks
 	 * runs inside one engine frame, so its earlier calls would otherwise have spent that budget.
 	 */
 	extern std::atomic<bool> ResetInFlightWaitBudget;
+	/**
+	 * While true every stream is refused when it is made, as one whose device or resources cannot be created is. Tests
+	 * of the fallback to the synchronous receive use it: every sender format the receiver accepts is also served here.
+	 */
+	extern std::atomic<bool> RefuseStreams;
 }
 #endif
 

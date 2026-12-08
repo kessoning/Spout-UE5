@@ -288,7 +288,17 @@ void USpoutBPFunctionLibrary::CloseReceiver(FName SpoutName, UTexture2D*& Receiv
 	//    somebody else's texture is left exactly as it was: clearing it could drop that object's
 	//    last reference and destroy it, the same harm as an unchecked MarkAsGarbage, just by a
 	//    slower route.
-	if (ReceivedTexture && !bTextureIsOurs)
+	if (ReceivedTexture && !bTextureIsOurs && !bHadRecord)
+	{
+		// The usual case: the end of Play, or another caller of the same name, closed the receiver first. Nothing is
+		// wrong with the texture; it is no longer tracked, so it is left to its holders and ordinary GC.
+		UE_LOG(LogSpoutPlugin, Log,
+			TEXT("CloseReceiver('%s'): the receiver was already closed (the end of Play closes every receiver, and another caller may use the same name). ")
+			TEXT("The supplied texture '%s' was left untouched."),
+			*SpoutName.ToString(),
+			*ReceivedTexture->GetName());
+	}
+	else if (ReceivedTexture && !bTextureIsOurs)
 	{
 		UE_LOG(LogSpoutPlugin, Warning,
 			TEXT("CloseReceiver('%s'): the supplied texture '%s' is not the texture this plugin created for that receiver. ")
@@ -315,7 +325,7 @@ void USpoutBPFunctionLibrary::CloseReceiver(FName SpoutName, UTexture2D*& Receiv
 		ReceivedMaterial = nullptr;
 	}
 
-	if (!bHadRecord)
+	if (!bHadRecord && !ReceivedTexture)
 	{
 		UE_LOG(LogSpoutPlugin, Verbose,
 			TEXT("CloseReceiver('%s'): no receiver was open under that name."),

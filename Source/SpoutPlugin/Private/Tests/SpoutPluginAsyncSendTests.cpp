@@ -29,6 +29,7 @@
 #include "SpoutD3DContext.h"
 #include "SpoutFrameSync.h"
 #include "SpoutLimits.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutSender.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
@@ -1536,7 +1537,7 @@ bool FSpoutAsyncSendBetaDrain::RunTest(const FString&)
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
 	AS::FHooksReset Reset;
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	const FName Name = AS::UniqueName(TEXT("BetaDrain"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
@@ -1602,7 +1603,7 @@ bool FSpoutAsyncSendBetaLateCopy::RunTest(const FString&)
 	if (!AS::RequireSharedSlot(*this)) return false;
 	AS::FHooksReset Reset;
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
-	FSpoutAsyncDevice::Get().ReenableForTest();
+	FSpoutNativeDevice::Get().ReenableForTest();
 	// The asynchronous sender's access warning, while the receiver's worker holds the texture (at least once).
 	AddExpectedMessage(TEXT("sender '.*': shared-texture access was unavailable because a receiver still held it.*\\(asynchronous send\\)"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();

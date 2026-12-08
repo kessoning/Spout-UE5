@@ -98,9 +98,8 @@ them through its own shared "slot" textures:
   the mismatch is logged. On the GPU path the decode pass replaces the copy that path would
   otherwise run. On the CPU readback path the frame is first
   written into a per-receiver 10-bit intermediate texture (4 more bytes per pixel) and the decode
-  pass follows in the same render command. No frame of delay is added. The decode runs on the
-  synchronous receive only: Async Receive handles 8-bit senders, so a decoded session falls back to
-  the synchronous receive and logs why. Measured on one RTX 2060 laptop (D3D12, timestamp queries,
+  pass follows in the same render command. No frame of delay is added. Async Receive decodes on
+  the render thread from its worker's copy, in place of the copy into the received texture. Measured on one RTX 2060 laptop (D3D12, timestamp queries,
   medians), the decode pass took 40 to 51 µs of GPU time from 1248x702 to 1920x1080 and about
   202 µs at 3840x2160, against 40 to 61 µs and 213 to 219 µs for the 10-bit copy at the same sizes;
   qualify it in your own workload.
@@ -211,10 +210,10 @@ the end of October 2026 it was an opt-in beta, off by default.
   independent. To change the mode, close the receiver and receive again; nothing is switched or
   reopened behind the other consumers, and there is no live switching of an open session.
 - **Fallback is visible.** A session that asked for it runs synchronously, and says why in the log
-  and in `GetSpoutStreamStatus` (`EffectiveReceiveMode`, `ReceiveModeNote`), when the sender's
-  format is not BGRA8 or RGBA8, when the worker's device or resources cannot be created, or after
-  the worker failed. A sender format Async Receive does not take (a 10-bit Unreal viewport stream,
-  for example) is expected and logged as information; the other causes are warnings. The Spout
+  and in `GetSpoutStreamStatus` (`EffectiveReceiveMode`, `ReceiveModeNote`), when the worker's
+  device or resources cannot be created, or after the worker failed; these are warnings. Async
+  Receive takes every format the receiver accepts (BGRA8, RGBA8, RGB10A2 and RGBA16F, including
+  the 10-bit sRGB decode), and `r.Spout.GPUReceiver 0` runs it on the CPU readback path. The Spout
   Receiver actor shows the receive path in use in its Applied Settings. A later sender size, format
   or handle is tried again.
 - **Console variables.** No console variable selects the receive mode; the old

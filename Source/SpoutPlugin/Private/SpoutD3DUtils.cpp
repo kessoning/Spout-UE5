@@ -9,12 +9,12 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ID3D12DynamicRHI.h"
 #include "RHICommandList.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 void TransitionSpoutInteropTexture(FRHICommandListImmediate& RHICmdList, FRHITexture* Texture, ERHIAccess Before, ERHIAccess After)
 {
 	RHICmdList.Transition(FRHITransitionInfo(Texture, Before, After));
-#if ENGINE_MINOR_VERSION < 6
+#if UE_VERSION_OLDER_THAN(5, 6, 0)
 	// 5.3-5.5 HandleResourceTransitions ignores ordinary graphics-only transitions:
 	// native barriers are normally inferred by the next RHI draw/copy. Here the next
 	// copy is external, so use its public D3D12 interface to force that barrier.
@@ -38,7 +38,7 @@ void SubmitSpoutInteropTransitions(FRHICommandListImmediate& RHICmdList)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SubmitInteropTransitions);
 	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThreadFlushResources);
-#if ENGINE_MINOR_VERSION >= 4
+#if !UE_VERSION_OLDER_THAN(5, 4, 0)
 	// FlushRHIThread only drains translation. The D3D12 submission thread may
 	// still hold those payloads while work on another queue or device overtakes them.
 	GetID3D12DynamicRHI()->RHIRunOnQueue(ED3D12RHIRunOnQueueType::Graphics, [](ID3D12CommandQueue*) {}, true);

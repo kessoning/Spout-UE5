@@ -26,6 +26,7 @@
 #include "SpoutAsyncSend.h"
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
+#include "SpoutNativeDevice.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
 #include "SpoutSlotRules.h"
@@ -256,7 +257,7 @@ bool FSpoutSlotNativeDevice::RunTest(const FString&)
 	TestFalse(TEXT("the latch states why"), SpoutInterop::GetLatchReason().IsEmpty());
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 	TestTrue(TEXT("Spout is available"), Context.IsSpoutAvailable());
-	ID3D11Device* Native = FSpoutAsyncDevice::Get().GetDevice();
+	ID3D11Device* Native = FSpoutNativeDevice::Get().GetDevice();
 	TestTrue(TEXT("the interop device is the native device"), Native != nullptr && Context.GetInteropDevice() == Native);
 	return true;
 }
@@ -315,7 +316,7 @@ bool FSpoutSlotFormats::RunTest(const FString&)
 				Microsoft::WRL::ComPtr<ID3D11Device> SharedDevice, StagingDevice;
 				if (Receiver && Receiver->SharedTexture) Receiver->SharedTexture->GetDevice(SharedDevice.GetAddressOf());
 				if (Receiver && Receiver->StagingTexture) Receiver->StagingTexture->GetDevice(StagingDevice.GetAddressOf());
-				ID3D11Device* Native = FSpoutAsyncDevice::Get().GetDevice();
+				ID3D11Device* Native = FSpoutNativeDevice::Get().GetDevice();
 				TestTrue(What + TEXT(": shared and staging textures both belong to the native device"),
 					Native && SharedDevice.Get() == Native && StagingDevice.Get() == Native);
 			}
@@ -430,14 +431,14 @@ bool FSpoutSlotRetirement::RunTest(const FString&)
 
 	// An event-query proof after a failed signal: released once the query reports.
 	{
-		FSpoutAsyncDevice& Async = FSpoutAsyncDevice::Get();
+		FSpoutNativeDevice& Native = FSpoutNativeDevice::Get();
 		Microsoft::WRL::ComPtr<ID3D11Query> Query;
 		D3D11_QUERY_DESC Desc = { D3D11_QUERY_EVENT, 0 };
-		if (!TestTrue(TEXT("an event query on the native device"), Async.GetDevice() && SUCCEEDED(Async.GetDevice()->CreateQuery(&Desc, Query.GetAddressOf())))) return false;
+		if (!TestTrue(TEXT("an event query on the native device"), Native.GetDevice() && SUCCEEDED(Native.GetDevice()->CreateQuery(&Desc, Query.GetAddressOf())))) return false;
 		{
-			FScopeLock ContextLock(&Async.GetContextMutex());
-			Async.GetContext()->End(Query.Get());
-			Async.GetContext()->Flush();
+			FScopeLock ContextLock(&Native.GetContextMutex());
+			Native.GetContext()->End(Query.Get());
+			Native.GetContext()->Flush();
 		}
 		const auto bReleased = MakeShared<std::atomic<bool>, ESPMode::ThreadSafe>(false);
 		FSpoutGpuRetirement Local;
@@ -461,11 +462,11 @@ bool FSpoutSlotRetirement::RunTest(const FString&)
 			// Observe the failure without flushing or changing the production polling behavior.
 			HRESULT QueryResult = E_UNEXPECTED;
 			{
-				FScopeLock ContextLock(&Async.GetContextMutex());
-				QueryResult = Async.GetContext()->GetData(Query.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
+				FScopeLock ContextLock(&Native.GetContextMutex());
+				QueryResult = Native.GetContext()->GetData(Query.Get(), nullptr, 0, D3D11_ASYNC_GETDATA_DONOTFLUSH);
 			}
 			AddInfo(FString::Printf(TEXT("Retirement query timeout: GetData=0x%08x nativeRemoved=0x%08x unrealRemoved=0x%08x pending=%d; query was End/Flush issued and polled for the unchanged two-second bound."),
-				static_cast<uint32>(QueryResult), static_cast<uint32>(Async.GetDevice()->GetDeviceRemovedReason()),
+				static_cast<uint32>(QueryResult), static_cast<uint32>(Native.GetDevice()->GetDeviceRemovedReason()),
 				static_cast<uint32>(Device12->GetDeviceRemovedReason()), Local.GetStats().Pending));
 		}
 	}

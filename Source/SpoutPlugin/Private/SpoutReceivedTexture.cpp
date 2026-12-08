@@ -6,7 +6,7 @@
 #include "TextureResource.h"
 #include "RHICommandList.h"
 #include "RenderingThread.h"
-#include "Runtime/Launch/Resources/Version.h"
+#include "SpoutEngineCompat.h"
 
 namespace
 {
@@ -35,18 +35,10 @@ namespace
 			if (bSRGB) Flags |= ETextureCreateFlags::SRGB;
 			const FRHITextureCreateDesc Desc = FRHITextureCreateDesc::Create2D(TEXT("SpoutReceivedTexture"), Width, Height, Format)
 				.SetFlags(Flags).SetClearValue(FClearValueBinding(FLinearColor::Transparent)).SetInitialState(ERHIAccess::RTV);
-#if ENGINE_MINOR_VERSION >= 8
-			TextureRHI = RHICmdList.CreateTexture(Desc);
-#else
-			TextureRHI = RHICreateTexture(Desc);
-#endif
+			TextureRHI = SpoutEngineCompat::CreateTexture(RHICmdList, Desc);
 			SamplerStateRHI = RHICreateSamplerState(Sampler);
 			DeferredPassSamplerStateRHI = SamplerStateRHI;
-#if ENGINE_MINOR_VERSION >= 4
-			RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
-#else
-			RHIUpdateTextureReference(TextureReferenceRHI, TextureRHI);
-#endif
+			SpoutEngineCompat::UpdateTextureReference(RHICmdList, TextureReferenceRHI, TextureRHI);
 			// UTexture resource initialization is enqueued on the immediate render list.
 			FRHICommandListImmediate& Immediate = static_cast<FRHICommandListImmediate&>(RHICmdList);
 			Immediate.BeginRenderPass(FRHIRenderPassInfo(TextureRHI, ERenderTargetActions::Clear_Store), TEXT("SpoutClearReceivedTexture"));
@@ -56,11 +48,7 @@ namespace
 		}
 		virtual void ReleaseRHI() override
 		{
-#if ENGINE_MINOR_VERSION >= 7
-			RHIClearTextureReference(TextureReferenceRHI);
-#else
-			RHIUpdateTextureReference(TextureReferenceRHI, nullptr);
-#endif
+			SpoutEngineCompat::ClearTextureReference(TextureReferenceRHI);
 			FTextureResource::ReleaseRHI();
 		}
 	private:

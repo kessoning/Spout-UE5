@@ -1860,6 +1860,23 @@ bool FSpoutCloseReceiverForeignTextureTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("the receiver is no longer tracked"), Ownership.Contains(ReceiverName));
 	}
 
+	// Closing again, as a caller does after the end of Play closed every receiver: the texture it still holds was this
+	// plugin's, so this is reported as an already-closed receiver (a log line, not a warning) and left untouched.
+	{
+		UTexture2D* StaleTexture = MakeTestTexture();
+		if (!StaleTexture)
+		{
+			AddError(TEXT("could not create the stale transient texture"));
+			return false;
+		}
+		UTexture2D* CallerTexture = StaleTexture;
+		UMaterialInstanceDynamic* CallerMaterial = nullptr;
+		USpoutBPFunctionLibrary::CloseReceiver(ReceiverName, CallerTexture, CallerMaterial);
+		TestTrue(TEXT("already closed: the caller's reference is left untouched"), CallerTexture == StaleTexture);
+		TestTrue(TEXT("already closed: the texture is still a valid object"), IsValid(StaleTexture));
+		TestFalse(TEXT("already closed: the receiver is still not tracked"), Ownership.Contains(ReceiverName));
+	}
+
 	// Closing a name that was never opened is a no-op, not a crash and not a destruction.
 	{
 		UTexture2D* CallerTexture = nullptr;

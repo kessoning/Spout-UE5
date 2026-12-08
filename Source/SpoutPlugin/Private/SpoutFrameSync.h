@@ -43,7 +43,7 @@
  *   -> FSpoutD3DContext::SpoutMutex             (Spout's process-global sender-name list)
  *   -> FSpoutFrameSync::Mutex                   (this object)
  *   -> the Spout named access mutex             (cross-process, bounded wait)
- *   -> FSpoutAsyncDevice's context mutex        (the native D3D11 immediate context; SpoutSharedSlot.h)
+ *   -> FSpoutNativeDevice's context mutex        (the native D3D11 immediate context; SpoutSharedSlot.h)
  *
  * A path may enter at any level and skip levels; it may never take an outer lock while holding
  * an inner one. Both the send and the receive path take the native context mutex from inside the

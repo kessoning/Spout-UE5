@@ -191,17 +191,17 @@ bool FSpoutAsyncRefusals::RunTest(const FString&)
 		FSpoutAsyncStream::FIdentity Identity;
 		Identity.Width = 64;
 		Identity.Height = 32;
-		// A format the asynchronous receive does not handle.
-		Identity.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-		Unsupported->bMade = FSpoutAsyncStream::Create(FName(TEXT("SpoutAsyncRefusal")), -1, *SyncPtr, Identity, PF_FloatRGBA, Unsupported->Why).IsValid();
+		// A format no receive takes (32-bit float is not a Spout receive format).
+		Identity.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+		Unsupported->bMade = FSpoutAsyncStream::Create(FName(TEXT("SpoutAsyncRefusal")), -1, *SyncPtr, Identity, PF_A32B32G32R32F, /*bDecodeSrgb*/ false, Unsupported->Why).IsValid();
 		// A format it handles, and a null handle: refused before anything is reserved or opened.
 		Identity.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-		NoTexture->bMade = FSpoutAsyncStream::Create(FName(TEXT("SpoutAsyncRefusal")), -1, *SyncPtr, Identity, PF_B8G8R8A8, NoTexture->Why).IsValid();
+		NoTexture->bMade = FSpoutAsyncStream::Create(FName(TEXT("SpoutAsyncRefusal")), -1, *SyncPtr, Identity, PF_B8G8R8A8, /*bDecodeSrgb*/ false, NoTexture->Why).IsValid();
 	});
 	FlushRenderingCommands();
 
 	TestFalse(TEXT("an unsupported format is refused"), Unsupported->bMade);
-	TestTrue(TEXT("for its format"), Unsupported->Why.StartsWith(TEXT("it supports 8-bit senders (BGRA8 and RGBA8)")));
+	TestTrue(TEXT("for its format"), Unsupported->Why.StartsWith(TEXT("it cannot take this sender's format")));
 	TestFalse(TEXT("a sender without a texture is refused"), NoTexture->bMade);
 	TestEqual(TEXT("for its null handle"), NoTexture->Why, FString(TEXT("the sender's shared texture handle is null")));
 	AddInfo(FString::Printf(TEXT("refused: '%s' and '%s'"), *Unsupported->Why, *NoTexture->Why));
