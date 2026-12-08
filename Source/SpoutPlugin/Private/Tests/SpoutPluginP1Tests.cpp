@@ -7,7 +7,6 @@
 #include "SpoutReceiverOwnership.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutD3DContext.h"
-#include "SpoutTestExpectations.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Materials/Material.h"
@@ -39,11 +38,6 @@
 #define P1_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 namespace
 {
-	// Only the legacy wrap path may see id 916; elsewhere it is neither required nor excused (SpoutTestExpectations.h).
-	void ExpectWrapDiagnostic(FAutomationTestBase& Test)
-	{
-		SpoutTestExpectations::ExpectLegacyWrapDiagnostic(Test);
-	}
 	TArray<FColor> Pattern(int32 W, int32 H, int32 Sequence)
 	{
 		TArray<FColor> Pixels; Pixels.SetNumUninitialized(W * H);
@@ -78,7 +72,6 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Fanout, "SpoutPlugin.P1.PausedFanoutRecreationAndCpuRetry", P1_FLAGS)
 bool FSpoutP1Fanout::RunTest(const FString&)
 {
-	ExpectWrapDiagnostic(*this);
 	auto* Path = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.GPUReceiver"));
 	const int32 Old = Path->GetInt(); const auto Priority = static_cast<EConsoleVariableFlags>(Path->GetFlags() & ECVF_SetByMask);
 	for (int32 GPU : {1, 0})
@@ -157,7 +150,6 @@ bool FSpoutP1Bindings::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Color, "SpoutPlugin.P1.SenderColorMetadataAndRawRamp", P1_FLAGS)
 bool FSpoutP1Color::RunTest(const FString&)
 {
-	ExpectWrapDiagnostic(*this);
 	for (EPixelFormat Format : {PF_B8G8R8A8, PF_R8G8B8A8})
 	for (bool Linear : {true, false})
 	{
@@ -199,7 +191,6 @@ bool FSpoutP1Color::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Blueprint, "SpoutPlugin.P1.CompiledBlueprintMaterialReuse", P1_FLAGS)
 bool FSpoutP1Blueprint::RunTest(const FString&)
 {
-	ExpectWrapDiagnostic(*this);
 	const FName Name(*(TEXT("SpoutP1Blueprint_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(USpoutBPFunctionLibrary::CreateTextureRenderTarget2D(256,16,PF_B8G8R8A8,true));
 	P1Upload(Source.Get(),31); USpoutBPFunctionLibrary::SpoutSender(Name,ESpoutSendTextureFrom::TextureRenderTarget2D,Source.Get()); FlushRenderingCommands();

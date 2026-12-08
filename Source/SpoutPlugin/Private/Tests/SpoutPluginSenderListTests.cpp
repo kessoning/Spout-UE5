@@ -130,7 +130,9 @@ bool FSpoutSenderListThisGame::RunTest(const FString&)
 	TestTrue(TEXT("without a handle the graphics card is Unknown"), SpoutGpu::Locate(UniqueName(TEXT("NoHandle")), nullptr).Where == ESpoutSenderGpu::Unknown);
 
 	int32 Max = 0;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	USpoutBPFunctionLibrary::GetMaxSenders(Max);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TestEqual(TEXT("Get Max Spout Senders reads the same limit as Get Max Senders"), USpoutBPFunctionLibrary::GetMaxSpoutSenders(), Max);
 	return true;
 }
@@ -162,7 +164,7 @@ bool FSpoutSessionInfoResults::RunTest(const FString&)
 	Info = USpoutBPFunctionLibrary::GetSpoutReceiverSessionInfo(Name);
 	TestTrue(TEXT("the outcome is Accepted"), Info.LastResult == ESpoutReceiveResult::Accepted);
 	TestTrue(TEXT("the session is open"), Info.bSessionOpen);
-	TestTrue(TEXT("in Async Receive, the default"), Info.ReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("in Async Receive, the default"), Info.ReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("used by Blueprint or code"), Info.bUsedByBlueprintOrCode);
 	FlushRenderingCommands();
 

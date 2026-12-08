@@ -128,7 +128,8 @@ public class SpoutPlugin : ModuleRules
             // "Projects" provides IPluginManager, used for startup Spout.dll diagnostics.
             // "SpoutPluginShaders" decodes 10-bit frames received with Color Space = sRGB (SpoutColorDecode.h), and runs
             // the passes behind a sender's output options and a receiver's Alpha (SpoutSendConvert.h).
-            "ApplicationCore", "Slate", "SlateCore", "Projects", "SpoutPluginShaders"
+            // "Json" parses the camera data record (SpoutCameraRecord.cpp).
+            "ApplicationCore", "Slate", "SlateCore", "Projects", "SpoutPluginShaders", "Json"
         });
         if (Target.bBuildEditor && bTests)
         {
@@ -146,7 +147,7 @@ public class SpoutPlugin : ModuleRules
                 "D3D11RHI"
             });
 
-            // Pull in engine DX11/DX12 libs for D3D11-on-12 interop.
+            // Pull in engine DX11/DX12 libs: Unreal's D3D12 resources and the plugin's native D3D11 device.
             AddEngineThirdPartyPrivateStaticDependencies(Target, "DX12");
             AddEngineThirdPartyPrivateStaticDependencies(Target, "DX11");
 

@@ -10,6 +10,7 @@
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "GameFramework/Actor.h"
+#include "SpoutCameraRecord.h"
 
 namespace SpoutCameraCapture
 {
@@ -52,7 +53,8 @@ namespace SpoutCameraCapture
 	}
 
 	UTextureRenderTarget2D* Render(USceneCaptureComponent2D& Capture, TObjectPtr<UTextureRenderTarget2D>& Target, UObject* Outer,
-		UCameraComponent* Camera, FIntPoint Resolution, bool bMatchCameraAspectRatio, FString& OutProblem)
+		UCameraComponent* Camera, FIntPoint Resolution, bool bMatchCameraAspectRatio, FString& OutProblem,
+		FSpoutCameraData* OutCameraData)
 	{
 		check(IsInGameThread());
 		if (!Camera)
@@ -95,6 +97,10 @@ namespace SpoutCameraCapture
 		Capture.TextureTarget = Target;
 		Capture.CaptureScene();
 		Capture.TextureTarget = Previous;
+		if (OutCameraData)
+		{
+			*OutCameraData = SpoutCameraRecord::Make(View, Size, Capture.GetWorld());
+		}
 		return Target;
 	}
 

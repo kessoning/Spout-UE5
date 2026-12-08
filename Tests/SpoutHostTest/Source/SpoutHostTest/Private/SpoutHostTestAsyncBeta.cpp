@@ -87,7 +87,7 @@ namespace SpoutHostTestAsyncBeta
 	};
 	static TUniquePtr<FRun> GRun;
 
-	static const TCHAR* ModeName(ESpoutReceiveMode Mode) { return Mode == ESpoutReceiveMode::AsyncBeta ? TEXT("AsyncBeta") : TEXT("Synchronous"); }
+	static const TCHAR* ModeName(ESpoutReceiveMode Mode) { return Mode == ESpoutReceiveMode::Async ? TEXT("Async") : TEXT("Synchronous"); }
 
 	static void Finish(const FString& Refusal = FString())
 	{
@@ -111,7 +111,7 @@ namespace SpoutHostTestAsyncBeta
 			const TArray<FColor> Got = Read(Received);
 			int32 Matched = -1;
 			for (int32 Sequence : GRun->Sent) if (Got.Num() == Width * Height && Got == Pattern(Sequence)) Matched = Sequence;
-			const ESpoutReceiveMode Expected = E.bSavedAsync ? ESpoutReceiveMode::AsyncBeta : ESpoutReceiveMode::Synchronous;
+			const ESpoutReceiveMode Expected = E.bSavedAsync ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
 			const bool bPassed = E.bHasSetting && Status.bActive && Status.RequestedReceiveMode == Expected && Status.EffectiveReceiveMode == Expected && Matched >= 0;
 			bAllPassed &= bPassed;
 			Json += FString::Printf(TEXT("    {\"actor\": \"%s\", \"hasAsyncReceiveBeta\": %s, \"savedAsyncReceiveBeta\": %s, \"receivedTexture\": \"%s\", \"matchedSequence\": %d, \"lastSent\": %d, \"passed\": %s}%s\n"),
@@ -174,7 +174,9 @@ namespace SpoutHostTestAsyncBeta
 		}
 		// Another process's sender under this name would make the check read someone else's image: refuse instead.
 		FSenderStruct Existing;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (USpoutBPFunctionLibrary::GetSenderInfo(GRun->Name, Existing))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			Finish(TEXT("another sender already holds this name"));
 			return;

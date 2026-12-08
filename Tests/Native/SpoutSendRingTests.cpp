@@ -59,7 +59,7 @@ static void Publishes()
 	R.BeginSet(1);
 	const int S = R.FindFreeSlot(Why);
 	Equal(S, 0, "publish: the first send gets slot 0");
-	const std::uint64_t Id = R.Accept(S, 11, 0, 1.0);
+	const std::uint64_t Id = R.Accept(S, 11, 1.0);
 	Equal(Id, 1, "publish: the first accepted frame has id 1");
 	Equal(R.GetCounters().Accepted, 1, "publish: one accepted");
 	Check(IdentityHolds(R), "publish: identity after acceptance (one in flight)");
@@ -90,8 +90,8 @@ static void SupersedesAndAbandons()
 		FRing R(2);
 		ENotAccepted Why;
 		R.BeginSet(1);
-		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
-		const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 0.016);
+		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
+		const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0.016);
 		Equal(R.FindFreeSlot(Why), -1, "supersede: both slots in use");
 		Check(Why == ENotAccepted::NoSlot, "supersede: a third send finds no slot");
 		R.NotAccepted(Why);
@@ -109,12 +109,12 @@ static void SupersedesAndAbandons()
 		FRing R(2);
 		ENotAccepted Why;
 		R.BeginSet(1);
-		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
+		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
 		R.MarkReady(A, 0.001);
 		R.NoteAttempt(A, false);
 		Equal(R.Oldest()->FailedAttempts, 1, "abandon: one failed attempt recorded on the frame");
 		Check(NextStep(*R.Oldest(), 0.003, false, 0.1) == EStep::Attempt, "abandon: before its deadline it tries again");
-		const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 0.016);
+		const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0.016);
 		R.MarkReady(B, 0.017);
 		Check(NextStep(*R.Oldest(), 0.017, true, 0.1) == EStep::Abandon, "abandon: a newer frame is ready after a failed attempt");
 		Check(!R.Resolve(A, EOutcome::Superseded), "abandon: a frame that made a failed attempt cannot be superseded");
@@ -128,7 +128,7 @@ static void SupersedesAndAbandons()
 		FRing R(2);
 		ENotAccepted Why;
 		R.BeginSet(1);
-		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
+		const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
 		R.MarkReady(A, 0.010);
 		Check(NextStep(*R.Oldest(), 0.200, false, 0.1) == EStep::Attempt, "deadline: a frame that made no attempt always gets one");
 		R.NoteAttempt(A, false);
@@ -150,20 +150,20 @@ static void Failures4()
 	ENotAccepted Why;
 	R.BeginSet(1);
 	// A fill that did not finish within its bound.
-	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
+	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
 	Check(R.Resolve(A, EOutcome::FailedFill), "fail: a frame whose fill did not finish fails without being ready");
 	// An installation refused (the shared texture or the registration).
-	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 1.0);
+	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 1.0);
 	R.MarkReady(B, 1.001);
 	Check(R.Resolve(B, EOutcome::FailedInstall), "fail: installation refused");
 	// A drain whose signal failed: proven by the event query, then failed.
-	const std::uint64_t C = R.Accept(R.FindFreeSlot(Why), 3, 0, 2.0);
+	const std::uint64_t C = R.Accept(R.FindFreeSlot(Why), 3, 2.0);
 	R.MarkReady(C, 2.001);
 	R.NoteAttempt(C, true);
 	R.BeginDrain(C);
 	Check(R.Resolve(C, EOutcome::FailedDrain), "fail: a drain whose signal failed");
 	// The native device removed while it drained.
-	const std::uint64_t D = R.Accept(R.FindFreeSlot(Why), 4, 0, 3.0);
+	const std::uint64_t D = R.Accept(R.FindFreeSlot(Why), 4, 3.0);
 	R.MarkReady(D, 3.001);
 	R.NoteAttempt(D, true);
 	R.BeginDrain(D);
@@ -181,13 +181,13 @@ static void DelayedCompletions()
 	FRing R(2);
 	ENotAccepted Why;
 	R.BeginSet(1);
-	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
+	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
 	R.NoteAttempt(A, false);
 	Equal(R.GetCounters().RuleViolations, 1, "delayed fill: an attempt before the fill was observed is a broken rule");
 	Equal(R.GetCounters().Attempts, 0, "delayed fill: and not counted as an attempt");
 	R.BeginDrain(A);
 	Equal(R.GetCounters().RuleViolations, 2, "delayed fill: so is a drain");
-	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 0.016);
+	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0.016);
 	Check(B == 2, "delayed fill: the next send uses the other slot without waiting");
 	Equal(R.FindFreeSlot(Why), -1, "delayed fill: the third finds no slot");
 	// A delayed drain proof: the frame keeps its slot until resolved; the render thread never waits for it.
@@ -197,7 +197,7 @@ static void DelayedCompletions()
 	R.MarkReady(A, 0.6);
 	Equal(R.GetCounters().RuleViolations, 3, "delayed drain: a draining frame cannot be marked ready again");
 	Equal(R.FindFreeSlot(Why), -1, "delayed drain: no slot while its proof is outstanding");
-	Equal(R.Accept(0, 9, 0, 0.7), 0, "delayed drain: a fill into the draining frame's slot is refused");
+	Equal(R.Accept(0, 9, 0.7), 0, "delayed drain: a fill into the draining frame's slot is refused");
 	Equal(R.GetCounters().RuleViolations, 4, "delayed drain: as a broken rule");
 	Check(!R.Resolve(B, EOutcome::Superseded), "order: only the oldest frame may be resolved");
 	Equal(R.GetCounters().RuleViolations, 5, "order: as a broken rule");
@@ -211,13 +211,13 @@ static void IdentityChange()
 	FRing R(2);
 	ENotAccepted Why;
 	R.BeginSet(1);
-	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
-	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 0.016);
+	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
+	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0.016);
 	// A resize with both frames owed: a new set, its slots free at once; the old set stays in use.
 	R.BeginSet(2);
 	Equal(R.GetCurrentSet(), 2, "resize: the new set is current");
 	Equal(R.FindFreeSlot(Why), 0, "resize: the new set's slot 0 is free");
-	const std::uint64_t C = R.Accept(0, 3, 0, 0.033);
+	const std::uint64_t C = R.Accept(0, 3, 0.033);
 	Check(R.Find(C)->SetGeneration == 2, "resize: the new frame belongs to the new set");
 	Check(R.SetInUse(1) && R.SetInUse(2), "resize: both sets in use");
 	R.BeginSet(2);
@@ -238,7 +238,7 @@ static void IdentityChange()
 	Equal(Refused(R, ENotAccepted::Budget), 2, "budget: each refused send counted, none latched");
 	R.BeginSet(3);
 	Equal(R.FindFreeSlot(Why), 0, "budget: the retry that got its reservation has a slot");
-	Check(R.Accept(0, 4, 0, 0.2) == 4, "budget: and accepts");
+	Check(R.Accept(0, 4, 0.2) == 4, "budget: and accepts");
 	Check(IdentityHolds(R), "resize: identity");
 }
 
@@ -247,7 +247,7 @@ static void FlushAndStop()
 	FRing R(2);
 	ENotAccepted Why;
 	R.BeginSet(1);
-	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
+	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
 	R.MarkReady(A, 0.001);
 	// A flush: every frame accepted so far gets one attempt.
 	const std::uint64_t UpTo = R.LimitToOneAttempt();
@@ -261,7 +261,7 @@ static void FlushAndStop()
 	Equal(R.GetCounters().FlushOutcomes[static_cast<int>(EOutcome::AccessAbandoned)], 1, "flush: counted apart as resolved at a flush");
 	Equal(R.GetCounters().StopOutcomes[static_cast<int>(EOutcome::AccessAbandoned)], 0, "flush: not as resolved at a stop");
 	// A frame accepted after the flush keeps the normal bound.
-	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0, 0.1);
+	const std::uint64_t B = R.Accept(R.FindFreeSlot(Why), 2, 0.1);
 	R.MarkReady(B, 0.101);
 	R.NoteAttempt(B, false);
 	Check(NextStep(*R.Oldest(), 0.102, false, 0.1) == EStep::Attempt, "flush: a later frame is not limited");
@@ -270,7 +270,7 @@ static void FlushAndStop()
 	Check(R.IsStopping(), "stop: stopping");
 	Equal(R.FindFreeSlot(Why), -1, "stop: no slot");
 	Check(Why == ENotAccepted::Stopping, "stop: because the stream stops");
-	Equal(R.Accept(1, 3, 0, 0.2), 0, "stop: an acceptance while stopping is refused");
+	Equal(R.Accept(1, 3, 0.2), 0, "stop: an acceptance while stopping is refused");
 	Equal(R.GetCounters().RuleViolations, 1, "stop: as a broken rule");
 	Check(NextStep(*R.Oldest(), 0.103, false, 0.1) == EStep::Abandon, "stop: the owed frame, already failed once, is abandoned");
 	Check(R.Oldest()->Limit == ELimit::Stop, "stop: the owed frame is limited by the stop");
@@ -283,7 +283,7 @@ static void FlushAndStop()
 	{
 		FRing Q(2);
 		Q.BeginSet(1);
-		const std::uint64_t C = Q.Accept(Q.FindFreeSlot(Why), 1, 0, 0.0);
+		const std::uint64_t C = Q.Accept(Q.FindFreeSlot(Why), 1, 0.0);
 		Q.LimitToOneAttempt();
 		Check(Q.Oldest()->Limit == ELimit::Flush, "limit: a flush limits the owed frame");
 		Q.BeginStop();
@@ -296,7 +296,7 @@ static void FlushAndStop()
 		Equal(Q.GetCounters().FlushOutcomes[static_cast<int>(EOutcome::Published)], 0, "limit: not at the flush");
 		FRing U(2);
 		U.BeginSet(1);
-		const std::uint64_t D = U.Accept(U.FindFreeSlot(Why), 1, 0, 0.0);
+		const std::uint64_t D = U.Accept(U.FindFreeSlot(Why), 1, 0.0);
 		U.MarkReady(D, 0.01);
 		U.NoteAttempt(D, true);
 		U.BeginDrain(D);
@@ -314,10 +314,10 @@ static void BrokenRules()
 	FRing R(2);
 	ENotAccepted Why;
 	R.BeginSet(1);
-	Equal(R.Accept(-1, 1, 0, 0.0), 0, "rules: a negative slot");
-	Equal(R.Accept(2, 1, 0, 0.0), 0, "rules: a slot beyond the set");
-	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0, 0.0);
-	Equal(R.Accept(0, 2, 0, 0.0), 0, "rules: a slot in use");
+	Equal(R.Accept(-1, 1, 0.0), 0, "rules: a negative slot");
+	Equal(R.Accept(2, 1, 0.0), 0, "rules: a slot beyond the set");
+	const std::uint64_t A = R.Accept(R.FindFreeSlot(Why), 1, 0.0);
+	Equal(R.Accept(0, 2, 0.0), 0, "rules: a slot in use");
 	R.MarkReady(A, 0.01);
 	Check(!R.Resolve(A, EOutcome::Published), "rules: published without a drain");
 	Check(!R.Resolve(A, EOutcome::AccessAbandoned), "rules: abandoned without a failed attempt");
@@ -440,7 +440,7 @@ static void ModelRun(unsigned Seed, int Steps)
 			Stalls += bStall;
 			QueueFreeAt = (QueueFreeAt > Now ? QueueFreeAt : Now) + (bStall ? 1.5 : Uniform(0.001, 0.012));
 			M.FillDoneAt = QueueFreeAt;
-			M.Id = R.Accept(S, ++FillValue, 0, Now);
+			M.Id = R.Accept(S, ++FillValue, Now);
 			if (M.Id == 0) { ++IdentityBroken; continue; }
 			Model.push_back(M);
 		}

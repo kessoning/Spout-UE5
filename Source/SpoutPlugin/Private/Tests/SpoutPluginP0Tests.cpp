@@ -7,7 +7,6 @@
 #include "SpoutModule.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSession.h"
-#include "SpoutTestExpectations.h"
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"
 #include "RHI.h"
@@ -32,13 +31,6 @@
 
 namespace
 {
-	// Id 916 comes with every D3D11-on-12 wrap. On the shared-slot path this does nothing; in a process latched to
-	// the legacy wrap path with -d3ddebug it requires the message at least once (SpoutTestExpectations.h).
-	void ExpectWindowsWrapProbe(FAutomationTestBase& Test)
-	{
-		SpoutTestExpectations::ExpectLegacyWrapDiagnostic(Test);
-	}
-
 	/** Unreal's adapter, in the form the pixel peer's --luid takes and reports: "<high>:<low>" in hex. */
 	FString UnrealAdapterLuid()
 	{
@@ -112,7 +104,6 @@ namespace
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0Pixels, "SpoutPlugin.P0.RealPixelsFirstFrameResizeAndResourceRelease", SPOUT_P0_FLAGS)
 bool FSpoutP0Pixels::RunTest(const FString&)
 {
-	ExpectWindowsWrapProbe(*this);
 	FSpoutD3DContext::Get().InitializeIfNeeded();
 	if (!TestTrue(TEXT("real interop device available"), FSpoutD3DContext::Get().IsSpoutAvailable())) return false;
 	IConsoleVariable* Path = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.GPUReceiver"));
@@ -209,7 +200,6 @@ bool FSpoutP0CancelInstall::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0ExternalPixels, "SpoutPlugin.P0.ExternalProcessPixelsBothDirections", SPOUT_P0_FLAGS)
 bool FSpoutP0ExternalPixels::RunTest(const FString&)
 {
-	ExpectWindowsWrapProbe(*this);
 	FString PeerExe;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("SpoutNativePeer="), PeerExe))
 	{
@@ -314,7 +304,6 @@ bool FSpoutP0ExternalPixels::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0Layouts, "SpoutPlugin.P0.NativeDescriptorMismatchAndMipRejection", SPOUT_P0_FLAGS)
 bool FSpoutP0Layouts::RunTest(const FString&)
 {
-	ExpectWindowsWrapProbe(*this);
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 	Context.InitializeIfNeeded();
 	if (!TestTrue(TEXT("interop device available"), Context.IsSpoutAvailable())) return false;

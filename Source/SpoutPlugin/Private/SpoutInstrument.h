@@ -19,7 +19,7 @@
  * Row fields (instrumentVersion 6; the first 47 columns are those of version 5):
  *   tDetect    render thread, immediately before the read that begins the receive attempt
  *   tDrain0/1  around SubmitSpoutInteropTransitions (the RHI-thread flush and submission wait)
- *   tWrap0/1   around the D3D11-on-12 wrap lookup or creation
+ *   tWrap0/1   no path records them (0); the columns keep the row layout of earlier versions
  *   tAccess0   before the Spout access attempt; tAcquire after it (acquired says whether it succeeded).
  *              Recorded on both receive paths: the image a transfer copies is the sender's last
  *              publication at or before tAcquire.
@@ -28,11 +28,13 @@
  *   tPublish   sender only, after SetNewFrame returned
  *   tRelease   after the access mutex was released
  *   tRestore   after the restore transition was recorded on the RHI command list; CPU path: the end of the call
- *   gpuT0/T1   GPU timestamps bracketing the copy, gpuFreq from the disjoint query
- *   senderFrame, countAfterWait, countUnderAccess   frame counts: notification hints, never image identities
+ *   gpuT0/T1   GPU timestamps bracketing the copy, gpuFreq from the disjoint query; no path records them
+ *              (0, and gpuDisjoint -1)
+ *   senderFrame  the frame count: a notification hint, never an image identity
+ *   waitDecision .. predJitterUs, newUnderAccess   no path records them (their defaults); they belonged to
+ *              the removed experimental new-frame wait and keep the row layout of earlier versions
  *   delivered, receivedBefore/After, frameRequests, syncOpens   the downstream delivery of this call
  *   completed  1 when the transfer reached its completion point (FSpoutFrameSync::CompleteTransfer)
- *   newUnderAccess  what the read under access answered: -1 not read, 0 nothing new, 1 new
  *
  * Version 8 appends completionPath and completionStage. R shared-slot and A completed rows name the
  * final destination-copy readValue; F rows from the same observer implementation identify its completion.
@@ -77,7 +79,6 @@
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/WindowsHWrapper.h"
-#include <d3d11.h>
 #include <d3d12.h>
 #include <wrl/client.h>
 #include "Windows/HideWindowsPlatformTypes.h"
@@ -118,17 +119,19 @@ namespace SpoutInstrument
 		int32 GpuDisjoint = -1;   // -1 not attempted, -2 not resolved in time, -3 bracket not closed, 0/1 disjoint flag
 		int32 Hr = 0;             // HRESULT of the GPU completion wait
 
-		int32 WaitDecision = -1;      // SpoutFrameWait::EDecision; -1 when no decision was taken on this call
-		int32 WaitOutcome = -1;       // SpoutFrameWait::EOutcome
-		uint64 TWait0 = 0, TWait1 = 0; // around the polling loop; 0 when no wait was attempted
+		// The removed experimental new-frame wait wrote these. Nothing records them now; they keep
+		// their defaults so the CSV keeps the column layout that existing analysis reads.
+		int32 WaitDecision = -1;
+		int32 WaitOutcome = -1;
+		uint64 TWait0 = 0, TWait1 = 0;
 		int32 WaitPolls = 0;
-		double WaitBoundUs = 0.0;     // the bound granted to this call (the setting, limited by the frame budget)
-		double PredLoUs = 0.0, PredHiUs = 0.0; // predicted publication, microseconds relative to tDetect
-		double PeriodUs = 0.0;        // estimated source period
-		int64 CountAfterWait = -1;    // frame count at the last poll of the wait
-		int64 CountUnderAccess = -1;  // frame count read while texture access was held
-		double BudgetBeforeUs = 0.0, BudgetAfterUs = 0.0; // frame-wait budget used in this render frame before and after this call
-		int32 Flags = 0;              // bit 0 frame wait enabled, bit 1 recheck enabled, bit 3 a frame became pending during the wait, bit 4 the wait was a probe that ended Published or TimedOut, bit 5 a transfer made without a notification
+		double WaitBoundUs = 0.0;
+		double PredLoUs = 0.0, PredHiUs = 0.0;
+		double PeriodUs = 0.0;
+		int64 CountAfterWait = -1;
+		int64 CountUnderAccess = -1;
+		double BudgetBeforeUs = 0.0, BudgetAfterUs = 0.0;
+		int32 Flags = 0;
 		int64 PredSuspensions = -1;
 		int64 PredWastedWaits = -1;
 		double PredJitterUs = -1.0;
@@ -139,7 +142,7 @@ namespace SpoutInstrument
 		int64 FrameRequests = -1;     // forced current frames so far (cumulative)
 		int64 SyncOpens = -1;         // opens so far (cumulative)
 		int32 Completed = 0;          // version 6: the transfer reached its completion point
-		int32 NewUnderAccess = -1;    // version 6: the read under access; -1 not read
+		int32 NewUnderAccess = -1;    // version 6; no longer recorded (see the wait fields above)
 		int32 Slot = -1;              // version 7, asynchronous receive: see the head of this file
 		int64 Sequence = -1;
 		int64 Generation = -1;
@@ -183,25 +186,6 @@ namespace SpoutInstrument
 
 	/** Writes a #calib line (QPC, GPU timestamp, GPU timestamp frequency) at most once per second. */
 	void Calibrate(ID3D12CommandQueue* Queue);
-
-	/**
-	 * GPU timestamp bracket on the D3D11-on-12 immediate context. One set of queries, reused; the
-	 * caller resolves after its own GPU completion wait, so the queries are complete by then and the
-	 * resolve does not stall. Used only under FSpoutD3DContext::D3D11ContextMutex.
-	 */
-	class FGpuBracket
-	{
-	public:
-		void Begin(ID3D11DeviceContext* Context);
-		void End(ID3D11DeviceContext* Context);
-		void Resolve(ID3D11DeviceContext* Context, FRecord& Record);
-	private:
-		Microsoft::WRL::ComPtr<ID3D11Query> Disjoint, T0, T1;
-		bool bActive = false;
-		bool bEnded = false;
-	};
-
-	FGpuBracket& GetGpuBracket();
 #endif
 }
 

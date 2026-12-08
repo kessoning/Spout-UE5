@@ -77,10 +77,10 @@ public:
 	static void ClearPendingWork();
 
 	/**
-	 * Step 5 of the ordered teardown: releases the cached D3D11-on-12 back-buffer wraps.
+	 * Step 5 of the ordered teardown: releases each viewport source's shared slot and copy texture.
 	 *
 	 * Separate from DetachProducers because it must happen after the render-command flush, not
-	 * before it: the wraps are used by commands that may still be queued at detach time.
+	 * before it: they are used by commands that may still be queued at detach time.
 	 */
 	static void ReleaseNativeResources();
 

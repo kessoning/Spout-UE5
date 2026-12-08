@@ -4,10 +4,11 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 /**
- * Implements the Spout sender flow by copying UE D3D12 textures into shared DX11 textures
- * via D3D11-on-12, coordinating with the sender registry and D3D context.
+ * Implements the Spout sender flow: UE D3D12 textures reach shared DX11 textures through a shared slot
+ * copied on a native D3D11 device, coordinating with the sender registry and D3D context.
  */
 #include "SpoutSender.h"
+#include "SpoutSenderExtras.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "SpoutAsyncSend.h"
 #include "SpoutD3DContext.h"
@@ -43,7 +44,6 @@
 #include "Engine/Texture.h"
 #include "TextureResource.h"
 #include "Engine/TextureRenderTarget.h"
-#include "Misc/ScopeExit.h"
 
 // UE 5.8 changed FSlateRenderer::OnBackBufferReadyToPresent()'s second delegate parameter from
 // const FTextureRHIRef& to ISlateViewportProvider& (the back buffer is fetched from the provider).
@@ -76,7 +76,7 @@ bool SpoutAsyncSendRefusesSynchronousSend(FSpoutSharedSender& Entry)
 	++Entry.RefusedSynchronousSends;
 	if (Entry.RefusedSendLogThrottle.ShouldLog())
 	{
-		UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': a viewport send to a name whose render-target sender uses the asynchronous send (r.Spout.Dev.AsyncSend) was refused; ")
+		UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': a viewport send to a name whose render-target sender uses the asynchronous send was refused; ")
 			TEXT("one name is published by one source."), *Entry.Name.ToString());
 	}
 	return true;
@@ -168,7 +168,6 @@ namespace
 	}
 
 	bool EnsureSharedSenderTexture(FSpoutSharedSender& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context);
-	ComPtr<ID3D11Texture2D> GetWrappedResource(FSpoutSharedSender& Sender, ID3D12Resource* NativeResource, SpoutRHIState::EWrapState WrapState);
 
 	/** Game thread: the frame-rate cap of each name that has one (FSpoutSendOptions::MaxFrameRate). */
 	TMap<FName, FSpoutFramePacer>& FramePacers()
@@ -325,13 +324,15 @@ namespace
 		// TRefCountPtr, not ComPtr: ComPtr overloads operator& to return a ComPtrRef, which breaks
 		// UE container internals that take the address of an element (a hard compile error on UE 5.3).
 		TRefCountPtr<ID3D11Texture2D> SharedTexture;
+		/** What the frame carries for this name besides its texture; not captured means read when it is published. */
+		FSpoutSendExtras Extras;
 	};
 
 	/**
 	 * Copies SourceRHI into the shared texture of every named sender.
 	 *
-	 * All destinations share ONE state transition, ONE RHI flush and ONE D3D11-on-12 acquire scope
-	 * of the source, so N senders publishing the same source still cost a single source round trip.
+	 * All destinations share ONE state transition, ONE RHI submission and ONE fill of the source's
+	 * slot, so N senders publishing the same source still cost a single source round trip.
 	 * The per-destination part cannot be shared: each name has its own cross-process access mutex,
 	 * and the copy into a shared texture has to be submitted before that name's frame is announced.
 	 *
@@ -339,12 +340,6 @@ namespace
 	 * function running, the sender may have been closed or the whole session torn down; a name
 	 * carries none of that, a token carries all of it. Tokens are filtered here, before the source
 	 * is transitioned, so a fully cancelled batch also costs no GPU work.
-	 *
-	 * SourceWrapCache supplies the D3D11 wrap of the source. The viewport path passes its own cache
-	 * because the swap chain rotates through several back buffers and a per-sender single-entry cache
-	 * would re-wrap nearly every frame. The render-target path passes null and uses the sender's own
-	 * cache instead, which is keyed to that sender's source; it always sends exactly one name, so only
-	 * the first entry's cache is consulted.
 	 */
 #if SPOUT_WITH_INSTRUMENT
 	/**
@@ -370,14 +365,14 @@ namespace
 #endif
 
 	/**
-	 * The send on the shared-slot path (SpoutSharedSlot.h), used when the process latched it. Nothing of
-	 * Unreal's is wrapped for D3D11 and the D3D11-on-12 device is not used.
+	 * The synchronous send on the shared-slot path (SpoutSharedSlot.h): every viewport send, and a render-target send
+	 * whose asynchronous sender could not start. Nothing of Unreal's is opened on another device.
 	 *
 	 * Unreal's queue copies the source into the source's slot and signals the filled fence; the existing submission
 	 * call puts that on the GPU; the render thread waits, bounded and holding no access, until it is done. Then, one
 	 * name at a time and under that name's access, the native device copies the slot into the name's shared texture
 	 * and the render thread waits until that copy has finished (or a device was removed) before the frame is
-	 * announced and access released: completion precedes announcement and mutex release, as on the wrap path. A
+	 * announced and access released: completion precedes announcement and mutex release. A
 	 * timed-out fill publishes nothing this frame; its copy still runs and the next fill is ordered behind it on the
 	 * same queue.
 	 *
@@ -498,6 +493,8 @@ namespace
 				if (Result == ESpoutSlotCopy::Completed)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendPublishFrame);
+					// The data goes in before the frame is announced, so a receiver that sees the new frame finds it.
+					Destination.Entry->PublishExtras.BeforePublish(Destination.Entry->Name, Destination.Entry->GetUtf8Name(), Destination.Extras);
 					Destination.Entry->FrameSync.PublishFrame();
 					++Destination.Entry->SlotTransfers;
 					SPOUT_INSTRUMENT(if (bInstrument) { Rec.TPublish = SpoutInstrument::Now(); Rec.SenderFrame = Destination.Entry->FrameSync.GetLastObservedSenderFrame(); })
@@ -515,6 +512,11 @@ namespace
 			if ((SharedDesc.MiscFlags & D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX) != 0)
 			{
 				Slot.FlushKeyedRelease();
+			}
+			if (Result == ESpoutSlotCopy::Completed)
+			{
+				// Signalled only once the texture can be taken, so a receiver woken by it does not wait for access.
+				Destination.Entry->PublishExtras.AfterPublish(Destination.Entry->Name, Destination.Entry->GetUtf8Name(), Destination.Extras);
 			}
 			if (Result != ESpoutSlotCopy::Completed)
 			{
@@ -567,14 +569,13 @@ namespace
 	}
 
 	/**
-	 * The asynchronous send (r.Spout.Dev.AsyncSend, 1 by default; SpoutAsyncSend.h): a render-target send on the shared-slot path goes
-	 * to the entry's asynchronous sender. Returns false when the entry uses the synchronous send (the switch was off at
-	 * its first render-target send, or its asynchronous sender could not start), true otherwise: the send was handed
-	 * over (accepted or counted as not accepted) or its token is no longer current (nothing queued, as the synchronous
-	 * path does).
+	 * The asynchronous send (SpoutAsyncSend.h): a render-target send goes to the entry's asynchronous sender. Returns
+	 * false when the entry uses the synchronous send (its asynchronous sender could not start), true otherwise: the
+	 * send was handed over (accepted or counted as not accepted) or its token is no longer current (nothing queued, as
+	 * the synchronous path does).
 	 */
 	bool SendThroughAsyncStream(const FSpoutStreamToken& Token, const FTextureRHIRef& SourceRHI, FRHICommandListImmediate& RHICmdList, DXGI_FORMAT SharedFormat,
-		const FSpoutSendOrigin& Origin)
+		const SpoutRHIState::FCopyBracket& Bracket, const FSpoutSendOrigin& Origin)
 	{
 		TSharedPtr<FSpoutSharedSender> Sender;
 		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Sender = FSpoutSenderRegistry::Get().FindOrAdd(Token.Name, ESpoutType::Sender); }) || !Sender)
@@ -583,7 +584,7 @@ namespace
 		}
 		if (Sender->AsyncSendMode < 0)
 		{
-			Sender->AsyncSendMode = SpoutLimits::DevAsyncSend() ? 1 : 0;
+			Sender->AsyncSendMode = 1;
 		}
 		if (Sender->AsyncSendMode == 0)
 		{
@@ -599,7 +600,7 @@ namespace
 			if (!Stream)
 			{
 				Sender->AsyncSendMode = 0;
-				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the asynchronous send (r.Spout.Dev.AsyncSend) could not start (%s); this sender uses the synchronous send until it is closed."),
+				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the asynchronous send could not start (%s); this sender uses the synchronous send until it is closed."),
 					*Sender->Name.ToString(), *Why);
 				return false;
 			}
@@ -612,7 +613,7 @@ namespace
 		Identity.Height = static_cast<uint32>(SourceRHI->GetDesc().Extent.Y);
 		Identity.Format = SharedFormat;
 		Identity.PixelFormat = SourceRHI->GetFormat();
-		Stream->Send(Token, RHICmdList, SourceRHI, SpoutRHIState::GetCopyBracket(SpoutRHIState::EResourceRole::SenderRenderTarget), Identity, Origin);
+		Stream->Send(Token, RHICmdList, SourceRHI, Bracket, Identity, Origin);
 		// If a close removed the entry meanwhile, this is its last reference: its destructor stops the stream here,
 		// which resolves the frame just accepted (its fill is already dispatched) before the worker exits.
 		return true;
@@ -635,10 +636,10 @@ namespace
 		const FTextureRHIRef& SourceRHI,
 		bool bIsViewport,
 		FRHICommandListImmediate& RHICmdList,
-		FSpoutWrapCache* SourceWrapCache,
 		TUniquePtr<FSpoutSlotSend>* SourceSlot,
 		FSpoutSlotSend::FIdentity* SourceSlotRefusedFor,
-		const FSpoutSendOrigin& Origin = FSpoutSendOrigin())
+		const FSpoutSendOrigin& Origin = FSpoutSendOrigin(),
+		SpoutRHIState::EResourceRole SourceRole = SpoutRHIState::EResourceRole::SenderRenderTarget)
 	{
 		if (Tokens.Num() == 0 || !SourceRHI.IsValid())
 		{
@@ -737,14 +738,24 @@ namespace
 			return;
 		}
 
-		// The asynchronous send (r.Spout.Dev.AsyncSend, 1 by default): a render-target send of one name may go to the entry's
-		// asynchronous sender, which installs the texture and registration on its own worker. With the switch off and no
-		// asynchronous sender alive, nothing of this runs.
-		if (!bIsViewport && SpoutInterop::IsSharedSlot() && (SpoutLimits::DevAsyncSend() || FSpoutAsyncSendStream::GetLiveStreams() > 0))
+		// The asynchronous send: a render-target send of one name goes to the entry's asynchronous sender, which installs
+		// the texture and registration on its own worker. The viewport sends synchronously below.
+		// The whole state bracket comes from SpoutRHIState, so the access the source is transitioned
+		// into for the copy and the access it is left in afterwards cannot disagree.
+		//
+		// EntryBefore is Unknown for both ordinary source roles because neither resource's previous
+		// access is this plugin's to know: the viewport back buffer's access at broadcast time is not
+		// contractual across the supported engines, and a caller-supplied render target may last have
+		// been an RTV, a UAV or a copy destination. A media capture source is the exception, because
+		// the render graph has already put it in the copy state. See SpoutRHIState.h.
+		const SpoutRHIState::FCopyBracket Bracket = SpoutRHIState::GetCopyBracket(
+			bIsViewport ? SpoutRHIState::EResourceRole::ViewportBackBuffer : SourceRole);
+
+		if (!bIsViewport)
 		{
 			if (LiveTokens.Num() == 1)
 			{
-				if (SendThroughAsyncStream(LiveTokens[0], SourceRHI, RHICmdList, Format, Origin))
+				if (SendThroughAsyncStream(LiveTokens[0], SourceRHI, RHICmdList, Format, Bracket, Origin))
 				{
 					return;
 				}
@@ -756,7 +767,7 @@ namespace
 				// synchronous send below; the other names share that synchronous send.
 				LiveTokens.RemoveAll([&](const FSpoutStreamToken& Token)
 				{
-					return UsesAsyncSend(Token) && SendThroughAsyncStream(Token, SourceRHI, RHICmdList, Format, Origin);
+					return UsesAsyncSend(Token) && SendThroughAsyncStream(Token, SourceRHI, RHICmdList, Format, Bracket, Origin);
 				});
 				if (LiveTokens.Num() == 0)
 				{
@@ -766,9 +777,9 @@ namespace
 		}
 
 		// Resolve every destination BEFORE anything with a GPU cost. Shared-texture creation and
-		// Spout registration are device-level (free-threaded), so they stay outside
-		// D3D11ContextMutex — and doing them first means a batch with nothing publishable (a sender
-		// whose registration is failing, say) costs no state transition and no RHI flush at all.
+		// Spout registration are device-level (free-threaded), and doing them first means a batch
+		// with nothing publishable (a sender whose registration is failing, say) costs no state
+		// transition and no RHI flush at all.
 		TArray<FSpoutSendDestination, TInlineAllocator<4>> Destinations;
 
 		for (const FSpoutStreamToken& Token : LiveTokens)
@@ -784,7 +795,7 @@ namespace
 					return;
 				}
 
-				// The asynchronous send (r.Spout.Dev.AsyncSend): an entry whose asynchronous sender exists belongs to its worker
+				// The asynchronous send: an entry whose asynchronous sender exists belongs to its worker
 				// (shared texture, registration, access, announcement). A synchronous send to the same name (the viewport
 				// sender) is refused rather than run beside the worker. Render thread only, like AsyncSendMode.
 				if (SpoutAsyncSendRefusesSynchronousSend(*Sender))
@@ -817,6 +828,12 @@ namespace
 					FSpoutSendDestination Destination;
 					Destination.Entry = Sender;
 					Destination.SharedTexture = TRefCountPtr<ID3D11Texture2D>(SharedTexture.Get());
+					// The origin's extras were captured for a render target's single name; a batch of names reads
+					// each name's own when the frame is published.
+					if (LiveTokens.Num() == 1)
+					{
+						Destination.Extras = Origin.Extras;
+					}
 					Destinations.Add(MoveTemp(Destination));
 				}
 			});
@@ -829,162 +846,7 @@ namespace
 			return;
 		}
 
-		// The whole state bracket comes from SpoutRHIState, which is also what the wrap
-		// state below comes from, so the ERHIAccess the resource is transitioned into and the
-		// D3D12 state declared to CreateWrappedResource cannot disagree.
-		//
-		// EntryBefore is Unknown for both source roles because neither resource's previous access
-		// is this plugin's to know: the viewport back buffer's access at broadcast time is not
-		// contractual across UE 5.3-5.8, and a caller-supplied render target may last have been an
-		// RTV, a UAV or a copy destination. See SpoutRHIState.h.
-		//
-		// The flush acts on the RHI command list, not the D3D11 immediate context, so it is issued
-		// BEFORE taking D3D11ContextMutex — keeping the heavy RHI-thread flush out of the lock and
-		// matching the receiver path. It also has to precede AcquireWrappedResources, which
-		// requires the resource to already be in the state the wrap declared.
-		const SpoutRHIState::FCopyBracket Bracket = SpoutRHIState::GetCopyBracket(
-			bIsViewport
-				? SpoutRHIState::EResourceRole::ViewportBackBuffer
-				: SpoutRHIState::EResourceRole::SenderRenderTarget);
-
-		// Latched once per process (r.Spout.SharedSlotInterop): the shared-slot path wraps nothing of Unreal's.
-		if (SpoutInterop::IsSharedSlot())
-		{
-			SendThroughSharedSlot(Destinations, SourceRHI, bIsViewport, RHICmdList, Bracket, Format, SourceSlot, SourceSlotRefusedFor);
-			return;
-		}
-
-		// The wrap path below needs the D3D11-on-12 device (created only for this path).
-		if (!Context.GetImmediateContext() || !Context.GetD3D11On12Device())
-		{
-			return;
-		}
-
-		SPOUT_INSTRUMENT(
-			const bool bInstrument = SpoutInstrument::IsEnabled();
-			uint64 TDrain0 = 0, TDrain1 = 0, TWrap0 = 0, TWrap1 = 0;
-			TArray<SpoutInstrument::FRecord, TInlineAllocator<4>> Records;
-			if (bInstrument) SpoutInstrument::Calibrate(Context.GetD3D12CommandQueue());
-		)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendTransitionSubmit);
-			TransitionSpoutInteropTexture(RHICmdList, SourceRHI, Bracket.EntryBefore, Bracket.CopyAccess);
-			SPOUT_INSTRUMENT(if (bInstrument) TDrain0 = SpoutInstrument::Now();)
-			SubmitSpoutInteropTransitions(RHICmdList);
-			SPOUT_INSTRUMENT(if (bInstrument) TDrain1 = SpoutInstrument::Now();)
-		}
-
-		{
-			// D3D11 immediate context is not thread-safe; guard its usage (and the wrap caches it
-			// shares with the receiver path).
-			FScopeLock D3DLock(&Context.GetD3D11ContextMutex());
-
-			ComPtr<ID3D11Texture2D> WrappedSource;
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendWrapSource);
-				SPOUT_INSTRUMENT(if (bInstrument) TWrap0 = SpoutInstrument::Now();)
-				WrappedSource = SourceWrapCache
-					? SourceWrapCache->GetOrCreate(NativeRes, Bracket.WrapState)
-					: GetWrappedResource(*Destinations[0].Entry, NativeRes, Bracket.WrapState);
-				SPOUT_INSTRUMENT(if (bInstrument) TWrap1 = SpoutInstrument::Now();)
-			}
-
-			if (WrappedSource)
-			{
-				// One acquire/release scope covers every copy: the source is wrapped once and
-				// transitioned once no matter how many names publish it.
-				FScopedD3D11On12Acquire Acquire(WrappedSource.Get());
-				if (Acquire.IsValid() && Context.PrepareGpuCompletion())
-				{
-					for (const FSpoutSendDestination& Destination : Destinations)
-					{
-						// Take this name's cross-process access mutex around its copy, one name at
-						// a time. Never several at once: each destination is a different named
-						// mutex, and holding two of them would make the lock order depend on the
-						// order names happen to be queued in.
-						//
-						// The attempt waits at most r.Spout.AccessWaitMs for a peer to finish. A
-						// failed wait means a peer is still reading this texture. Skipping is
-						// the correct response -- overwriting it would tear the frame the peer is
-						// mid-read of -- and the scope owns nothing, so nothing is released.
-						SPOUT_INSTRUMENT(
-							FSendRecordScope RecScope(bInstrument, Records);
-							SpoutInstrument::FRecord& Rec = RecScope.Rec;
-							if (bInstrument)
-							{
-								if (Destination.Entry->InstrumentId < 0) Destination.Entry->InstrumentId = SpoutInstrument::RegisterStream(Destination.Entry->Name, bIsViewport ? TEXT("SV") : TEXT("S"));
-								Rec.Kind = TEXT('S');
-								Rec.Stream = Destination.Entry->InstrumentId;
-								Rec.FrameRT = GFrameCounterRenderThread;
-								Rec.TDrain0 = TDrain0; Rec.TDrain1 = TDrain1; Rec.TWrap0 = TWrap0; Rec.TWrap1 = TWrap1;
-								Rec.TAccess0 = SpoutInstrument::Now();
-							}
-						)
-						FSpoutTextureAccessScope Access(
-							Destination.Entry->FrameSync,
-							Destination.SharedTexture.GetReference());
-						SPOUT_INSTRUMENT(if (bInstrument) { Rec.TAcquire = SpoutInstrument::Now(); Rec.Acquired = Access.IsAcquired() ? 1 : 0; })
-
-						if (!Access.IsAcquired())
-						{
-							if (Destination.Entry->AccessLogThrottle.ShouldLog())
-							{
-								UE_LOG(LogSpoutPlugin, Warning,
-									TEXT("Spout sender '%s': shared-texture access was unavailable because a receiver still held it after waiting up to %u ms (r.Spout.AccessWaitMs), ")
-									TEXT("so this frame was skipped and not published. The next frame is published once the texture is free."),
-									*Destination.Entry->Name.ToString(), SpoutLimits::AccessWaitMs());
-							}
-							continue;
-						}
-
-						SPOUT_INSTRUMENT(if (bInstrument) SpoutInstrument::GetGpuBracket().Begin(Context.GetImmediateContext());)
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendCopyResource);
-							Context.GetImmediateContext()->CopyResource(
-								Destination.SharedTexture.GetReference(),
-								WrappedSource.Get());
-						}
-						SPOUT_INSTRUMENT(if (bInstrument) { SpoutInstrument::GetGpuBracket().End(Context.GetImmediateContext()); Rec.TCopyRec = SpoutInstrument::Now(); })
-
-						// Completion precedes announcement and mutex release. A submitted copy
-						// may still be running on the GPU when a foreign device starts reading.
-						const HRESULT CompletionResult = Context.WaitForGpuCompletion();
-						SPOUT_INSTRUMENT(if (bInstrument) { Rec.TGpuDone = SpoutInstrument::Now(); Rec.Hr = static_cast<int32>(CompletionResult); SpoutInstrument::GetGpuBracket().Resolve(Context.GetImmediateContext(), Rec); })
-						if (SUCCEEDED(CompletionResult))
-						{
-							TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendPublishFrame);
-							Destination.Entry->FrameSync.PublishFrame();
-							SPOUT_INSTRUMENT(if (bInstrument) { Rec.TPublish = SpoutInstrument::Now(); Rec.SenderFrame = Destination.Entry->FrameSync.GetLastObservedSenderFrame(); })
-						}
-					}
-				}
-			}
-		}
-
-		// Restore the source access state after the copy. Runs on every path once the resource has
-		// been transitioned (including when the wrap or the acquire fails) so UE's state tracking
-		// stays consistent.
-		//
-		// The declared previous state is the copy access, never Unknown: the transition above is
-		// what set it and no other code has touched the resource since.
-		//
-		// The viewport back buffer is restored to SRVGraphics, which is precisely what UE 5.3/5.4
-		// set before broadcasting — so this whole bracket is invisible to the engine, and the
-		// engine's own follow-up transition (SRVGraphics -> RTV for stereo) stays valid. Restoring
-		// it to Present would invalidate that transition's declared previous state. Render targets
-		// go back to SRVMask rather than SRVGraphics so a later compute-shader read does not trip
-		// RHI validation.
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendRestoreTransition);
-			TransitionSpoutInteropTexture(RHICmdList, SourceRHI, Bracket.CopyAccess, Bracket.ExitAfter);
-		}
-		SPOUT_INSTRUMENT(
-			if (bInstrument)
-			{
-				const uint64 TRestore = SpoutInstrument::Now();
-				for (SpoutInstrument::FRecord& R : Records) { R.TRestore = TRestore; SpoutInstrument::Push(R); }
-			}
-		)
+		SendThroughSharedSlot(Destinations, SourceRHI, bIsViewport, RHICmdList, Bracket, Format, SourceSlot, SourceSlotRefusedFor);
 	}
 
 	/**
@@ -1181,7 +1043,7 @@ namespace
 				FScopeLock Lock(&WindowMutex);
 				ConvertOptions.Remove(SpoutName);
 			}
-			if (OpenNames.Remove(SpoutName) > 0 && OpenNames.Num() == 0 && SpoutLimits::DevReleaseViewportTextures())
+			if (OpenNames.Remove(SpoutName) > 0 && OpenNames.Num() == 0)
 			{
 				// The producers are process-wide statics: the pointer outlives the command.
 				FSpoutViewportSender* Producer = this;
@@ -1195,14 +1057,13 @@ namespace
 
 		/**
 		 * Render thread, once this source has no sender left: releases what ReleaseNativeResources releases (the shared
-		 * slot, Game Viewport Only's copy texture, the back-buffer wraps). The slot is retired with its outstanding GPU
+		 * slot and Game Viewport Only's copy texture). The slot is retired with its outstanding GPU
 		 * work, never dropped. Behind every send already queued, and under the same locks as a send: the next send makes
 		 * them again.
 		 */
 		void ReleaseIdleResources()
 		{
 			check(IsInRenderingThread());
-			InvalidateBackBufferWraps();
 			FScopeLock SlotLock(&ViewportSlotMutex);
 			ViewportSlot.Reset();
 			ViewportSlotRefusedFor = FSpoutSlotSend::FIdentity();
@@ -1248,14 +1109,6 @@ namespace
 					// further callback can start.
 					RunDelegateMutationAndWait(UnsubscribeFromBackBuffer);
 #endif
-
-#if !SPOUT_BACKBUFFER_USES_VIEWPORT_PROVIDER
-					// The pre-resize subscription lives and dies with the producer, in
-					// this same ordered detach - but on the GAME thread, on every version. It is
-					// broadcast on the game thread, so it must not be marshalled to the rendering
-					// thread; on 5.3 this detach is asymmetric by design (see RegisterIfNeeded).
-					Renderer->OnPreResizeWindowBackBuffer().Remove(PreResizeHandle);
-#endif
 				}
 			}
 
@@ -1263,9 +1116,6 @@ namespace
 			// mutation that consumes it can still be running.
 			bDelegateRegistered = false;
 			BackBufferHandle.Reset();
-#if !SPOUT_BACKBUFFER_USES_VIEWPORT_PROVIDER
-			PreResizeHandle.Reset();
-#endif
 
 			// Never wait from inside the callback itself; that would be waiting on this thread.
 			if (IsInRenderingThread())
@@ -1302,15 +1152,9 @@ namespace
 			ConvertOptions.Reset();
 		}
 
-		/** Releases the cached back-buffer wraps. Must run after the render-command flush. */
+		/** Releases the viewport source's shared slot and copy texture. Must run after the render-command flush. */
 		void ReleaseNativeResources()
 		{
-			{
-				// The cache is otherwise touched only on the render thread under this mutex.
-				FSpoutD3DContext& Context = FSpoutD3DContext::Get();
-				FScopeLock D3DLock(&Context.GetD3D11ContextMutex());
-				BackBufferWrapCache.Reset();
-			}
 			{
 				// Retired with its outstanding GPU work, never dropped (SpoutSharedSlot.h).
 				FScopeLock SlotLock(&ViewportSlotMutex);
@@ -1392,30 +1236,6 @@ namespace
 			TransitionSpoutInteropTexture(RHICmdList, CropTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask);
 			TransitionSpoutInteropTexture(RHICmdList, BackBuffer, Bracket.CopyAccess, Bracket.ExitAfter);
 			return CropTexture;
-		}
-
-		/**
-		 * Drops every cached back-buffer wrap and drains their destruction, so no plugin-held
-		 * reference to the swap chain's buffers survives this call.
-		 *
-		 * IDXGISwapChain::ResizeBuffers refuses to run - fatally, DXGI_ERROR_INVALID_CALL - while
-		 * ANY reference to the old back buffers is alive, and every cached wrap keeps the
-		 * underlying ID3D12Resource alive. Resetting the cache releases the D3D11 wrappers, which
-		 * only QUEUES their destruction inside the D3D11-on-12 device; the Flush is what actually
-		 * drains it, so the D3D12 references are genuinely gone when this returns rather than
-		 * merely scheduled to go. No ReleaseWrappedResources call is needed here: wraps are only
-		 * ever acquired inside a copy's FScopedD3D11On12Acquire, whose destructor has already
-		 * returned them (and flushed the copy) before this can run on either of its call sites.
-		 */
-		void InvalidateBackBufferWraps()
-		{
-			FSpoutD3DContext& Context = FSpoutD3DContext::Get();
-			FScopeLock D3DLock(&Context.GetD3D11ContextMutex());
-			BackBufferWrapCache.Reset();
-			if (ID3D11DeviceContext* Immediate = Context.GetImmediateContext())
-			{
-				Immediate->Flush();
-			}
 		}
 
 	private:
@@ -1609,12 +1429,12 @@ namespace
 										SpoutSendConversion::ESource::Viewport, RHICmdList);
 									if (Output.IsValid())
 									{
-										SendTextureOnRenderThread(MakeArrayView(&Converted.Token, 1), Output, false, RHICmdList, nullptr, nullptr, nullptr);
+										SendTextureOnRenderThread(MakeArrayView(&Converted.Token, 1), Output, false, RHICmdList, nullptr, nullptr);
 									}
 								}
 							};
 							// Every queued sender publishes the same back buffer, so they share one
-							// transition, one flush and one acquire scope. Tokens that went stale
+							// transition, one submission and one slot fill. Tokens that went stale
 							// between the present and this command running are dropped inside.
 							SPOUT_INSTRUMENT(
 								const bool bInstrumentViewport = SpoutInstrument::IsEnabled();
@@ -1636,7 +1456,6 @@ namespace
 											Cropped,
 											false,
 											RHICmdList,
-											nullptr,
 											&ViewportSlot,
 											&ViewportSlotRefusedFor
 										);
@@ -1655,7 +1474,6 @@ namespace
 										BackBufferCopy,
 										true,
 										RHICmdList,
-										&BackBufferWrapCache,
 										&ViewportSlot,
 										&ViewportSlotRefusedFor
 									);
@@ -1671,29 +1489,8 @@ namespace
 									}
 								}
 							}
-							SPOUT_INSTRUMENT(
-								const uint64 TViewport1 = bInstrumentViewport ? SpoutInstrument::Now() : 0;
-								uint64 TViewport2 = TViewport1;
-							)
+							SPOUT_INSTRUMENT(const uint64 TViewport1 = bInstrumentViewport ? SpoutInstrument::Now() : 0;)
 
-#if SPOUT_BACKBUFFER_USES_VIEWPORT_PROVIDER
-							// UE 5.8: the ISlateViewportProvider refactor removed the
-							// Slate pre-resize delegates, so there is no release point before
-							// IDXGISwapChain::ResizeBuffers - and ResizeBuffers dies with
-							// DXGI_ERROR_INVALID_CALL while any cached wrap keeps a back buffer
-							// alive. The only correct design without a hook is to retain nothing
-							// across frames: this present's wrap is dropped, and its destruction
-							// drained, before the command returns. Costs one CreateWrappedResource
-							// per present plus this flush (the copy itself was already flushed by
-							// the acquire scope); the render-target send path keeps its per-sender
-							// caches and is unaffected. The shared-slot path holds no back buffer
-							// at all, so it has nothing to drop.
-							if (!SpoutInterop::IsSharedSlot())
-							{
-								InvalidateBackBufferWraps();
-							}
-							SPOUT_INSTRUMENT(if (bInstrumentViewport) TViewport2 = SpoutInstrument::Now();)
-#endif
 							SPOUT_INSTRUMENT(
 								if (bInstrumentViewport)
 								{
@@ -1703,8 +1500,6 @@ namespace
 									ViewportRecord.FrameRT = GFrameCounterRenderThread;
 									ViewportRecord.TDetect = TViewport0;
 									ViewportRecord.TRestore = TViewport1;
-									ViewportRecord.TWrap0 = TViewport1;
-									ViewportRecord.TWrap1 = TViewport2;
 									SpoutInstrument::Push(ViewportRecord);
 								}
 							)
@@ -1734,36 +1529,6 @@ namespace
 				return false;
 			}
 
-#if !SPOUT_BACKBUFFER_USES_VIEWPORT_PROVIDER
-			// UE 5.3-5.7 broadcast OnPreResizeWindowBackBuffer on the game thread from
-			// FSlateRHIRenderer::ConditionalResizeViewport, after FlushRenderingCommands() and
-			// immediately before RHIResizeViewport -> IDXGISwapChain::ResizeBuffers. It is the
-			// engine's designed release point for externally cached back-buffer references (the
-			// engine asserts the back buffer's own refcount right after the broadcast). Because
-			// the render thread is drained at that moment, no back-buffer callback or queued copy
-			// can be using the wraps, and the invalidation completes synchronously before the
-			// broadcast returns - which is exactly what ResizeBuffers needs. The delegate fires
-			// for every window; clearing on an unrelated window's resize merely costs one re-wrap
-			// at the next present, so no window filtering is attempted.
-			// (UE 5.8 removed these delegates in the ISlateViewportProvider refactor; its path
-			// never retains wraps across frames instead - see the send command below.)
-			//
-			// This subscription stays on the GAME thread on every version, including 5.3, and is
-			// deliberately not routed through RunDelegateMutationAndWait: OnPreResizeWindowBackBuffer
-			// is broadcast on the game thread, so game-thread Add/Remove is single-threaded use of a
-			// non-TS delegate - exactly what it is designed for. On 5.3 the detach path is therefore
-			// asymmetric on purpose: the back-buffer delegate is mutated on the rendering thread and
-			// this one on the game thread, because they are broadcast on different threads.
-			if (bDelegateRegistered && !PreResizeHandle.IsValid())
-			{
-				PreResizeHandle = Renderer->OnPreResizeWindowBackBuffer().AddLambda(
-					[this](void* /*ViewportRHIPtr*/)
-					{
-						InvalidateBackBufferWraps();
-					});
-			}
-#endif
-
 			return bDelegateRegistered;
 		}
 
@@ -1786,16 +1551,10 @@ namespace
 		std::atomic<int32> InFlightBroadcasts{0};
 
 		FDelegateHandle BackBufferHandle;
-		// Subscription to FSlateRenderer::OnPreResizeWindowBackBuffer, which exists on
-		// UE 5.3-5.7 only (5.8 removed it with the viewport-provider refactor). Registered and
-		// removed alongside BackBufferHandle; unused when the provider path is compiled.
-		FDelegateHandle PreResizeHandle;
 		// Whether the Slate back-buffer delegate is subscribed. Distinct from
 		// FSpoutSenderRegistration, which tracks whether Spout accepted a sender NAME; this is only
 		// about this object's hook into the renderer.
 		bool bDelegateRegistered = false;
-		// Wraps of the swap chain's back buffers. Render-thread only, under the D3D11 context mutex.
-		FSpoutWrapCache BackBufferWrapCache;
 		// The shared-slot path's slot for the viewport source, and the source identity it was last refused for.
 		// Used by the send command and released by ReleaseNativeResources, both under ViewportSlotMutex. Holds no
 		// back buffer: the back buffer is only the source of an RHI copy into it.
@@ -1892,18 +1651,13 @@ namespace
 			}
 			Sender.SharedTexture.Reset();
 			Sender.SharedHandle = nullptr;
-			Sender.CachedWrappedResource.Reset();
-			Sender.CachedNativeResource = nullptr;
 			Sender.Width = Width;
 			Sender.Height = Height;
 			Sender.SharedFormat = Format;
 
 			spoutDirectX* SpoutDX = Context.GetSpoutDirectX();
-			// The shared-slot path creates the texture peers open on its native device, where its copies run; the wrap
-			// path creates it on the D3D11-on-12 device. Either way it is an ordinary D3D11 shared texture to a peer.
-			ID3D11Device* D3D11Device = SpoutInterop::IsSharedSlot()
-				? static_cast<ID3D11Device*>(FSpoutAsyncDevice::Get().GetDevice())
-				: Context.GetD3D11Device();
+			// The texture peers open is created on the native device, where the copies into it run.
+			ID3D11Device* D3D11Device = FSpoutAsyncDevice::Get().GetDevice();
 			if (!SpoutDX || !D3D11Device)
 			{
 				if (Sender.RegistrationLogThrottle.ShouldLog())
@@ -1924,12 +1678,10 @@ namespace
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Spout_CreateSharedDX11Texture);
 				// The SDK is given the device only, and its source is not in this repository: whether it touches the
-				// device's immediate context is not known. The shared-slot path's native context is also used by the
-				// asynchronous receive's worker, so the call is made under that context's lock (entry lock first, then
-				// the context lock: the documented order, SpoutSharedSlot.h).
-				FCriticalSection* NativeContextMutex = SpoutInterop::IsSharedSlot() ? &FSpoutAsyncDevice::Get().GetContextMutex() : nullptr;
-				if (NativeContextMutex) NativeContextMutex->Lock();
-				ON_SCOPE_EXIT { if (NativeContextMutex) NativeContextMutex->Unlock(); };
+				// device's immediate context is not known. The native context is also used by the asynchronous workers,
+				// so the call is made under that context's lock (entry lock first, then the context lock: the documented
+				// order, SpoutSharedSlot.h).
+				FScopeLock NativeContextLock(&FSpoutAsyncDevice::Get().GetContextMutex());
 				bCreated = SpoutDX->CreateSharedDX11Texture(
 					D3D11Device,
 					Width,
@@ -2013,19 +1765,6 @@ namespace
 		Sender.NativeSuccess();
 		return true;
 	}
-
-	ComPtr<ID3D11Texture2D> GetWrappedResource(FSpoutSharedSender& Sender, ID3D12Resource* NativeResource, SpoutRHIState::EWrapState WrapState)
-	{
-		// Cache the wrapped resource per native D3D12 texture to avoid re-wrapping every frame.
-		FScopeLock SenderLock(&Sender.ResourceMutex);
-		if (Sender.CachedNativeResource != NativeResource || !Sender.CachedWrappedResource)
-		{
-			Sender.CachedWrappedResource = WrapD3D12Resource(NativeResource, WrapState);
-			Sender.CachedNativeResource = NativeResource;
-		}
-
-		return Sender.CachedWrappedResource;
-	}
 }
 
 bool FSpoutSender::IsFrameDue(FName SpoutName, float MaxFrameRate)
@@ -2078,7 +1817,10 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout sender '%s': its output options now %s the window's image, so the name is published again."),
 				*SpoutName.ToString(), bConverts ? TEXT("change") : TEXT("no longer change"));
+			// Publishing the name again is not closing it: the frame data set for it carries over.
+			const FSpoutSendExtras Kept = SpoutSenderExtras::Capture(SpoutName);
 			Close(SpoutName);
+			SpoutSenderExtras::Restore(SpoutName, Kept);
 		}
 		WholeWindowConversion().Add(SpoutName, bConverts);
 	}
@@ -2093,6 +1835,7 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 	{
 		return false;
 	}
+	SpoutSenderExtras::SetFrameSync(SpoutName, Options && Options->bSignalFrameSync);
 
 	// The frame-rate cap: a frame it skips is accepted with nothing queued, and receivers keep the last one. Checked
 	// once the source is known to be valid (so a refused source is refused on every frame) and counted once the frame
@@ -2161,6 +1904,8 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 	FSpoutSendOrigin Origin;
 	Origin.Tick = static_cast<int64>(GFrameCounter);
 	Origin.Qpc = FPlatformTime::Cycles64();
+	// The frame carries the data set before this call, whenever it is published.
+	Origin.Extras = SpoutSenderExtras::Capture(SpoutName);
 	// Output options that may convert travel with the command; the render thread decides from the source what they do.
 	TOptional<FSpoutSendOptions> ConvertOptions;
 	if (Options && SpoutSendConversion::MayConvert(*Options, SpoutSendConversion::ESource::RenderTarget))
@@ -2186,13 +1931,12 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 				}
 			}
 
-			// Single destination; the sender's own wrap cache is keyed to this source.
+			// Single destination: a render-target sender publishes exactly one name.
 			SendTextureOnRenderThread(
 				MakeArrayView(&Token, 1),
 				SourceRHI,
 				SendSource.bIsViewport,
 				RHICmdList,
-				nullptr,
 				nullptr,
 				nullptr,
 				Origin
@@ -2226,7 +1970,7 @@ bool FSpoutSender::SendBatchForTesting(TConstArrayView<FName> SpoutNames, UTextu
 		{
 			if (SendSource.Resource)
 			{
-				SendTextureOnRenderThread(Tokens, SendSource.Resource->GetRenderTargetTexture(), false, RHICmdList, nullptr, nullptr, nullptr);
+				SendTextureOnRenderThread(Tokens, SendSource.Resource->GetRenderTargetTexture(), false, RHICmdList, nullptr, nullptr);
 			}
 		});
 	return true;
@@ -2246,6 +1990,7 @@ void FSpoutSender::Close(FName SpoutName)
 	FramePacers().Remove(SpoutName);
 	WholeWindowConversion().Remove(SpoutName);
 	ConvertingNames().Remove(SpoutName);
+	SpoutSenderExtras::Forget(SpoutName);
 
 	// Drop the name from the viewport queue, so a closed viewport sender is not published again at
 	// the next present.
@@ -2277,6 +2022,7 @@ void FSpoutSender::ClearPendingWork()
 	FramePacers().Reset();
 	WholeWindowConversion().Reset();
 	ConvertingNames().Reset();
+	SpoutSenderExtras::Reset();
 }
 
 void FSpoutSender::ReleaseNativeResources()

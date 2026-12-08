@@ -3,9 +3,8 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 /**
- * Implements the asynchronous render-target sender (the default; r.Spout.Dev.AsyncSend 0 turns it off). See SpoutAsyncSend.h
- * for the design, the ownership rules and who waits, SpoutSendRing.h for the bookkeeping, and SpoutSharedSlot.h for
- * the slot, fence and retirement rules it reuses.
+ * Implements the asynchronous render-target sender. See SpoutAsyncSend.h for the design, the ownership rules and who
+ * waits, SpoutSendRing.h for the bookkeeping, and SpoutSharedSlot.h for the slot, fence and retirement rules it reuses.
  */
 #include "SpoutAsyncSend.h"
 
@@ -28,7 +27,6 @@
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "ID3D12DynamicRHI.h"
-#include "Misc/CoreDelegates.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RenderingThread.h"
 #include "RHICommandList.h"
@@ -88,16 +86,6 @@ namespace
 	TArray<TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>> GSendStreams;
 
 	FDelegateHandle GFlushEndHandle;
-	FDelegateHandle GEndFrameHandle;
-
-	/**
-	 * r.Spout.Dev.AsyncSend.DrainAfter 1: a fence on Unreal's device that Unreal's queue signals behind each frame's own
-	 * work. Created by the first stream, on the render thread; its values are counted on the render thread in the order
-	 * the frame-end commands run, so a send's "next frame end" is GFrameEndSignalled + 1. Render thread only, apart from
-	 * the module's shutdown.
-	 */
-	ComPtr<ID3D12Fence> GFrameEndFence;
-	uint64 GFrameEndSignalled = 0;
 
 #if SPOUT_WITH_TESTS
 	bool TakeHook(std::atomic<int32>& Counter)
@@ -344,13 +332,13 @@ namespace
 			FString Text;
 			if (!bHeaderWritten)
 			{
-				Text += FString::Printf(TEXT("# SpoutAsyncSendOutcomes/1 pid=%u qpcFrequency=%.0f openedQpc=%llu openedUtc=%s\n"),
+				Text += FString::Printf(TEXT("# SpoutAsyncSendOutcomes/2 pid=%u qpcFrequency=%.0f openedQpc=%llu openedUtc=%s\n"),
 					FPlatformProcess::GetCurrentProcessId(), 1.0 / FPlatformTime::GetSecondsPerCycle64(), FPlatformTime::Cycles64(),
 					*FDateTime::UtcNow().ToIso8601());
 				if (IFileManager::Get().FileSize(*Path) <= 0)
 				{
 					Text += TEXT("kind,stream,streamObject,set,frame,sendTick,sendQpc,renderFrame,acceptQpc,readyQpc,firstAttemptQpc,acquiredQpc,publishQpc,resolvedQpc,")
-						TEXT("outcome,attempts,failedAttempts,frameEndValue,frameEndFallback,detail\n");
+						TEXT("outcome,attempts,failedAttempts,detail\n");
 				}
 			}
 			for (const FString& L : Lines)
@@ -445,7 +433,7 @@ FSpoutAsyncSendStream::FSpoutAsyncSendStream(FSpoutSharedSender& InEntry, FInsta
 	CreatedAt = FPlatformTime::Seconds();
 	if (FSpoutSendOutcomeLog::Get().IsOn())
 	{
-		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("C,%s,%llu,0,0,-1,0,%llu,%llu,0,0,0,0,0,Created,0,0,0,0,"),
+		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("C,%s,%llu,0,0,-1,0,%llu,%llu,0,0,0,0,0,Created,0,0,"),
 			*LogName, StreamObject, static_cast<uint64>(GFrameCounterRenderThread), FPlatformTime::Cycles64()));
 	}
 }
@@ -483,9 +471,9 @@ bool FSpoutAsyncSendStream::ResolveLocked(uint64 Id, EOutcome Outcome)
 		{
 			// The detail column says when a flush or the stream's stop allowed the frame one attempt only.
 			const TCHAR* Limit = Frame.Limit == SpoutSendRing::ELimit::Stop ? TEXT("limit=stop") : Frame.Limit == SpoutSendRing::ELimit::Flush ? TEXT("limit=flush") : TEXT("");
-			FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("F,%s,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%s,%d,%d,%llu,%d,%s"),
+			FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("F,%s,%llu,%llu,%llu,%lld,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%llu,%s,%d,%d,%s"),
 				*LogName, StreamObject, Frame.SetGeneration, Id, T.Origin.Tick, T.Origin.Qpc, T.RenderFrame, T.AcceptQpc, T.ReadyQpc, T.FirstAttemptQpc,
-				T.AcquiredQpc, T.PublishQpc, ResolvedQpc, OutcomeName(Outcome), T.Attempts, Frame.FailedAttempts, Frame.FrameEndValue, T.bFrameEndFallback ? 1 : 0, Limit));
+				T.AcquiredQpc, T.PublishQpc, ResolvedQpc, OutcomeName(Outcome), T.Attempts, Frame.FailedAttempts, Limit));
 		}
 		Traces.RemoveAt(Index);
 	}
@@ -497,7 +485,7 @@ void FSpoutAsyncSendStream::NotAcceptedLocked(ENotAccepted Why, const FSpoutSend
 	Ring.NotAccepted(Why);
 	if (FSpoutSendOutcomeLog::Get().IsOn())
 	{
-		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("N,%s,%llu,0,0,%lld,%llu,%llu,%llu,0,0,0,0,0,NotAccepted%s,0,0,0,0,"),
+		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("N,%s,%llu,0,0,%lld,%llu,%llu,%llu,0,0,0,0,0,NotAccepted%s,0,0,"),
 			*LogName, StreamObject, Origin.Tick, Origin.Qpc, static_cast<uint64>(GFrameCounterRenderThread), FPlatformTime::Cycles64(), NotAcceptedName(Why)));
 	}
 }
@@ -537,17 +525,6 @@ bool FSpoutAsyncSendStream::Initialize(FString& OutWhy)
 		return false;
 	}
 #endif
-	if (!GFrameEndFence)
-	{
-		const HRESULT Result = SpoutNativeWork::CreateFencePair(false, GFrameEndFence, nullptr);
-		if (FAILED(Result) || !GFrameEndFence)
-		{
-			GFrameEndFence.Reset();
-			OutWhy = FString::Printf(TEXT("the frame-end fence could not be created (hr=0x%08x)"), static_cast<uint32>(Result));
-			return false;
-		}
-	}
-	FrameEndFence = GFrameEndFence;
 	WorkEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	ResolvedEvent = FPlatformProcess::GetSynchEventFromPool(false);
 	Thread = FRunnableThread::Create(this, *FString::Printf(TEXT("SpoutAsyncSend %s"), *Entry.Name.ToString()), 0, TPri_Normal);
@@ -716,16 +693,23 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 
 	// Unreal's copy of the source into the slot and the filled signal, on this thread's command list only.
 	FRHITexture* SlotTexture = Current->SlotTextures[Slot].GetReference();
-	SPOUT_D3D_DIAG_TRANSITION("asyncsend.source.to-copy", Source, Bracket.EntryBefore, Bracket.CopyAccess);
-	RHICmdList.Transition(FRHITransitionInfo(Source, Bracket.EntryBefore, Bracket.CopyAccess));
+	// A source the render graph already holds in the copy state is left exactly as the graph tracks it.
+	if (Bracket.EntryBefore != Bracket.CopyAccess)
+	{
+		SPOUT_D3D_DIAG_TRANSITION("asyncsend.source.to-copy", Source, Bracket.EntryBefore, Bracket.CopyAccess);
+		RHICmdList.Transition(FRHITransitionInfo(Source, Bracket.EntryBefore, Bracket.CopyAccess));
+	}
 	SPOUT_D3D_DIAG_TRANSITION("asyncsend.slot.to-copydest", SlotTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest);
 	RHICmdList.Transition(FRHITransitionInfo(SlotTexture, ERHIAccess::Unknown, ERHIAccess::CopyDest));
 	RHICmdList.CopyTexture(Source, SlotTexture, FRHICopyTextureInfo());
 #if SPOUT_WITH_TESTS
 	SpoutSlotTestHooks::OnSourceCopied(RHICmdList, Source);
 #endif
-	SPOUT_D3D_DIAG_TRANSITION("asyncsend.source.to-after", Source, Bracket.CopyAccess, Bracket.ExitAfter);
-	RHICmdList.Transition(FRHITransitionInfo(Source, Bracket.CopyAccess, Bracket.ExitAfter));
+	if (Bracket.CopyAccess != Bracket.ExitAfter)
+	{
+		SPOUT_D3D_DIAG_TRANSITION("asyncsend.source.to-after", Source, Bracket.CopyAccess, Bracket.ExitAfter);
+		RHICmdList.Transition(FRHITransitionInfo(Source, Bracket.CopyAccess, Bracket.ExitAfter));
+	}
 	SPOUT_D3D_DIAG_TRANSITION("asyncsend.slot.to-srv", SlotTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask);
 	RHICmdList.Transition(FRHITransitionInfo(SlotTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 	const uint64 FillValue = ++Current->FilledValue;
@@ -734,12 +718,10 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 	{
 		GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Filled.Get(), FillValue);
 	});
-	// The next frame-end signal after this send's command (DrainAfter 1); 0: drain after the fill.
-	const uint64 FrameEndValue = SpoutLimits::DevAsyncSendDrainAfter() == 1 ? GFrameEndSignalled + 1 : 0;
 	{
 		FScopeLock Lock(&StateMutex);
 		Current->Outstanding.QueueSignalQueued(FillValue);
-		const uint64 Id = Ring.Accept(Slot, FillValue, FrameEndValue, Now);
+		const uint64 Id = Ring.Accept(Slot, FillValue, Now);
 		ensureMsgf(Id != 0, TEXT("Spout %s: a fill was queued into a slot the asynchronous send's bookkeeping refused"), *What);
 		if (Id != 0)
 		{
@@ -874,44 +856,6 @@ void FSpoutAsyncSendStream::WaitForFill(const FWork& W)
 		return;
 	}
 
-	// r.Spout.Dev.AsyncSend.DrainAfter 1: drain behind the frame's own work, or after the fallback. A flush or stop
-	// ends the wait: their frames get one attempt at once.
-	if (W.Frame.FrameEndValue > 0 && FrameEndFence)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendFrameEndWait);
-		const double Until = FPlatformTime::Seconds() + FrameEndFallbackSeconds;
-		bool bReached = false;
-		for (;;)
-		{
-			const uint64 Done = FrameEndFence->GetCompletedValue();
-			if (SpoutSlotRules::Reached(Done, W.Frame.FrameEndValue))
-			{
-				bReached = true;
-				break;
-			}
-			{
-				FScopeLock Lock(&StateMutex);
-				const FRingFrame* F = Ring.Find(W.Frame.Id);
-				if (!F || F->bOneAttempt)
-				{
-					break;
-				}
-			}
-			if (FPlatformTime::Seconds() >= Until)
-			{
-				FScopeLock Lock(&StateMutex);
-				++FrameEndFallbacks;
-				if (FFrameTrace* T = FindTraceLocked(W.Frame.Id))
-				{
-					T->bFrameEndFallback = true;
-				}
-				break;
-			}
-			// A whole millisecond: shorter sleeps become SwitchToThread on Windows, a spin.
-			FPlatformProcess::SleepNoStats(0.001f);
-		}
-		static_cast<void>(bReached);
-	}
 	FScopeLock Lock(&StateMutex);
 	Ring.MarkReady(W.Frame.Id, FPlatformTime::Seconds());
 	if (FFrameTrace* T = FindTraceLocked(W.Frame.Id))
@@ -924,18 +868,17 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 {
 	const uint64 Id = W.Frame.Id;
 
-	// The supersession check: is a newer frame ready, that is its fill observed finished and, when it drains after the
-	// frame end, that frame end reached too? Fence reads outside the lock. Newer frames are not marked ready here: each
-	// goes through its own fill and frame-end wait when it becomes the oldest. The set (not a ComPtr: ComPtr breaks UE
-	// containers on 5.3) keeps the fence alive while it is read.
-	struct FNewer { TSharedPtr<FSet, ESPMode::ThreadSafe> Set; uint64 FillValue; uint64 FrameEndValue; };
+	// The supersession check: is a newer frame ready, that is its fill observed finished? Fence reads outside the lock.
+	// Newer frames are not marked ready here: each goes through its own fill wait when it becomes the oldest. The set
+	// (not a ComPtr: ComPtr breaks UE containers on 5.3) keeps the fence alive while it is read.
+	struct FNewer { TSharedPtr<FSet, ESPMode::ThreadSafe> Set; uint64 FillValue; };
 	TArray<FNewer, TInlineAllocator<8>> Newer;
 	{
 		FScopeLock Lock(&StateMutex);
 		for (const FRingFrame& F : Ring.GetFrames())
 		{
 			if (F.Id <= Id) continue;
-			Newer.Add({FindSetLocked(F.SetGeneration), F.FillValue, F.FrameEndValue});
+			Newer.Add({FindSetLocked(F.SetGeneration), F.FillValue});
 		}
 	}
 	bool bNewerReady = false;
@@ -943,8 +886,7 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	{
 		ID3D12Fence* Fence = N.Set ? N.Set->FilledFence.Get() : nullptr;
 		const bool bFilled = Fence && SpoutSlotRules::Reached(Fence->GetCompletedValue(), N.FillValue);
-		const bool bFrameEnded = N.FrameEndValue == 0 || !FrameEndFence || SpoutSlotRules::Reached(FrameEndFence->GetCompletedValue(), N.FrameEndValue);
-		bNewerReady |= bFilled && bFrameEnded;
+		bNewerReady |= bFilled;
 	}
 	EStep Next = EStep::Attempt;
 	{
@@ -1011,9 +953,20 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 	bool bAcquired = false;
 	bool bSubmitted = false;
 	bool bSignalled = false;
+	bool bPublished = false;
 	uint64 Value = 0;
 	ESpoutNativeProof Proven = ESpoutNativeProof::InTime;
 	double AcquiredAt = 0.0;
+	// What the frame carries besides its texture, captured when its send was queued. Its trace lives until the frame
+	// is resolved, which happens after this attempt.
+	FSpoutSendExtras Extras;
+	{
+		FScopeLock Lock(&StateMutex);
+		if (const FFrameTrace* T = FindTraceLocked(Id))
+		{
+			Extras = T->Origin.Extras;
+		}
+	}
 	{
 		FSpoutTextureAccessScope Access(Entry.FrameSync, Shared.GetReference());
 		bAcquired = Access.IsAcquired();
@@ -1058,9 +1011,12 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 				if (bSignalled && Proven != ESpoutNativeProof::Removed)
 				{
 					TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendPublishFrame);
+					// The data goes in before the frame is announced, so a receiver that sees the new frame finds it.
+					Entry.PublishExtras.BeforePublish(Entry.Name, Entry.GetUtf8Name(), Extras);
 					Entry.FrameSync.PublishFrame();
 					PublishQpc = FPlatformTime::Cycles64();
 					++Entry.SlotTransfers;
+					bPublished = true;
 				}
 			}
 		}
@@ -1079,6 +1035,11 @@ void FSpoutAsyncSendStream::WorkReady(const FWork& W)
 				Context->Flush();
 			}
 		}
+	}
+	// Signalled only once the texture can be taken, so a receiver woken by it does not wait for the access mutex.
+	if (bPublished)
+	{
+		Entry.PublishExtras.AfterPublish(Entry.Name, Entry.GetUtf8Name(), Extras);
 	}
 	const double Done = FPlatformTime::Seconds();
 
@@ -1306,35 +1267,6 @@ void FSpoutAsyncSendStream::WaitResolved(uint64 UpTo)
 	}
 }
 
-void FSpoutAsyncSendStream::ResolveOwed()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendResolveOwed);
-	uint64 UpTo = 0;
-	{
-		// A stream with frames owed has a running worker: it exits only once nothing is owed after a stop.
-		FScopeLock Lock(&StateMutex);
-		if (Ring.IsEmpty())
-		{
-			return;
-		}
-		UpTo = Ring.LimitToOneAttempt();
-	}
-	WorkEvent->Trigger();
-	// Bounded by the classes the worker waits for (the fill, one access attempt, the drain's proof): the drain's proof
-	// is the only unbounded one, as on the synchronous send.
-	for (;;)
-	{
-		{
-			FScopeLock Lock(&StateMutex);
-			if (Ring.ResolvedUpTo(UpTo))
-			{
-				return;
-			}
-		}
-		FPlatformProcess::SleepNoStats(0.001f);
-	}
-}
-
 void FSpoutAsyncSendStream::Stop()
 {
 	if (bStopped.exchange(true))
@@ -1385,16 +1317,16 @@ void FSpoutAsyncSendStream::Stop()
 			FScopeLock Lock(&StateMutex);
 			Untraced = Traces.Num();
 		}
-		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("S,%s,%llu,0,0,-1,0,0,0,0,0,0,0,%llu,Summary,%lld,%lld,0,0,")
+		FSpoutSendOutcomeLog::Get().Push(FString::Printf(TEXT("S,%s,%llu,0,0,-1,0,0,0,0,0,0,0,%llu,Summary,%lld,%lld,")
 			TEXT("accepted=%lld;published=%lld;superseded=%lld;accessAbandoned=%lld;failedFill=%lld;failedInstall=%lld;failedDrain=%lld;failedRemoved=%lld;inFlight=%lld;")
-			TEXT("notAcceptedNoSlot=%lld;notAcceptedStopping=%lld;notAcceptedBudget=%lld;notAcceptedUnpublishable=%lld;frameEndFallbacks=%lld;setsCreated=%lld;setsRetired=%lld;")
+			TEXT("notAcceptedNoSlot=%lld;notAcceptedStopping=%lld;notAcceptedBudget=%lld;notAcceptedUnpublishable=%lld;setsCreated=%lld;setsRetired=%lld;")
 			TEXT("ruleViolations=%lld;untracedFrames=%d;")
 			TEXT("flushPublished=%lld;flushSuperseded=%lld;flushAccessAbandoned=%lld;flushFailed=%lld;stopPublished=%lld;stopSuperseded=%lld;stopAccessAbandoned=%lld;stopFailed=%lld;failure=%s"),
 			*LogName, StreamObject, FPlatformTime::Cycles64(), S.Attempts, S.FailedAttempts,
 			S.Accepted, S.Published(), S.Superseded(), S.AccessAbandoned(), S.Outcomes[static_cast<int32>(EOutcome::FailedFill)],
 			S.Outcomes[static_cast<int32>(EOutcome::FailedInstall)], S.Outcomes[static_cast<int32>(EOutcome::FailedDrain)],
 			S.Outcomes[static_cast<int32>(EOutcome::FailedRemoved)], S.InFlight, S.NotAccepted[0], S.NotAccepted[1], S.NotAccepted[2], S.NotAccepted[3],
-			S.FrameEndFallbacks, S.SetsCreated, S.SetsRetired, S.RuleViolations, Untraced,
+			S.SetsCreated, S.SetsRetired, S.RuleViolations, Untraced,
 			S.FlushOutcomes[static_cast<int32>(EOutcome::Published)], S.FlushOutcomes[static_cast<int32>(EOutcome::Superseded)],
 			S.FlushOutcomes[static_cast<int32>(EOutcome::AccessAbandoned)], FSpoutAsyncSendStats::FailedIn(S.FlushOutcomes),
 			S.StopOutcomes[static_cast<int32>(EOutcome::Published)], S.StopOutcomes[static_cast<int32>(EOutcome::Superseded)],
@@ -1422,7 +1354,6 @@ FSpoutAsyncSendStats FSpoutAsyncSendStream::GetStats() const
 	S.Attempts = C.Attempts;
 	S.FailedAttempts = C.FailedAttempts;
 	S.RuleViolations = C.RuleViolations;
-	S.FrameEndFallbacks = FrameEndFallbacks;
 	S.SetsCreated = SetsCreated;
 	S.SetsRetired = SetsRetired;
 	S.PublishLatencyMsSum = PublishLatencyMsSum;
@@ -1444,14 +1375,14 @@ void FSpoutAsyncSendStream::LogSummary() const
 	const int64 P = S.Published();
 	UE_LOG(LogSpoutPlugin, Log,
 		TEXT("Spout %s: asynchronous send ended (%.1f s): accepted %lld = published %lld + superseded %lld + access abandoned %lld + failed %lld (fill %lld, install %lld, drain %lld, removed %lld) + in flight %lld; ")
-		TEXT("not accepted %lld (no slot %lld, stopping %lld, budget %lld, unpublishable %lld); access attempts %lld (failed %lld); frame-end fallbacks %lld; slot sets created %lld, retired %lld; ")
+		TEXT("not accepted %lld (no slot %lld, stopping %lld, budget %lld, unpublishable %lld); access attempts %lld (failed %lld); slot sets created %lld, retired %lld; ")
 		TEXT("publication latency mean %.2f ms, max %.2f ms; access wait mean %.2f ms, max %.2f ms; rule violations %lld. ")
 		TEXT("Of these, resolved while a flush allowed one attempt only: published %lld, superseded %lld, access abandoned %lld, failed %lld; while the stop did: published %lld, superseded %lld, access abandoned %lld, failed %lld."),
 		*What, FPlatformTime::Seconds() - CreatedAt, S.Accepted, P, S.Superseded(), S.AccessAbandoned(), S.Failed(),
 		S.Outcomes[static_cast<int32>(EOutcome::FailedFill)], S.Outcomes[static_cast<int32>(EOutcome::FailedInstall)],
 		S.Outcomes[static_cast<int32>(EOutcome::FailedDrain)], S.Outcomes[static_cast<int32>(EOutcome::FailedRemoved)], S.InFlight,
 		S.NotAccepted[0] + S.NotAccepted[1] + S.NotAccepted[2] + S.NotAccepted[3], S.NotAccepted[0], S.NotAccepted[1], S.NotAccepted[2], S.NotAccepted[3],
-		S.Attempts, S.FailedAttempts, S.FrameEndFallbacks, S.SetsCreated, S.SetsRetired,
+		S.Attempts, S.FailedAttempts, S.SetsCreated, S.SetsRetired,
 		P > 0 ? S.PublishLatencyMsSum / double(P) : 0.0, S.PublishLatencyMsMax, P > 0 ? S.AccessWaitMsSum / double(P) : 0.0, S.AccessWaitMsMax, S.RuleViolations,
 		S.FlushOutcomes[static_cast<int32>(EOutcome::Published)], S.FlushOutcomes[static_cast<int32>(EOutcome::Superseded)],
 		S.FlushOutcomes[static_cast<int32>(EOutcome::AccessAbandoned)], FSpoutAsyncSendStats::FailedIn(S.FlushOutcomes),
@@ -1476,15 +1407,6 @@ void FSpoutAsyncSendStream::ResolveAllOwed()
 			}
 		}
 	}
-	if (!SpoutLimits::DevResolveSendsTogether())
-	{
-		// As before: one sender after another.
-		for (const TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>& S : Live)
-		{
-			S->ResolveOwed();
-		}
-		return;
-	}
 	// Every sender's owed frames get their attempt first, so all workers run at once; the flush then waits about as long
 	// as the slowest sender, not the sum of them.
 	TArray<TPair<FSpoutAsyncSendStream*, uint64>, TInlineAllocator<8>> Owed;
@@ -1507,38 +1429,12 @@ void FSpoutAsyncSendStream::ResolveAllOwed()
 	}
 }
 
-void FSpoutAsyncSendStream::QueueFrameEndSignal()
-{
-	if (GLiveSendStreams.load() == 0)
-	{
-		return;
-	}
-	// Behind this frame's render commands (the scene and Slate were queued before OnEndFrame), ahead of the next.
-	ENQUEUE_RENDER_COMMAND(SpoutAsyncSendFrameEnd)([](FRHICommandListImmediate& RHICmdList)
-	{
-		if (!GFrameEndFence)
-		{
-			return;
-		}
-		const uint64 Value = ++GFrameEndSignalled;
-		const ComPtr<ID3D12Fence> Fence = GFrameEndFence;
-		RHICmdList.EnqueueLambda([Fence, Value](FRHICommandListImmediate& Cmd)
-		{
-			GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Fence.Get(), Value);
-		});
-	});
-}
-
 void FSpoutAsyncSendStream::RegisterHooks()
 {
 	check(IsInGameThread());
 	if (!GFlushEndHandle.IsValid())
 	{
 		GFlushEndHandle = FCoreRenderDelegates::OnFlushRenderingCommandsEnd.AddStatic(&FSpoutAsyncSendStream::ResolveAllOwed);
-	}
-	if (!GEndFrameHandle.IsValid())
-	{
-		GEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(&FSpoutAsyncSendStream::QueueFrameEndSignal);
 	}
 	// A path set before the module registered the variable (an ini file, the command line) does not call its delegate.
 #if SPOUT_WITH_DEV_SETTINGS
@@ -1556,33 +1452,9 @@ void FSpoutAsyncSendStream::UnregisterHooks()
 {
 	check(IsInGameThread());
 	FCoreRenderDelegates::OnFlushRenderingCommandsEnd.Remove(GFlushEndHandle);
-	FCoreDelegates::OnEndFrame.Remove(GEndFrameHandle);
 	GFlushEndHandle.Reset();
-	GEndFrameHandle.Reset();
 	// Every stream stopped during the module's shutdown and queued its summary: write everything and stop the writer.
 	FSpoutSendOutcomeLog::Get().Shutdown();
-	// Every stream is gone by now (the module's shutdown closed them and flushed rendering). The fence may still be
-	// signalled by Unreal's queue: it is released only once its last value is observed reached; otherwise it is kept
-	// for the rest of the process, never released early.
-	if (!GFrameEndFence)
-	{
-		return;
-	}
-	const uint64 Last = GFrameEndSignalled;
-	const double Until = FPlatformTime::Seconds() + 0.2;
-	while (!SpoutSlotRules::Reached(GFrameEndFence->GetCompletedValue(), Last) && FPlatformTime::Seconds() < Until)
-	{
-		FPlatformProcess::SleepNoStats(0.001f);
-	}
-	if (SpoutSlotRules::Reached(GFrameEndFence->GetCompletedValue(), Last))
-	{
-		GFrameEndFence.Reset();
-	}
-	else
-	{
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout: the asynchronous sender's frame-end fence is kept for the rest of the process: its last signal (%llu) is not observed reached."), Last);
-		static_cast<void>(GFrameEndFence.Detach()); // deliberately never released
-	}
 }
 
 bool SpoutGetAsyncSendStats(const FName& Name, FSpoutAsyncSendStats& Out)

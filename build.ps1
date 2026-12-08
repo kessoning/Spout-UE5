@@ -477,7 +477,7 @@ function Test-SourceDependencies
     {
         $filter = Get-Content -LiteralPath $filterPath -Raw
         # The Spout SDK lives under Source/ThirdParty (Fab layout), which BuildPlugin ships with Source by default.
-        foreach ($entry in @('/LICENSE', '/THIRD_PARTY_NOTICES.md', '/README.md'))
+        foreach ($entry in @('/LICENSE', '/THIRD_PARTY_NOTICES.md', '/README.md', '/Config/BaseSpoutPlugin.ini'))
         {
             if ($filter -notmatch [regex]::Escape($entry))
             {
@@ -749,8 +749,8 @@ function Test-ReleaseArchive
             [void] $problems.Add('missing Source/ThirdParty/Spout/include/')
         }
 
-        # Licensing and shipped documentation.
-        foreach ($required in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'Docs/BLUEPRINT_API.md', 'Docs/LIMITATIONS.md', 'Docs/RELEASE_READINESS.md', 'Docs/Manual/SpoutPlugin_User_Manual.pdf'))
+        # Licensing, shipped documentation and the redirects that keep assets saved with earlier versions loading.
+        foreach ($required in @('LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'Config/BaseSpoutPlugin.ini', 'Docs/BLUEPRINT_API.md', 'Docs/LIMITATIONS.md', 'Docs/RELEASE_READINESS.md', 'Docs/Manual/SpoutPlugin_User_Manual.pdf'))
         {
             if (-not (Test-Entry $entries $required))
             {

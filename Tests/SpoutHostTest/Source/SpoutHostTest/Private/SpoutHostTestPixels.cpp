@@ -89,7 +89,9 @@ namespace SpoutHostTest
 		// The receiver example receives the sender example's name by default (its Spout Name).
 		const FName SenderName(TEXT("UESpout_Test_Example")), ReceiverName(TEXT("UESpout_Test_Example"));
 		FSenderStruct Existing;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (USpoutBPFunctionLibrary::GetSenderInfo(SenderName,Existing) || USpoutBPFunctionLibrary::GetSenderInfo(ReceiverName,Existing))
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{ Error=TEXT("shipped example name already belongs to another sender; qualification cannot take it over"); return false; }
 		UClass* SenderClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample__C"));
 		UClass* ReceiverClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C"));
@@ -125,7 +127,9 @@ namespace SpoutHostTest
 		}
 		if (!FinishPeer(Reader,0.1)) { Error=TEXT("shipped sender Blueprint failed external pixel qualification"); return false; }
 		Sender->Destroy(); FlushRenderingCommands();
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (USpoutBPFunctionLibrary::GetSenderInfo(SenderName,Existing)) { Error=TEXT("shipped sender EndPlay did not close its published name"); return false; }
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FString EventPrefix=TEXT("SpoutExample_")+FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		const FString StopName=EventPrefix+TEXT("_Stop"), ReadyName=EventPrefix+TEXT("_Ready");
 		HANDLE Stop=CreateEventW(nullptr,true,false,*StopName), Ready=CreateEventW(nullptr,true,false,*ReadyName);
@@ -189,7 +193,7 @@ namespace SpoutHostTest
 		// Async Receive is on unless an instance turns it off. This spawned example keeps the class default, so its
 		// session must have asked for, and run, Async Receive.
 		const FSpoutStreamStatus ExampleStatus=USpoutBPFunctionLibrary::GetSpoutStreamStatus(ReceiverName,ESpoutType::Receiver);
-		const bool bExampleAsync=ExampleStatus.RequestedReceiveMode==ESpoutReceiveMode::AsyncBeta && ExampleStatus.EffectiveReceiveMode==ESpoutReceiveMode::AsyncBeta;
+		const bool bExampleAsync=ExampleStatus.RequestedReceiveMode==ESpoutReceiveMode::Async && ExampleStatus.EffectiveReceiveMode==ESpoutReceiveMode::Async;
 		if (FReport* Report=FReport::Get()) Report->SetField(TEXT("shippedReceiverDefaultAsyncReceive"),bExampleAsync?TEXT("true"):TEXT("false"));
 		if (!bExampleAsync) { Error=FString::Printf(TEXT("the shipped receiver example with its default setting did not run Async Receive (note '%s')"),*ExampleStatus.ReceiveModeNote); return false; }
 		Receiver->Destroy(); FlushRenderingCommands();
@@ -300,10 +304,10 @@ namespace SpoutHostTest
 				{
 					const auto Pixels=ReadPixels(Texture->GetResource(),Texture->GetSizeX(),Texture->GetSizeY());
 					const FSpoutStreamStatus Status=USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName(*Name),ESpoutType::Receiver);
-					bRequested &= Status.RequestedReceiveMode==ESpoutReceiveMode::AsyncBeta;
+					bRequested &= Status.RequestedReceiveMode==ESpoutReceiveMode::Async;
 					Note=Status.ReceiveModeNote;
 					NoteSamples+=Note.IsEmpty()?0:1;
-					if (Pixels.Num() && Pixels[0].A==255 && Status.EffectiveReceiveMode==ESpoutReceiveMode::AsyncBeta)
+					if (Pixels.Num() && Pixels[0].A==255 && Status.EffectiveReceiveMode==ESpoutReceiveMode::Async)
 					{
 						Match=Pixels==Pattern(Texture->GetSizeX(),Texture->GetSizeY(),Pixels[0].R);
 						if (!Match) break;

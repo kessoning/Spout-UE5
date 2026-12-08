@@ -17,6 +17,8 @@
 #include "SpoutLimits.h"
 #include "SpoutModule.h"
 #include "SpoutNativeWork.h"
+#include "SpoutReceiverExtras.h"
+#include "Containers/StringConv.h"
 #include "SpoutSharedSlot.h"
 #include "HAL/RunnableThread.h"
 #include "ID3D12DynamicRHI.h"
@@ -498,10 +500,10 @@ FSpoutAsyncStream::~FSpoutAsyncStream()
 		const FSpoutAsyncStats Stats = GetStats();
 		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': asynchronous receive ended (stream object %llu, %.1f s): %lld polls, %lld images published, %lld consumed, ")
 			TEXT("%lld replaced unread, %lld transfers skipped for no free slot, %lld accesses refused, %lld copies failed, %lld copies finished late (discarded), %lld rule violations; ")
-			TEXT("%lld render-thread waits for a copy in progress (%lld then delivered an image; %.1f ms in all); worker thread CPU time %.1f ms."),
+			TEXT("%lld render-thread waits for a copy in progress (%lld then delivered an image; %.1f ms in all); %lld wakes on the sender's frame sync; worker thread CPU time %.1f ms."),
 			*Name.ToString(), Generation, WorkerSeconds.load(), Stats.Polls, Stats.Published, Stats.Consumed, Stats.ReplacedUnread, Stats.NoFreeSlot, Stats.AccessRefused,
 			Stats.CopyFailed, Stats.CompletionTimeouts, Stats.RuleViolations, Stats.InFlightWaits, Stats.InFlightWaitsDelivered,
-			double(Stats.InFlightWaitMicroseconds) / 1000.0, double(WorkerCpu100ns.load()) / 10000.0);
+			double(Stats.InFlightWaitMicroseconds) / 1000.0, SyncWakes.load(), double(WorkerCpu100ns.load()) / 10000.0);
 	}
 	// The objects go to the retirement list with the fence values that prove their work finished: the worker's copies
 	// (written fence, or the event query after a failed signal) and the copies Unreal queued out of the slots (read
@@ -568,8 +570,59 @@ void FSpoutAsyncStream::Fail(const TCHAR* Why, HRESULT Result)
 	bFailed = true;
 }
 
+void FSpoutAsyncStream::RefreshSenderSync()
+{
+	const uint32 Version = SpoutReceiverExtras::GetSyncSettingsVersion();
+	if (Version != SyncSettingsSeen)
+	{
+		SyncSettingsSeen = Version;
+		bWantsSenderSync = SpoutReceiverExtras::WantsSenderSync(Name);
+		NextSyncOpenAttempt = 0.0;
+		if (!bWantsSenderSync)
+		{
+			SyncWaiter.Close();
+		}
+	}
+	if (bWantsSenderSync && !SyncWaiter.IsOpen())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now >= NextSyncOpenAttempt)
+		{
+			const FTCHARToUTF8 Utf8Name(*Name.ToString());
+			if (!SyncWaiter.TryOpen(Utf8Name.Get()))
+			{
+				// The sender has not created its event (it does not signal frame sync, or has not published yet).
+				NextSyncOpenAttempt = Now + SyncOpenRetrySeconds;
+			}
+		}
+	}
+}
+
 void FSpoutAsyncStream::WaitForNextPoll()
 {
+	RefreshSenderSync();
+	if (SyncWaiter.IsOpen())
+	{
+		const HANDLE Sync = static_cast<HANDLE>(SyncWaiter.GetHandle());
+		LARGE_INTEGER Due;
+		Due.QuadPart = -static_cast<int64>(SyncBackstopMicroseconds) * 10; // relative, in 100 ns
+		DWORD Woken = WAIT_TIMEOUT;
+		if (PollTimer && ::SetWaitableTimer(PollTimer, &Due, 0, nullptr, nullptr, false))
+		{
+			const HANDLE Handles[3] = { StopEvent, Sync, PollTimer };
+			Woken = ::WaitForMultipleObjects(3, Handles, false, 1 + SyncBackstopMicroseconds / 1000);
+		}
+		else
+		{
+			const HANDLE Handles[2] = { StopEvent, Sync };
+			Woken = ::WaitForMultipleObjects(2, Handles, false, FMath::Max(1, SyncBackstopMicroseconds / 1000));
+		}
+		if (Woken == WAIT_OBJECT_0 + 1)
+		{
+			++SyncWakes;
+		}
+		return;
+	}
 	if (PollTimer)
 	{
 		LARGE_INTEGER Due;
@@ -966,7 +1019,7 @@ bool FSpoutAsyncStream::ConsumeOnRenderThread(FRHICommandListImmediate& RHICmdLi
 		if (bInstrument)
 		{
 			// A wait for a copy in progress shows as the row's own length (tDetect to tRestore); the frame-wait columns
-			// belong to the synchronous receive's SpoutFrameWait and stay unset here.
+			// are not recorded by any path and stay unset here.
 			Rec.AsyncOutcome = bConsumed ? 0 : (Result == SpoutAsync::EConsume::Nothing ? 1 : 2);
 			if (bConsumed)
 			{

@@ -114,7 +114,7 @@ public:
 	 */
 	static bool Receive(const FName SpoutName, UMaterialInterface* InputMaterial, FName TextureParameterName, UMaterialInstanceDynamic*& OutMat, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget, ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto, bool bAsyncReceive = true,
 		const UObject* ManagedConsumer = nullptr, ESpoutReceiveResult* OutResult = nullptr, ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use);
-	// Removes the receiver's registry entry, releasing its opened shared texture and cached wraps.
+	// Removes the receiver's registry entry, releasing its opened shared texture and the textures it copies through.
 	static void Close(const FName SpoutName);
 
 	/**

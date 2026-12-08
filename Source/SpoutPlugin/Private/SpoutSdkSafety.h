@@ -118,9 +118,8 @@ public:
 			// Spout uses key zero for both acquire and release. WAIT_TIMEOUT is a
 			// nonnegative HRESULT, so SUCCEEDED would incorrectly grant ownership.
 			// The bound is spent polling zero-timeout acquires rather than passed to AcquireSync:
-			// on the plugin's D3D11-on-12 device (which shares the engine's graphics queue) a timed
-			// keyed acquire can deliver fewer frames than zero-timeout attempts while a peer holds
-			// the texture for long periods.
+			// a timed keyed acquire can deliver fewer frames than zero-timeout attempts while a peer
+			// holds the texture for long periods.
 			HRESULT Result = Keyed->AcquireSync(0, 0);
 			if (Result == static_cast<HRESULT>(WAIT_TIMEOUT) && TimeoutMs > 0)
 			{

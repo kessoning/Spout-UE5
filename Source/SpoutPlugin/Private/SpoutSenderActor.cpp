@@ -156,7 +156,8 @@ void ASpoutSenderActor::UpdateSending()
 	Settings.TextureRenderTarget = TextureRenderTarget;
 	Settings.bSendInEditor = bSendInEditor;
 	Settings.Options = SendOptions;
-	SenderDriver->Update(Settings, [this](FString& OutProblem) { return RenderCamera(OutProblem); });
+	Settings.bPublishCameraData = bPublishCameraData;
+	SenderDriver->Update(Settings, [this](FString& OutProblem, FSpoutCameraData* OutCameraData) { return RenderCamera(OutProblem, OutCameraData); });
 	if (!SenderDriver->IsClaimed())
 	{
 		// Not sending (stopped, refused, or yielded to Play): the camera's capture and render target are not kept.
@@ -164,7 +165,7 @@ void ASpoutSenderActor::UpdateSending()
 	}
 }
 
-UTextureRenderTarget2D* ASpoutSenderActor::RenderCamera(FString& OutProblem)
+UTextureRenderTarget2D* ASpoutSenderActor::RenderCamera(FString& OutProblem, FSpoutCameraData* OutCameraData)
 {
 	UCameraComponent* CameraComponent = SpoutCameraCapture::FindCamera(Camera);
 	if (!CameraComponent)
@@ -186,7 +187,7 @@ UTextureRenderTarget2D* ASpoutSenderActor::RenderCamera(FString& OutProblem)
 	CameraCapture->HiddenActors = CameraHiddenActors;
 	CameraCapture->PrimitiveRenderMode = CameraShowOnlyActors.Num() > 0
 		? ESceneCapturePrimitiveRenderMode::PRM_UseShowOnlyList : ESceneCapturePrimitiveRenderMode::PRM_RenderScenePrimitives;
-	return SpoutCameraCapture::Render(*CameraCapture, CameraTarget, this, CameraComponent, CameraResolution, bMatchCameraAspectRatio, OutProblem);
+	return SpoutCameraCapture::Render(*CameraCapture, CameraTarget, this, CameraComponent, CameraResolution, bMatchCameraAspectRatio, OutProblem, OutCameraData);
 }
 
 void ASpoutSenderActor::ReleaseCamera()

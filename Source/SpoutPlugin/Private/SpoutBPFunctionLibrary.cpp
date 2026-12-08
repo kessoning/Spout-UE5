@@ -11,6 +11,7 @@
 #include "SpoutModule.h"
 
 #include "SpoutActorSupport.h"
+#include "SpoutCameraRecord.h"
 #include "SpoutGpu.h"
 #include "Misc/Paths.h"
 
@@ -18,8 +19,10 @@
 #include "SpoutFormatPolicy.h"
 #include "SpoutLogThrottle.h"
 #include "SpoutReceiver.h"
+#include "SpoutReceiverExtras.h"
 #include "SpoutReceiverOwnership.h"
 #include "SpoutSender.h"
+#include "SpoutSenderExtras.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSession.h"
 #include "SpoutSubsystem.h"
@@ -59,6 +62,7 @@ namespace
 		virtual void ClearPendingWork() override
 		{
 			FSpoutSender::ClearPendingWork();
+			SpoutReceiverExtras::Reset();
 		}
 
 		virtual void FlushRenderingWork() override
@@ -95,8 +99,6 @@ void USpoutBPFunctionLibrary::EnsureSpoutInitialized()
 	// Public entry points and UObject work are game-thread only.
 	if (!FSpoutSession::Get().IsRunning()) return;
 	FSpoutD3DContext::Get().InitializeIfNeeded();
-	// The interop path is latched at the first initialization; a later setting change is reported, not applied.
-	SpoutInterop::NoteSettingChange();
 	// Retired shared-slot objects whose GPU work has finished are released here as well as on the render thread.
 	FSpoutGpuRetirement::Get().Poll();
 }
@@ -199,6 +201,40 @@ void USpoutBPFunctionLibrary::CloseSender(FName SpoutName)
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return;
 	FSpoutSender::Close(SpoutName);
+}
+
+bool USpoutBPFunctionLibrary::SetSpoutFrameData(FName SpoutName, const FString& Text, int32 BufferSize)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return false;
+	const SpoutSenderExtras::ESetFrameDataResult Result = SpoutSenderExtras::SetFrameData(SpoutName, Text, BufferSize);
+	if (Result == SpoutSenderExtras::ESetFrameDataResult::TooLarge)
+	{
+		static FSpoutLogThrottle Throttle;
+		if (Throttle.ShouldLog())
+		{
+			UE_LOG(LogSpoutPlugin, Warning, TEXT("Set Spout Frame Data '%s': the text takes more than its buffer of %d bytes, so it was not set. Raise Buffer Size."),
+				*SpoutName.ToString(), SpoutSenderExtras::ResolveCapacity(BufferSize));
+		}
+	}
+	return Result == SpoutSenderExtras::ESetFrameDataResult::Set;
+}
+
+bool USpoutBPFunctionLibrary::GetSpoutFrameData(FName SpoutName, FString& Text)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) { Text.Reset(); return false; }
+	return SpoutReceiverExtras::GetFrameData(SpoutName, Text);
+}
+
+bool USpoutBPFunctionLibrary::GetSpoutCameraData(FName SpoutName, FSpoutCameraData& CameraData)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return false;
+	FString Text;
+	return SpoutReceiverExtras::GetFrameData(SpoutName, Text) && SpoutCameraRecord::FromJson(Text, CameraData);
+}
+
+bool USpoutBPFunctionLibrary::ParseSpoutCameraData(const FString& Text, FSpoutCameraData& CameraData)
+{
+	return SpoutCameraRecord::FromJson(Text, CameraData);
 }
 
 bool USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial,
@@ -481,27 +517,22 @@ bool USpoutBPFunctionLibrary::GetSenderInfo(FName SpoutName, FSenderStruct& OutS
 
 void USpoutBPFunctionLibrary::GetMaxSenders(int32& Max)
 {
-	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return;
-	// Initialize before anything can fail: leaving the caller's previous value in place would make
-	// a failed query indistinguishable from a successful one. Zero is not a valid limit, so it
-	// unambiguously means "could not be read".
-	Max = 0;
+	Max = GetMaxSpoutSenders();
+}
 
+int32 USpoutBPFunctionLibrary::GetMaxSpoutSenders()
+{
+	// Zero is not a valid limit, so it unambiguously means "could not be read".
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return 0;
 	EnsureSpoutInitialized();
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 	if (spoutSenderNames* SenderNames = Context.GetSenderNames())
 	{
 		// Spout registry uses global state; protect access.
 		FScopeLock SpoutLock(&Context.GetSpoutMutex());
-		Max = SenderNames->GetMaxSenders();
+		return SenderNames->GetMaxSenders();
 	}
-}
-
-int32 USpoutBPFunctionLibrary::GetMaxSpoutSenders()
-{
-	int32 Max = 0;
-	GetMaxSenders(Max);
-	return Max;
+	return 0;
 }
 
 bool USpoutBPFunctionLibrary::ListSpoutSenders(TArray<FSpoutSenderInfo>& Senders)
@@ -510,7 +541,10 @@ bool USpoutBPFunctionLibrary::ListSpoutSenders(TArray<FSpoutSenderInfo>& Senders
 	Senders.Reset();
 	// The validated enumeration of Spout Info: names, sizes and handles that vanished or failed validation are skipped.
 	TArray<FSenderStruct> Listed;
-	if (!SpoutInfo(Listed))
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	const bool bListed = SpoutInfo(Listed);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (!bListed)
 	{
 		return false;
 	}
@@ -571,7 +605,7 @@ FSpoutReceiverSessionInfo USpoutBPFunctionLibrary::GetSpoutReceiverSessionInfo(F
 	FSpoutReceiverSessionInfo Info;
 	const FSpoutReceiverSessionState State = FSpoutReceiver::GetSessionState(SpoutName);
 	Info.bSessionOpen = State.bExists;
-	Info.ReceiveMode = State.bReceiveModeEstablished && State.bAsyncReceive ? ESpoutReceiveMode::AsyncBeta : ESpoutReceiveMode::Synchronous;
+	Info.ReceiveMode = State.bReceiveModeEstablished && State.bAsyncReceive ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
 	Info.ColorSpace = State.bColorSpaceEstablished ? State.ColorSpace : ESpoutColorSpace::Auto;
 	Info.Alpha = State.bAlphaEstablished ? State.Alpha : ESpoutReceiveAlpha::Use;
 	Info.ReceiverActors = State.ManagedConsumers;
@@ -584,6 +618,12 @@ FSpoutReceiverSessionInfo USpoutBPFunctionLibrary::GetSpoutReceiverSessionInfo(F
 		Info.LastResultText = FSpoutReceiver::DescribeResult(Last);
 	}
 	return Info;
+}
+
+void USpoutBPFunctionLibrary::SetSpoutReceiverWaitForSenderSync(FName SpoutName, bool bWait)
+{
+	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return;
+	SpoutReceiverExtras::SetWaitForSenderSync(SpoutName, bWait);
 }
 
 FSpoutStreamStatus USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName SpoutName, ESpoutType Type)
@@ -601,8 +641,8 @@ FSpoutStreamStatus USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName SpoutName
 			// The request is the session's (game thread); the effective path is what the render thread last used.
 			// A requested mode is never reported as effective on its own: until the worker runs, it is synchronous.
 			const bool bRequested = Entry->bReceiveModeEstablished && Entry->bAsyncReceiveRequested;
-			Result.RequestedReceiveMode = bRequested ? ESpoutReceiveMode::AsyncBeta : ESpoutReceiveMode::Synchronous;
-			Result.EffectiveReceiveMode = Entry->bAsyncReceiveActive.load() ? ESpoutReceiveMode::AsyncBeta : ESpoutReceiveMode::Synchronous;
+			Result.RequestedReceiveMode = bRequested ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
+			Result.EffectiveReceiveMode = Entry->bAsyncReceiveActive.load() ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
 			Result.ReceiveModeNote = bRequested ? Entry->GetAsyncReceiveNote() : FString();
 			// Frames delivered by Async Receive count as received copies too (FrameSync counts the synchronous ones).
 			Result.FramesSubmitted += Entry->AsyncDeliveredFrames.load();

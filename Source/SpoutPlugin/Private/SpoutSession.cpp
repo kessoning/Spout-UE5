@@ -280,7 +280,7 @@ namespace SpoutLifecycle
 		//   flush would guarantee nothing.
 		//
 		//   Flushing before releasing native resources, so no render command is still holding a
-		//   shared texture, a staging texture or a D3D11-on-12 wrap when it is destroyed.
+		//   shared texture, a staging texture or a shared slot when it is destroyed.
 		//
 		//   Releasing managed UObject ownership last, so the textures outlive every render command
 		//   that captured their RHI resources and are then reclaimed by ordinary GC.

@@ -26,8 +26,9 @@
 #include "SpoutSenderActor.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSettings.h"
-#include "SpoutTestExpectations.h"
+#include "SpoutSyncEvent.h"
 #include "Camera/CameraActor.h"
+#include "Containers/StringConv.h"
 #include "Camera/CameraComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -289,7 +290,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendOptionsDefaults, "SpoutPlugin.SendOpt
 bool FSpoutSendOptionsDefaults::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Defaults"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(32, 16, PF_B8G8R8A8, true));
 	const TArray<FColor> Colors = Pattern(32, 16);
@@ -321,7 +321,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendOptionsAlpha, "SpoutPlugin.SendOption
 bool FSpoutSendOptionsAlpha::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(32, 16, PF_R8G8B8A8, true));
 	const TArray<FColor> Colors = Pattern(32, 16);
 	Upload(Source.Get(), Pack8(Colors, PF_R8G8B8A8), 4);
@@ -362,8 +361,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendOptionsColor, "SpoutPlugin.SendOption
 bool FSpoutSendOptionsColor::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
-
 	// 16-bit float linear values published as 8-bit: the exact sRGB encode, clamped to 0-1.
 	{
 		const TArray<float> Values = { 0.0f, 0.001f, 0.0031308f, 0.01f, 0.05f, 0.1f, 0.2140f, 0.5f, 0.8f, 1.0f, 1.5f, -0.1f, 0.25f, 0.75f, 0.9f, 0.002f };
@@ -464,7 +461,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendOptionsSize, "SpoutPlugin.SendOptions
 bool FSpoutSendOptionsSize::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	const int32 W = 64, H = 32;
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(W, H, PF_B8G8R8A8, true));
 	const TArray<FColor> Colors = Pattern(W, H);
@@ -543,7 +539,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendOptionsCap, "SpoutPlugin.SendOptions.
 bool FSpoutSendOptionsCap::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Cap"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(16, 16, PF_B8G8R8A8, true));
 	FSpoutSendOptions Options;
@@ -577,11 +572,55 @@ bool FSpoutSendOptionsCap::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSendFrameDataAndSync, "SpoutPlugin.SendOptions.FrameDataAndFrameSyncTravelWithFrames", SPOUT_OPTIONS_FLAGS)
+bool FSpoutSendFrameDataAndSync::RunTest(const FString&)
+{
+	using namespace SpoutSendOptionsTests;
+	const FName Name = SpoutSendOptionsTests::UniqueName(TEXT("Data"));
+	const FTCHARToUTF8 Utf8(*Name.ToString());
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(16, 16, PF_B8G8R8A8, true));
+	FString Text;
+
+	TestTrue(TEXT("frame data is set"), USpoutBPFunctionLibrary::SetSpoutFrameData(Name, TEXT("{\"frame\":1}")));
+	FSpoutSendOptions Options;
+	Options.bSignalFrameSync = true;
+	TestTrue(TEXT("a frame is sent"), SendWith(Name, Source.Get(), Options));
+	TestTrue(TEXT("the receiving side reads the frame data"), USpoutBPFunctionLibrary::GetSpoutFrameData(Name, Text));
+	TestEqual(TEXT("as it was set"), Text, FString(TEXT("{\"frame\":1}")));
+
+	FSpoutSyncEventWaiter Waiter;
+	if (TestTrue(TEXT("the sender created its frame sync event"), Waiter.TryOpen(Utf8.Get())))
+	{
+		Waiter.Wait(0);
+		USpoutBPFunctionLibrary::SetSpoutFrameData(Name, TEXT("{\"frame\":2}"));
+		TestTrue(TEXT("the next frame is sent"), SendWith(Name, Source.Get(), Options));
+		TestTrue(TEXT("and signals frame sync"), Waiter.Wait(1000));
+		USpoutBPFunctionLibrary::GetSpoutFrameData(Name, Text);
+		TestEqual(TEXT("with its own frame data"), Text, FString(TEXT("{\"frame\":2}")));
+
+		Options.bSignalFrameSync = false;
+		TestTrue(TEXT("a frame without the option is sent"), SendWith(Name, Source.Get(), Options));
+		TestFalse(TEXT("and does not signal"), Waiter.Wait(0));
+		Waiter.Close();
+	}
+
+	AddExpectedMessage(TEXT("longer than its buffer"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestFalse(TEXT("a text longer than its buffer is refused"), USpoutBPFunctionLibrary::SetSpoutFrameData(Name, FString::ChrN(100, TEXT('a')), 64));
+
+	USpoutBPFunctionLibrary::CloseSender(Name);
+	FlushRenderingCommands();
+	// The receiving side re-checks the sender at most twice a second.
+	FPlatformProcess::Sleep(0.6f);
+	TestFalse(TEXT("a closed sender has no frame data"), USpoutBPFunctionLibrary::GetSpoutFrameData(Name, Text));
+	TestTrue(TEXT("and gives an empty text"), Text.IsEmpty());
+	TestFalse(TEXT("and no frame sync event"), Waiter.TryOpen(Utf8.Get()));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutReceiveAlpha, "SpoutPlugin.SendOptions.ReceiveAlphaIgnoreInvertAndSessionRule", SPOUT_OPTIONS_FLAGS)
 bool FSpoutReceiveAlpha::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	AddExpectedMessage(TEXT("refused a receive asking for Alpha"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const int32 W = 32, H = 8;
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(W, H, PF_B8G8R8A8, true));
@@ -645,7 +684,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutCameraSenders, "SpoutPlugin.SendOptions.C
 bool FSpoutCameraSenders::RunTest(const FString&)
 {
 	using namespace SpoutSendOptionsTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	AddExpectedMessage(TEXT("World has no context"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	AddExpectedMessage(TEXT("no Camera is set"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	FScopedEditorWorld Editor;
@@ -653,6 +691,8 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 	ACameraActor* CameraActor = Editor.World->SpawnActor<ACameraActor>();
 	if (!TestNotNull(TEXT("camera placed"), CameraActor)) return false;
 	CameraActor->GetCameraComponent()->SetAspectRatio(2.0f);
+	// Away from the origin, so the published camera data is checked against values that are not defaults.
+	CameraActor->SetActorLocationAndRotation(FVector(120.0, -340.0, 560.0), FRotator(-15.0, 30.0, 0.0));
 
 	// The component on the camera: 400 wide at the camera's 2:1, 8-bit.
 	{
@@ -661,6 +701,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 		Component->SpoutName = Name;
 		Component->Resolution = FIntPoint(400, 300);
 		Component->bSendInEditor = true;
+		Component->bPublishCameraData = true;
 		Component->RegisterComponent();
 		for (int32 Tick = 0; Tick < 3; ++Tick)
 		{
@@ -672,6 +713,27 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 		TestTrue(TEXT("component: as 8-bit"), Sender && Sender->SharedFormat == DXGI_FORMAT_B8G8R8A8_UNORM);
 		TestTrue(TEXT("component: its render target is 16-bit float"), Component->GetCameraRenderTarget() && Component->GetCameraRenderTarget()->GetFormat() == PF_FloatRGBA);
 		TestTrue(TEXT("component: Status says it sends ") + Component->Status, Component->Status.StartsWith(TEXT("Sending")));
+
+		// Publish Camera Data: the receiving side reads the view each frame was rendered with.
+		{
+			const UCameraComponent* Lens = CameraActor->GetCameraComponent();
+			FSpoutCameraData CameraData;
+			TestTrue(TEXT("camera data: the receiving side reads it"), USpoutBPFunctionLibrary::GetSpoutCameraData(Name, CameraData));
+			TestTrue(TEXT("camera data: the rendered size, 400x200"), CameraData.Width == 400 && CameraData.Height == 200);
+			TestTrue(TEXT("camera data: the camera's field of view"), FMath::IsNearlyEqual(CameraData.FieldOfView, Lens->FieldOfView, 0.001f));
+			TestTrue(TEXT("camera data: the camera's location"), CameraData.Location.Equals(Lens->GetComponentLocation(), 0.01));
+			TestTrue(TEXT("camera data: the camera's rotation"), CameraData.Rotation.Equals(Lens->GetComponentRotation(), 0.001));
+			TestTrue(TEXT("camera data: perspective, stamped with a frame number"), !CameraData.bOrthographic && CameraData.Frame > 0);
+
+			// Turning the option off clears the record with the next frame, so it never describes later frames.
+			Component->bPublishCameraData = false;
+			Component->TickComponent(1.f / 60.f, LEVELTICK_All, nullptr);
+			FlushRenderingCommands();
+			FString Text;
+			USpoutBPFunctionLibrary::GetSpoutFrameData(Name, Text);
+			TestTrue(TEXT("camera data off: the frame data is empty"), Text.IsEmpty());
+			TestFalse(TEXT("camera data off: no camera data"), USpoutBPFunctionLibrary::GetSpoutCameraData(Name, CameraData));
+		}
 
 		// The editor registers a component again on each property edit: the stream goes on.
 		const int64 BeforeReregister = USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Sender).FramesSubmitted;

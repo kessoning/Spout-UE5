@@ -209,8 +209,8 @@ namespace SpoutD3DDiag
 			static_cast<uint64>(reinterpret_cast<UPTRINT>(Texture->GetNativeResource())), static_cast<uint32>(Before), static_cast<uint32>(After));
 	}
 
-	// An engine-only reference: observe the editor for five seconds without creating
-	// either Spout interop device or running a transfer. It does not change rendering
+	// An engine-only reference: observe the editor for five seconds without initializing
+	// Spout interop, creating its native device or running a transfer. It does not change rendering
 	// settings or filter any message, and is absent from ordinary plugin builds.
 	void RunEngineOnly()
 	{
@@ -251,7 +251,6 @@ namespace
 	double GStarted = 0.0;
 	int64 GCanary = 0;
 	std::atomic<int64> GBySeverity[5];
-	std::atomic<int64> GWrapReflection{0};
 	/** Callbacks that have entered and not yet returned; the summary waits for 0 after unregistering. */
 	std::atomic<int32> GInFlight{0};
 	FCriticalSection GIdMutex;
@@ -269,10 +268,6 @@ namespace
 		const FInFlight Scope;
 		const int32 S = FMath::Clamp(static_cast<int32>(Severity), 0, 4);
 		GBySeverity[S].fetch_add(1);
-		if (static_cast<int32>(Id) == SpoutDebugCapture::WrapReflectionMessageId)
-		{
-			GWrapReflection.fetch_add(1);
-		}
 		int64 Seen = 0;
 		{
 			FScopeLock Lock(&GIdMutex);
@@ -341,7 +336,6 @@ namespace SpoutDebugCapture
 		{
 			Count = 0;
 		}
-		GWrapReflection = 0;
 		{
 			FScopeLock IdLock(&GIdMutex);
 			GById.Reset();
@@ -401,8 +395,8 @@ namespace SpoutDebugCapture
 		GRegistered = false;
 		const double Window = FPlatformTime::Seconds() - GStarted;
 		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: D3D12 callback unregistered hr=0x%08x pending_callbacks=%d"), static_cast<uint32>(Unregistered), Pending);
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: D3D12 summary registered=1 canary=%lld corruption=%lld error=%lld warning=%lld info=%lld message=%lld id916=%lld window_s=%.1f"),
-			GCanary, GBySeverity[0].load(), GBySeverity[1].load(), GBySeverity[2].load(), GBySeverity[3].load(), GBySeverity[4].load(), GWrapReflection.load(), Window);
+		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout debug capture: D3D12 summary registered=1 canary=%lld corruption=%lld error=%lld warning=%lld info=%lld message=%lld window_s=%.1f"),
+			GCanary, GBySeverity[0].load(), GBySeverity[1].load(), GBySeverity[2].load(), GBySeverity[3].load(), GBySeverity[4].load(), Window);
 		{
 			FScopeLock IdLock(&GIdMutex);
 			for (const TPair<uint64, int64>& Pair : GById)
@@ -474,7 +468,6 @@ namespace SpoutDebugCapture
 		{
 			Out.BySeverity[I] = GBySeverity[I].load();
 		}
-		Out.WrapReflection = GWrapReflection.load();
 		return Out;
 	}
 }

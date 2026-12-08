@@ -224,7 +224,9 @@ bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
 	// leaves its output at 0 whenever Spout is unavailable, so a positive limit is an answer that
 	// came back through the DLL rather than a call that merely returned.
 	int32 MaxSenders = -1;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	USpoutBPFunctionLibrary::GetMaxSenders(MaxSenders);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TestTrue(TEXT("GetMaxSenders reports a usable limit, so Spout answered"), MaxSenders > 0);
 
 	// Enumeration must clear its output on every path, including failure. Seeded with a sentinel so
@@ -233,7 +235,9 @@ bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
 	Senders.AddDefaulted();
 	Senders[0].Name = FName(TEXT("SentinelThatMustNotSurvive"));
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	USpoutBPFunctionLibrary::SpoutInfo(Senders);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool bSentinelSurvived = false;
 	for (const FSenderStruct& Sender : Senders)
@@ -254,8 +258,10 @@ bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
 	Info.Height = 8765;
 	Info.bIsAlive = true;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bFound = USpoutBPFunctionLibrary::GetSenderInfo(
 		FName(TEXT("SpoutTrackD_NoSuchSender_9f3a1c")), Info);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TestFalse(TEXT("a sender that does not exist is not reported as found"), bFound);
 	TestEqual(TEXT("a failed lookup resets the width"), Info.Width, 0);

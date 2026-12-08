@@ -66,7 +66,7 @@ namespace
 		{
 			return TEXT("Async Receive off");
 		}
-		if (StreamStatus.EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta)
+		if (StreamStatus.EffectiveReceiveMode == ESpoutReceiveMode::Async)
 		{
 			return TEXT("Async Receive on");
 		}

@@ -21,6 +21,7 @@ class AActor;
 class UCameraComponent;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
+struct FSpoutCameraData;
 
 namespace SpoutCameraCapture
 {
@@ -41,10 +42,11 @@ namespace SpoutCameraCapture
 	 * Renders Camera's current view (location, rotation, field of view or orthographic width, aspect ratio, post-process
 	 * settings: a Cine Camera's filmback, lens and focus included) with Capture into Target, which is created, or
 	 * recreated at a new size, with Outer as its outer. Returns Target with the frame's render commands queued, or null
-	 * with OutProblem set to a Status line.
+	 * with OutProblem set to a Status line. OutCameraData, when not null, receives the rendered view and size.
 	 */
 	UTextureRenderTarget2D* Render(USceneCaptureComponent2D& Capture, TObjectPtr<UTextureRenderTarget2D>& Target, UObject* Outer,
-		UCameraComponent* Camera, FIntPoint Resolution, bool bMatchCameraAspectRatio, FString& OutProblem);
+		UCameraComponent* Camera, FIntPoint Resolution, bool bMatchCameraAspectRatio, FString& OutProblem,
+		FSpoutCameraData* OutCameraData = nullptr);
 
 	/**
 	 * A camera sender's options as Send applies them to its render target: Alpha Auto is opaque (a capture's alpha is not

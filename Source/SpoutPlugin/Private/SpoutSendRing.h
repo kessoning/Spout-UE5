@@ -3,8 +3,8 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 /**
- * The bookkeeping of the asynchronous render-target sender (the default; development switch r.Spout.Dev.AsyncSend):
- * which slot the render thread may fill, which frame the worker works on, and how every accepted frame ends.
+ * The bookkeeping of the asynchronous render-target sender: which slot the render thread may fill, which frame the
+ * worker works on, and how every accepted frame ends.
  * Engine-free, like SpoutSlotPool.h: it makes no graphics call and takes times and fence values as numbers.
  *
  * A source has a set of slots per identity (size and format); a new identity starts a new set, and an older set is
@@ -87,7 +87,6 @@ namespace SpoutSendRing
 		std::uint64_t SetGeneration = 0; // the slot set (identity) it was filled into
 		int Slot = -1;
 		std::uint64_t FillValue = 0;     // the filled-fence value that proves its fill finished
-		std::uint64_t FrameEndValue = 0; // the frame-end fence value after the frame's own work (0: none)
 		double AcceptedAt = 0.0;
 		double ReadyAt = -1.0;           // when its fill was observed finished; negative before
 		int FailedAttempts = 0;
@@ -185,7 +184,7 @@ namespace SpoutSendRing
 		 * Render thread: the fill of Slot (of the current set) was queued with FillValue. Returns the frame's id, or 0
 		 * when the slot was not free (a rule violation: nothing is recorded).
 		 */
-		std::uint64_t Accept(int Slot, std::uint64_t FillValue, std::uint64_t FrameEndValue, double Now)
+		std::uint64_t Accept(int Slot, std::uint64_t FillValue, double Now)
 		{
 			if (bStopping || Slot < 0 || Slot >= SlotsPerSet || CurrentSet == 0 || !IsSlotFree(Slot))
 			{
@@ -197,7 +196,6 @@ namespace SpoutSendRing
 			F.SetGeneration = CurrentSet;
 			F.Slot = Slot;
 			F.FillValue = FillValue;
-			F.FrameEndValue = FrameEndValue;
 			F.AcceptedAt = Now;
 			Frames.push_back(F);
 			++Counters.Accepted;

@@ -1,8 +1,7 @@
 # Native regression tools
 
-Requirements: 64-bit Windows, Visual Studio C++ tools, CMake, a hardware D3D11/D3D12
-device, and Windows Graphics Tools for the debug-layer probe. These tests use the
-repository's exact SDK headers, import library and DLL.
+Requirements: 64-bit Windows, Visual Studio C++ tools, CMake and a hardware D3D11
+device. These tests use the repository's exact SDK headers, import library and DLL.
 
 From the repository root:
 
@@ -20,10 +19,10 @@ use unique names and terminate only themselves.
 An additional private SDK memory map tests abandoned registry-map ownership;
 the crash test does not abandon the machine-wide sender registry.
 
-`SpoutNotificationTests` compiles the plugin's two engine-free receive headers
-(`SpoutNotificationState.h`, `SpoutPublishPredictor.h`) as they are. It checks every transition of
-the receive-side notification state against expectations written by hand, drives the publication
-predictor with made-up times, and then drives the bundled SDK's public frame-count calls
+`SpoutNotificationTests` compiles the plugin's engine-free receive header
+(`SpoutNotificationState.h`) as it is. It checks every transition of the receive-side
+notification state against expectations written by hand, and then drives the bundled SDK's
+public frame-count calls
 (`GetNewFrame`, `GetSenderFrame`, `IsFrameCountEnabled`), also while a second receiver reads the
 same sender as fast as it can. It exits 2, not 0, when frame counting is disabled on the machine,
 so a skipped SDK part is never read as a pass. Its `INFO` lines report how often the other
@@ -39,11 +38,6 @@ reader steps against a read fence that completes late, checked after every step 
 and against an account of where every publication went. It says nothing about the graphics calls
 the plugin makes around this bookkeeping.
 
-`D3D11On12WrapProbe` isolates Windows' optional-metadata diagnostic (ID 916).
-On the qualification machine it prints HRESULT 0 and a valid wrapper together
-with that diagnostic, without Unreal or Spout loaded. Its exit code tests the
-actual API result; it is not a claim that the debug queue is empty.
-
 `SpoutPixelPeer` is launched by `SpoutPlugin.P0.ExternalProcessPixelsBothDirections`.
 It uses a separate native D3D11 device and the stock SDK texture-access protocol.
 Both sides compare every pixel of a sequence-dependent pattern. The native sender
@@ -56,9 +50,9 @@ UnrealEditor-Cmd.exe <SpoutHostTest.uproject> "-ExecCmds=Automation RunTests Spo
 The external-process test reports a warning and skips when `-SpoutNativePeer` is
 absent. Such a run does **not** qualify cross-process correctness. Qualification
 requires that argument, a fresh nonempty report, every selected test passing,
-and engine exit code zero. With `-d3ddebug`, only the exact reproduced ID 916
-diagnostic is expected in the pixel tests; resource-state errors remain failures.
-Production code does not filter the debug queue.
+and engine exit code zero. With `-d3ddebug`, no debug-layer diagnostic is
+expected in the pixel tests; resource-state errors are failures. Production code
+does not filter the debug queue.
 
 The automation, packaged-host and performance scripts build the peer in an isolated directory and
 pass it automatically. Packaged smoke and performance qualification fail when it is absent.

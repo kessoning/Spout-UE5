@@ -13,7 +13,6 @@ foreach(name SpoutSdkSafetyTests SpoutPixelPeer SpoutNotificationTests)
     add_custom_command(TARGET ${name} POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${SPOUT_REPO}/Source/ThirdParty/Spout/lib/amd64/Spout.dll" "$<TARGET_FILE_DIR:${name}>/Spout.dll")
 endforeach()
-add_executable(D3D11On12WrapProbe D3D11On12WrapProbe.cpp)
 # Engine-free bookkeeping of the asynchronous receive stream (SpoutSlotPool.h). No GPU and no Spout library.
 add_executable(SpoutSlotPoolTests SpoutSlotPoolTests.cpp)
 target_include_directories(SpoutSlotPoolTests PRIVATE "${SPOUT_REPO}/Source/SpoutPlugin/Private")
@@ -28,14 +27,12 @@ add_executable(SpoutT1ViewportSequenceTests SpoutT1ViewportSequenceTests.cpp)
 target_include_directories(SpoutT1ViewportSequenceTests PRIVATE "${SPOUT_REPO}/Source/SpoutPlugin/Private")
 # The pixel peer selects its adapter by LUID (--luid) and reads back the one it was made on.
 target_link_libraries(SpoutPixelPeer PRIVATE dxgi)
-target_link_libraries(D3D11On12WrapProbe PRIVATE d3d11 d3d12)
 enable_testing()
 add_test(NAME SDKOwnershipAndAbandonedMutex COMMAND SpoutSdkSafetyTests)
-add_test(NAME WindowsWrappedResourceProbe COMMAND D3D11On12WrapProbe)
-# Engine-free receive logic (SpoutNotificationState.h, SpoutPublishPredictor.h) and the bundled SDK's public frame-count calls.
-add_test(NAME NotificationStateAndPredictor COMMAND SpoutNotificationTests)
+# Engine-free receive logic (SpoutNotificationState.h) and the bundled SDK's public frame-count calls.
+add_test(NAME NotificationState COMMAND SpoutNotificationTests)
 add_test(NAME AsyncSlotPoolAndTransferGate COMMAND SpoutSlotPoolTests)
 add_test(NAME SharedSlotCompletionRules COMMAND SpoutSlotRulesTests)
 add_test(NAME T1ViewportSequence COMMAND SpoutT1ViewportSequenceTests)
 add_test(NAME AsyncSendRing COMMAND SpoutSendRingTests)
-set_tests_properties(SDKOwnershipAndAbandonedMutex WindowsWrappedResourceProbe NotificationStateAndPredictor AsyncSlotPoolAndTransferGate SharedSlotCompletionRules T1ViewportSequence AsyncSendRing PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+set_tests_properties(SDKOwnershipAndAbandonedMutex NotificationState AsyncSlotPoolAndTransferGate SharedSlotCompletionRules T1ViewportSequence AsyncSendRing PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)

@@ -1,26 +1,21 @@
 // Copyright (c) 2026 Giovanni Muzio (Kesson)
 // SPDX-License-Identifier: MIT
 //
-// Two correctness checks, run as console commands, each in a process of its own. Neither is registered as an
-// automation test, so a test pass that runs every registered SpoutPlugin test (in an editor process latched to the
-// shared-slot path) neither runs nor expects them.
+// One correctness check, run as a console command in a process of its own. It is not registered as an automation
+// test, so a test pass that runs every registered SpoutPlugin test (in an editor process) neither runs nor expects it.
 //
 //   Spout.T1.Viewport        in a -game process latched to the shared-slot path: sends the game viewport, reads the
 //                            exact back buffer that was sent (taken right after its copy into the slot), receives the
 //                            stream in the same process and compares every texel; then resizes the window and does it
 //                            again. Its phases are SpoutT1ViewportSequence.h: the resize is requested once, in the tick
 //                            that enters the resize phase. Ends the process when done or when its own 90 s bound passes.
-//   Spout.T1.LegacyControl   in the separate positive-control process latched to the legacy wrap path
-//                            (r.Spout.SharedSlotInterop 0, -d3ddebug): one render-target round trip that must wrap,
-//                            and the debug capture must count the wrap message (id 916). Shows the capture can see it.
 //
-// Each logs exactly one line "Spout T1 result: check=<name> outcome=<PASS|FAIL> ..." and one "Spout T1 failure:" line
+// It logs exactly one line "Spout T1 result: check=<name> outcome=<PASS|FAIL> ..." and one "Spout T1 failure:" line
 // per failed condition, for a log analyzer to read; a missing result line is missing evidence.
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
-#include "SpoutDebugCapture.h"
 #include "SpoutModule.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
@@ -105,7 +100,6 @@ namespace
 		TUniquePtr<SpoutT1::FViewportSequence> Sequence;
 		uint64 ReceivedAtSend = 0;
 		double Deadline = 0.0;
-		int64 WrapsAtStart = 0;
 		bool bCaptureTaken = false;
 		TArray<FLinearColor> Captured;
 		FIntPoint CapturedSize = FIntPoint::ZeroValue;
@@ -308,11 +302,6 @@ namespace
 			USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
 			USpoutBPFunctionLibrary::CloseSender(Name);
 			FlushRenderingCommands();
-			const int64 Wraps = SpoutInterop::GetWrapCallCount() - WrapsAtStart;
-			if (Wraps != 0)
-			{
-				Failures.Add(FString::Printf(TEXT("%lld D3D11-on-12 wraps were made"), Wraps));
-			}
 			// No size was asked for more than once (a size the viewport already had is not asked for at all).
 			for (int32 I = 0; I < 2; ++I)
 			{
@@ -321,8 +310,8 @@ namespace
 					Failures.Add(FString::Printf(TEXT("size %d was requested %d times"), I, Sequence->GetResizeRequests(I)));
 				}
 			}
-			LogResult(TEXT("Viewport"), Failures, FString::Printf(TEXT("path=%s colorspace=%s verified=[%s] wraps=%lld requests=[%s]"),
-				SpoutInterop::ToString(SpoutInterop::GetMode()), *UEnum::GetValueAsString(Mode), *FString::Join(Verified, TEXT("; ")), Wraps, *FString::Join(Requests, TEXT("; "))));
+			LogResult(TEXT("Viewport"), Failures, FString::Printf(TEXT("path=%s colorspace=%s verified=[%s] requests=[%s]"),
+				SpoutInterop::ToString(SpoutInterop::GetMode()), *UEnum::GetValueAsString(Mode), *FString::Join(Verified, TEXT("; ")), *FString::Join(Requests, TEXT("; "))));
 			RequestEngineExit(TEXT("Spout.T1.Viewport finished"));
 		}
 	};
@@ -356,7 +345,6 @@ namespace
 		Check.Mode = (Args.Num() > 0 && Args[0].Equals(TEXT("sRGB"), ESearchCase::IgnoreCase)) ? ESpoutColorSpace::SRGB : ESpoutColorSpace::Linear;
 		Check.Sequence = MakeUnique<SpoutT1::FViewportSequence>(std::vector<SpoutT1::FSize>{ SpoutT1::FSize{1280, 720}, SpoutT1::FSize{640, 360} });
 		Check.Deadline = FPlatformTime::Seconds() + 90.0;
-		Check.WrapsAtStart = SpoutInterop::GetWrapCallCount();
 		// Something other than a cleared frame in the back buffer: text drawn into the viewport for the whole check.
 		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(0x5370741), 600.0f, FColor::Yellow, TEXT("SPOUT T1 VIEWPORT CHECK: the back buffer is sent, received and compared texel by texel"));
 		Check.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
@@ -369,79 +357,5 @@ namespace
 		TEXT("Spout.T1.Viewport"),
 		TEXT("T1 correctness run only: sends the game viewport through the shared-slot path, compares the received texture with the exact back buffer sent, resizes and repeats, then exits. -game processes only. Argument sRGB: receives with Color Space sRGB and compares a decoded 10-bit back buffer with the exact sRGB decode of every texel sent."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&StartViewportCheck));
-
-	// ---------------------------------------------------------------------------------------------
-	// Spout.T1.LegacyControl
-	// ---------------------------------------------------------------------------------------------
-
-	void RunLegacyControl()
-	{
-		TArray<FString> Failures;
-		FSpoutD3DContext::Get().InitializeIfNeeded();
-		if (SpoutInterop::GetMode() != SpoutInterop::EMode::Wrap)
-		{
-			Failures.Add(FString::Printf(TEXT("this process latched the %s path; the control needs r.Spout.SharedSlotInterop 0 before the first Spout initialization"),
-				SpoutInterop::ToString(SpoutInterop::GetMode())));
-		}
-		if (!FParse::Param(FCommandLine::Get(), TEXT("d3ddebug")))
-		{
-			Failures.Add(TEXT("the control needs -d3ddebug"));
-		}
-		const SpoutDebugCapture::FCounts Before = SpoutDebugCapture::GetCounts();
-		if (!Before.bRegistered || Before.Canary <= 0)
-		{
-			Failures.Add(FString::Printf(TEXT("the D3D12 capture is not proven live (registered %d, canary %lld)"), Before.bRegistered ? 1 : 0, Before.Canary));
-		}
-		const int64 WrapsBefore = SpoutInterop::GetWrapCallCount();
-		bool bPixels = false;
-		if (Failures.Num() == 0)
-		{
-			const FName Name(*(TEXT("SpoutT1Control_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
-			TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>(GetTransientPackage()));
-			const int32 W = 64, H = 16;
-			Source->InitCustomFormat(W, H, PF_B8G8R8A8, true);
-			TArray<FColor> Pattern;
-			Pattern.SetNumUninitialized(W * H);
-			for (int32 Y = 0; Y < H; ++Y) for (int32 X = 0; X < W; ++X) Pattern[Y * W + X] = FColor(uint8(X * 4), uint8(Y * 16), uint8(X + Y), 255);
-			FTextureRenderTargetResource* Resource = Source->GameThread_GetRenderTargetResource();
-			ENQUEUE_RENDER_COMMAND(SpoutT1ControlUpload)([Resource, W, H, Pattern](FRHICommandListImmediate& Cmd)
-			{
-				Cmd.UpdateTexture2D(Resource->GetRenderTargetTexture(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, W, H), W * sizeof(FColor), reinterpret_cast<const uint8*>(Pattern.GetData()));
-			});
-			FlushRenderingCommands();
-			USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get());
-			FlushRenderingCommands();
-			UTexture2D* Texture = nullptr;
-			UMaterialInstanceDynamic* Material = nullptr;
-			USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: these checks cover the synchronous receive*/ false);
-			FlushRenderingCommands();
-			bPixels = Texture && ReadLinear(RHIOf(Texture)) == ReadLinear(Resource->GetRenderTargetTexture());
-			USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
-			USpoutBPFunctionLibrary::CloseSender(Name);
-			FlushRenderingCommands();
-			if (!bPixels)
-			{
-				Failures.Add(TEXT("the round trip through the legacy wrap path did not deliver the source's texels"));
-			}
-		}
-		const SpoutDebugCapture::FCounts After = SpoutDebugCapture::GetCounts();
-		const int64 Wraps = SpoutInterop::GetWrapCallCount() - WrapsBefore;
-		const int64 Seen916 = After.WrapReflection - Before.WrapReflection;
-		if (Failures.Num() == 0 && Wraps < 1)
-		{
-			Failures.Add(TEXT("the legacy path made no D3D11-on-12 wrap"));
-		}
-		if (Failures.Num() == 0 && Seen916 < 1)
-		{
-			Failures.Add(TEXT("the D3D12 capture did not count the wrap message (id 916): it cannot be shown to see it"));
-		}
-		LogResult(TEXT("LegacyControl"), Failures, FString::Printf(TEXT("path=%s wraps=%lld id916=%lld pixels=%d"),
-			SpoutInterop::ToString(SpoutInterop::GetMode()), Wraps, Seen916, bPixels ? 1 : 0));
-	}
-
-	FAutoConsoleCommand GSpoutT1LegacyControl(
-		TEXT("Spout.T1.LegacyControl"),
-		TEXT("T1 correctness run only: in a process latched to the legacy wrap path with -d3ddebug, makes one wrap round trip and checks that the debug capture counted the wrap message."),
-		FConsoleCommandDelegate::CreateStatic(&RunLegacyControl));
 }
 #endif

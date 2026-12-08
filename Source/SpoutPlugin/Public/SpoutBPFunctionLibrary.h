@@ -14,6 +14,7 @@
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
+#include "SpoutCameraData.h"
 #include "SpoutSendOptions.h"
 #include "SpoutBPFunctionLibrary.generated.h"
 
@@ -104,10 +105,10 @@ enum class ESpoutReceiveMode : uint8
 
 	/**
 	 * Async Receive, the default: a worker thread takes the sender's texture and waits for the copy, and the
-	 * render thread only queues a copy of the newest completed image. The value keeps its name from the Beta
-	 * (AsyncBeta) so that saved Blueprint values and comparisons stay valid.
+	 * render thread only queues a copy of the newest completed image. Named AsyncBeta before 2.0; a core redirect
+	 * (Config/BaseSpoutPlugin.ini) maps values saved under that name.
 	 */
-	AsyncBeta   UMETA(DisplayName = "Async Receive")
+	Async       UMETA(DisplayName = "Async Receive")
 };
 
 /** The outcome of a receive call: accepted, or why it was refused (Get Spout Receiver Session Info). */
@@ -314,7 +315,7 @@ struct FSpoutReceiverSessionInfo
 };
 
 /** All public entry points require the game thread, including C++ callers. */
-UCLASS(ClassGroup = Spout, Blueprintable)
+UCLASS(ClassGroup = Spout)
 class SPOUTPLUGIN_API USpoutBPFunctionLibrary : public UBlueprintFunctionLibrary
 {
 	GENERATED_BODY()
@@ -327,9 +328,6 @@ public:
 	UFUNCTION(BlueprintPure, Category="Spout")
 	static FSpoutRuntimeStatus GetSpoutRuntimeStatus();
 	// --- Lifecycle ---
-	
-	// Called by module shutdown; drains render commands and releases D3D/Spout resources.
-	static void GlobalShutdown();
 
 	/**
 	 * Closes every active sender and receiver, leaving the D3D/Spout context alive.
@@ -394,6 +392,47 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category = "Spout")
 	static void CloseSender(FName SpoutName);
+
+	/**
+	 * Sets the text a sender publishes with its frames, for receivers to read beside the picture (any Spout receiver
+	 * that reads sender data: a Spout receiver here with Get Spout Frame Data, or an application using the Spout SDK's
+	 * ReadMemoryBuffer). Each frame published after this call carries the text, until it is set again; an empty text
+	 * publishes an empty text. Set it before the Spout Sender call of the frame it belongs to.
+	 *
+	 * BufferSize is the most bytes the text can take (UTF-8, rounded up to whole 4 KB pages, at most 1 MB); the buffer
+	 * is created with the size of the first text published and keeps it until the sender is closed. Returns false, and
+	 * changes nothing, when the name is empty or the text is longer than BufferSize.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Set Spout Frame Data", AdvancedDisplay = "BufferSize",
+		ToolTip = "Sets the text this sender publishes with its frames, for receivers to read beside the picture. Set it before the Spout Sender call of the frame it belongs to. False when the text is longer than Buffer Size."))
+	static bool SetSpoutFrameData(FName SpoutName, const FString& Text, int32 BufferSize = 4096);
+
+	/**
+	 * Reads the text a sender publishes with its frames (Set Spout Frame Data here, or the Spout SDK's WriteMemoryBuffer
+	 * in another application). It is the sender's latest text, which can belong to a frame newer than the picture last
+	 * received. Returns false, with an empty Text, when the sender publishes none or is not running. Reading does not
+	 * need a receiver for the name.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Get Spout Frame Data",
+		ToolTip = "Reads the text a Spout sender publishes with its frames. False, with an empty text, when the sender publishes none."))
+	static bool GetSpoutFrameData(FName SpoutName, FString& Text);
+
+	/**
+	 * Reads the camera view a camera sender publishes with its frames (its Publish Camera Data option). Like Get Spout
+	 * Frame Data it returns the sender's latest record. Returns false, leaving CameraData unchanged, when the sender
+	 * publishes no camera data or is not running.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Get Spout Camera Data",
+		ToolTip = "Reads the camera view (location, rotation, field of view, frame, timecode) a Spout camera sender publishes with its frames. False when the sender publishes none."))
+	static bool GetSpoutCameraData(FName SpoutName, FSpoutCameraData& CameraData);
+
+	/**
+	 * Parses camera data from frame data text, for text read with Get Spout Frame Data or received by other means.
+	 * Returns false, leaving CameraData unchanged, when the text is not a camera data record.
+	 */
+	UFUNCTION(BlueprintPure, Category = "Spout", meta = (DisplayName = "Parse Spout Camera Data",
+		ToolTip = "Reads camera data from frame data text. False when the text is not camera data."))
+	static bool ParseSpoutCameraData(const FString& Text, FSpoutCameraData& CameraData);
 
 	// --- Receivers ---
 
@@ -500,7 +539,7 @@ public:
 	 * Tears down a receiver started with SpoutReceiver.
 	 *
 	 * Cancels any receive still queued for that name, drops the registry entry (releasing the opened
-	 * shared texture and cached wraps), clears the Spout texture parameter from EVERY material this
+	 * shared texture and the textures it copies through), clears the Spout texture parameter from EVERY material this
 	 * plugin bound it into — not only the most recent one — and releases the plugin's ownership of
 	 * the received texture so the engine collects it normally.
 	 *
@@ -528,8 +567,10 @@ public:
 	 * fails validation, are skipped rather than reported with placeholder values. Returns false only
 	 * when the sender list itself could not be read.
 	 */
+	UE_DEPRECATED(5.3, "Spout 2.0 deprecated SpoutInfo. Use ListSpoutSenders, which also reports format, source application and graphics card.")
 	UFUNCTION(BlueprintCallable, Category = "Spout",
-		meta = (ToolTip = "Lists the Spout senders on this machine. The output array is always cleared first, so it is empty on failure."))
+		meta = (DeprecatedFunction, DeprecationMessage = "Use List Spout Senders, which also reports format, source application and graphics card.",
+			ToolTip = "Lists the Spout senders on this machine. The output array is always cleared first, so it is empty on failure."))
 	static bool SpoutInfo(TArray<FSenderStruct>& Senders);
 
 	/**
@@ -538,8 +579,10 @@ public:
 	 * OutSenderStruct is reset to its defaults before anything can fail, so a missing sender yields
 	 * an empty struct rather than the previous query's values.
 	 */
+	UE_DEPRECATED(5.3, "Spout 2.0 deprecated GetSenderInfo. Use ListSpoutSenders and look for the name.")
 	UFUNCTION(BlueprintCallable, Category = "Spout",
-		meta = (ToolTip = "Looks up a single Spout sender. The output struct is reset before the query, so it holds no stale data on failure."))
+		meta = (DeprecatedFunction, DeprecationMessage = "Use List Spout Senders and look for the name: it also reports format, source application and graphics card.",
+			ToolTip = "Looks up a single Spout sender. The output struct is reset before the query, so it holds no stale data on failure."))
 	static bool GetSenderInfo(FName SpoutName, FSenderStruct& OutSenderStruct);
 
 	/**
@@ -576,8 +619,10 @@ public:
 	static UTextureRenderTarget2D* CreateTextureRenderTarget2D(int32 Width = 1024, int32 Height = 768, EPixelFormat Format = EPixelFormat::PF_B8G8R8A8, bool bForceLinearGamma = true);
 
 	/** Reads the current Spout sender limit. Max is set to 0 when it cannot be read. */
+	UE_DEPRECATED(5.3, "Spout 2.0 deprecated GetMaxSenders(int32&). Use GetMaxSpoutSenders.")
 	UFUNCTION(BlueprintCallable, Category = "Spout",
-		meta = (ToolTip = "Reads the current Spout sender limit. Max is set to 0 when Spout is unavailable."))
+		meta = (DeprecatedFunction, DeprecationMessage = "Use Get Max Spout Senders, the pure node with the same value.",
+			ToolTip = "Reads the current Spout sender limit. Max is set to 0 when Spout is unavailable."))
 	static void GetMaxSenders(int32& Max);
 
 	/** The current Spout sender limit, as a pure node; 0 when Spout is unavailable. Same value as Get Max Senders. */
@@ -601,8 +646,24 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Spout")
 	static FSpoutReceiverSessionInfo GetSpoutReceiverSessionInfo(FName SpoutName);
 
+	/**
+	 * Makes the asynchronous receive of this name wait for the sender's frame sync signal instead of checking for a new
+	 * frame every quarter millisecond, so each frame is taken as soon as the sender has published it, with less CPU
+	 * spent while waiting. Needs a sender that signals frame sync (Signal Frame Sync in the send options here, or
+	 * SetFrameSync in a Spout SDK application); with one that does not, the receive keeps checking every 2 ms.
+	 * Applies to asynchronous receives only, and lasts until the receiver is closed.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Spout", meta = (DisplayName = "Set Spout Receiver Wait For Sender Sync",
+		ToolTip = "Makes the asynchronous receive of this name wait for the sender's frame sync signal. Needs a sender that signals frame sync. Lasts until the receiver is closed."))
+	static void SetSpoutReceiverWaitForSenderSync(FName SpoutName, bool bWait);
+
 private:
-	// Creates the D3D11-on-D3D12 context and Spout helpers on first use.
+	friend class FSpoutModule;
+
+	// Creates the native Direct3D 11 device and the Spout helpers on first use.
 	static void EnsureSpoutInitialized();
+
+	// Called by module shutdown: drains render commands and releases the Direct3D and Spout resources.
+	static void GlobalShutdown();
 
 };

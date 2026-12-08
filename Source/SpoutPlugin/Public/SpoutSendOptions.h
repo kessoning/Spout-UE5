@@ -99,6 +99,14 @@ struct SPOUTPLUGIN_API FSpoutSendOptions
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spout", meta = (ClampMin = "0", UIMin = "0", UIMax = "240", Units = "Hertz"))
 	float MaxFrameRate = 0.0f;
+
+	/**
+	 * Signals the Spout frame sync event each time a frame is published, so receivers that wait for it (Spout's
+	 * WaitFrameSync, or a Spout receiver here with Wait for Sender Sync) take each frame as soon as it is ready.
+	 * Off by default: nothing is created for a sender that does not use it.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spout", AdvancedDisplay, meta = (DisplayName = "Signal Frame Sync"))
+	bool bSignalFrameSync = false;
 };
 
 /** What a receiver does with the alpha of the frames it receives. */

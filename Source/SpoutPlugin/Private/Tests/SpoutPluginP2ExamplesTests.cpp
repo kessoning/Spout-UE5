@@ -130,7 +130,9 @@ bool FSpoutP2ExamplesConnect::RunTest(const FString&)
 	// through this process. The receiver example must find the sender example by its default name.
 	const FName Name(TEXT("UESpout_Test_Example"));
 	FSenderStruct Existing;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (USpoutBPFunctionLibrary::GetSenderInfo(Name, Existing))
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		AddWarning(TEXT("Another application sends UESpout_Test_Example; the examples cannot be tested against each other now."));
 		return true;

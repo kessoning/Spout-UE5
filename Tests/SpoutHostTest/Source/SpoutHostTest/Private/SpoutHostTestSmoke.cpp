@@ -27,7 +27,6 @@
 #include "MaterialDomain.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
-#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 // Same macro the plugin's SpoutSender.cpp keys its delegate-signature branch on. Evaluating the
@@ -60,21 +59,14 @@ namespace SpoutHostTest
 
 		constexpr double DefaultDeadlineSeconds = 600.0;
 
-		// Two things defer a receiver cycle's image by a few frames. The asynchronous render-target send (the default;
-		// development switch r.Spout.Dev.AsyncSend) announces its frames from a worker, a few milliseconds after
-		// SpoutSender returned, so a receiver opened in the same process in the same frame may find nothing announced
-		// yet. Async Receive (the default receive mode) starts its worker in the first accepted receive and delivers from
-		// a later one. With either, a receiver cycle's image must arrive within this many frames of the cycle's first
-		// accepted receive; with both off, the first accepted receive must deliver it.
+		// Two things defer a receiver cycle's image by a few frames. The asynchronous render-target send announces its
+		// frames from a worker, a few milliseconds after SpoutSender returned, so a receiver opened in the same process
+		// in the same frame may find nothing announced yet. Async Receive (the default receive mode) starts its worker in
+		// the first accepted receive and delivers from a later one. A receiver cycle's image must therefore arrive within
+		// this many frames of the cycle's first accepted receive.
 		constexpr int32 AsyncSendSettleBudgetFrames = 60;
 		int32 GCycleFirstReceiveFrame = -1;
 		int32 GMaxCycleSettleFrames = 0;
-
-		bool IsDevAsyncSendOn()
-		{
-			const IConsoleVariable* Switch = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.Dev.AsyncSend"));
-			return Switch && Switch->GetInt() != 0;
-		}
 
 		// GameViewportSenderSmoke thresholds. Conservative on purpose: the point is "frames are
 		// genuinely advancing across real presents", not a performance assertion. Three distinct
@@ -457,11 +449,15 @@ namespace SpoutHostTest
 		// whenever Spout is unavailable, so a non-zero limit is evidence the DLL answered - which no
 		// amount of file-presence or handle checking can give.
 		int32 MaxSenders = -1;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		USpoutBPFunctionLibrary::GetMaxSenders(MaxSenders);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Report->SetField(TEXT("maxSenders"), FString::FromInt(MaxSenders));
 
 		TArray<FSenderStruct> Senders;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bEnumerated = USpoutBPFunctionLibrary::SpoutInfo(Senders);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Report->SetField(TEXT("senderEnumerationSucceeded"), bEnumerated ? TEXT("true") : TEXT("false"));
 		Report->SetField(TEXT("senderCountAtStartup"), FString::FromInt(Senders.Num()));
 
@@ -511,7 +507,9 @@ namespace SpoutHostTest
 	bool FSmokeRunner::IsSenderAdvertised(FName Name)
 	{
 		FSenderStruct Info;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return USpoutBPFunctionLibrary::GetSenderInfo(Name, Info);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	bool FSmokeRunner::StepPrepareSource()
@@ -740,10 +738,9 @@ namespace SpoutHostTest
 		}
 		if (ActualPixels.IsEmpty() || ActualPixels != SourcePixels || ActualPixels[0]!=ExpectedPixel)
 		{
-			const bool bAsyncReceive = USpoutBPFunctionLibrary::GetSpoutStreamStatus(LifecycleSenderName, ESpoutType::Receiver).RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta;
-			if ((IsDevAsyncSendOn() || bAsyncReceive) && StepFrames - GCycleFirstReceiveFrame < AsyncSendSettleBudgetFrames)
+			if (StepFrames - GCycleFirstReceiveFrame < AsyncSendSettleBudgetFrames)
 			{
-				return false;   // receive again on the next cycle frame (an asynchronous send or receive only)
+				return false;   // receive again on the next cycle frame
 			}
 			FailAndFinish(TEXT("receiver cycle: completed pixels differ from source before close"));
 			return false;
@@ -771,7 +768,6 @@ namespace SpoutHostTest
 		{
 			FReport* Report = FReport::Get();
 			Report->SetField(TEXT("receiverCyclesCompleted"), FString::FromInt(CompletedReceiverCycles));
-			Report->SetField(TEXT("devAsyncSend"), IsDevAsyncSendOn() ? TEXT("true") : TEXT("false"));
 			Report->SetField(TEXT("receiverCycleMaxSettleFrames"), FString::FromInt(GMaxCycleSettleFrames));
 			Report->MarkValue(TEXT("SPOUT_RECEIVER_CYCLES"), FString::FromInt(CompletedReceiverCycles));
 			Report->Mark(Markers::ReceiverCreatePass);

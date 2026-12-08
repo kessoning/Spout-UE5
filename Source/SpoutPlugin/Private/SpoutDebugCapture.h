@@ -30,16 +30,12 @@
 
 namespace SpoutDebugCapture
 {
-	/** The id the D3D12 debug layer reports for a failed reflection of a wrapped resource's D3D11 flags. */
-	constexpr int32 WrapReflectionMessageId = 916;
-
 	struct FCounts
 	{
 		bool bRegistered = false;
 		int64 Canary = 0;
 		/** Indexed by D3D12_MESSAGE_SEVERITY: corruption, error, warning, info, message. */
 		int64 BySeverity[5] = { 0, 0, 0, 0, 0 };
-		int64 WrapReflection = 0;
 	};
 
 	/** Registers the D3D12 callback when Unreal's debug layer is on. Once per interop initialization. */

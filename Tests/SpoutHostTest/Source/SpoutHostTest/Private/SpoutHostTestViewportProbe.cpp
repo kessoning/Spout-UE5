@@ -70,7 +70,7 @@ namespace SpoutHostTest
 		TUniquePtr<FImpl> NewImpl = MakeUnique<FImpl>();
 
 		// A plain hardware D3D11 device on the default adapter - the same kind of device an
-		// external DX11 receiver application would create. NOT the plugin's D3D11-on-12 device:
+		// external DX11 receiver application would create. NOT the plugin's native device:
 		// opening the share handle on an unrelated device is what proves the texture is genuinely
 		// shared rather than merely present in the sender's own device.
 		const D3D_FEATURE_LEVEL RequestedLevels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };

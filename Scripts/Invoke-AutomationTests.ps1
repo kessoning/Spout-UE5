@@ -286,7 +286,11 @@ foreach ($version in $EngineVersions)
         'Win64',
         'Development',
         "-Project=$($staging.ProjectFile)",
-        '-waitmutex'
+        '-waitmutex',
+        # The staged host builds into its own Binaries folder, but UnrealBuildTool refuses any build of
+        # an editor target while Live Coding is active in another editor of the same engine, because
+        # both share the engine's UnrealEditor.exe. No module of the staged host is loaded there.
+        '-NoHotReloadFromIDE'
     )
 
     $attempt = 0

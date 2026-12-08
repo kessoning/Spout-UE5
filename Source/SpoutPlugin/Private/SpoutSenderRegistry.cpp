@@ -102,7 +102,7 @@ FSpoutSharedSender::~FSpoutSharedSender()
 
 void FSpoutSharedSender::ReleaseResources()
 {
-	// Release shared textures and cached wrappers under lock.
+	// Release shared textures and native resources under lock.
 	FScopeLock Lock(&ResourceMutex);
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_ReleaseNativeResources);
 
@@ -127,6 +127,7 @@ void FSpoutSharedSender::ReleaseResources()
 	// point the ordered teardown has already flushed rendering commands, so no access scope can be
 	// live; FSpoutFrameSync::Close says so out loud if one somehow is.
 	FrameSync.Close();
+	PublishExtras.Close();
 
 	if (bSharedTextureWriteUnproven)
 	{
@@ -138,16 +139,12 @@ void FSpoutSharedSender::ReleaseResources()
 	StagingTexture.Reset();
 	StagingReservation.Reset();
 	CpuCompletion.Reset();
-	CachedWrappedResource.Reset();
-	CachedRTWrappedResource.Reset();
 	ReceivedFrame.SafeRelease();
 	ReceivedFrameNumber = 0;
 	DestinationDeliveries.Empty();
 
 	SharedHandle = nullptr;
 	SharedFormat = DXGI_FORMAT_UNKNOWN;
-	CachedNativeResource = nullptr;
-	CachedRTNativeResource = nullptr;
 
 	if (Type == ESpoutType::Sender)
 	{

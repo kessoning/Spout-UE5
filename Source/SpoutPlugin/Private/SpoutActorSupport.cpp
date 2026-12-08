@@ -46,14 +46,22 @@ namespace SpoutActorSupport
 	bool IsAdvertised(FName Name)
 	{
 		FSenderStruct Info;
-		return !Name.IsNone() && USpoutBPFunctionLibrary::GetSenderInfo(Name, Info) && Info.bIsAlive;
+		// The single-name lookup is deprecated for users only because List Spout Senders reports more; it stays the
+		// cheapest exact check.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bFound = !Name.IsNone() && USpoutBPFunctionLibrary::GetSenderInfo(Name, Info);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return bFound && Info.bIsAlive;
 	}
 
 	bool ChooseExternalSender(FName& OutName)
 	{
 		check(IsInGameThread());
 		TArray<FSenderStruct> Senders;
-		if (!USpoutBPFunctionLibrary::SpoutInfo(Senders) || Senders.Num() == 0) return false;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const bool bListed = USpoutBPFunctionLibrary::SpoutInfo(Senders);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		if (!bListed || Senders.Num() == 0) return false;
 
 		// Spout's "active sender" is the one most recently started or selected on this machine.
 		FName Active;

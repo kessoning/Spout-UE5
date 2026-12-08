@@ -3,7 +3,7 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 //
 // Async Receive: the per-session receive mode, tested with real transfers through the plugin's own sender
-// and receiver in this process, on the shared-slot path (r.Spout.SharedSlotInterop 1, the default). What is observed
+// and receiver in this process, on the shared-slot path. What is observed
 // is what actually ran, not the requested values: the effective mode in GetSpoutStreamStatus, the stream's worker
 // object (its generation) and the process's count of live worker objects, and every texel of the received image.
 //
@@ -258,7 +258,7 @@ namespace SpoutAsyncBetaTests
 	bool RequireSharedSlot(FAutomationTestBase& Test)
 	{
 		FSpoutD3DContext::Get().InitializeIfNeeded();
-		return Test.TestTrue(TEXT("this process latched the shared-slot path (r.Spout.SharedSlotInterop 1), on which Async Receive is tested"),
+		return Test.TestTrue(TEXT("this process latched the shared-slot path, on which Async Receive is tested"),
 			SpoutInterop::IsSharedSlot());
 	}
 
@@ -324,8 +324,8 @@ bool FSpoutAsyncBetaDefault::RunTest(const FString&)
 			TestTrue(FString::Printf(TEXT("%s: sequence %d arrives exactly"), Case.What, Sequence), AB::ReceiveExact(Name, C, Source.Get()));
 		}
 		const FSpoutStreamStatus S = AB::Status(Name);
-		TestTrue(FString::Printf(TEXT("%s: requested Async Receive by default"), Case.What), S.RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta);
-		TestTrue(FString::Printf(TEXT("%s: and effective Async Receive"), Case.What), S.EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+		TestTrue(FString::Printf(TEXT("%s: requested Async Receive by default"), Case.What), S.RequestedReceiveMode == ESpoutReceiveMode::Async);
+		TestTrue(FString::Printf(TEXT("%s: and effective Async Receive"), Case.What), S.EffectiveReceiveMode == ESpoutReceiveMode::Async);
 		TestTrue(FString::Printf(TEXT("%s: no note"), Case.What), S.ReceiveModeNote.IsEmpty());
 		TestTrue(FString::Printf(TEXT("%s: a worker object for this name"), Case.What), AB::WorkerGeneration(Name) != 0);
 		TestEqual(FString::Printf(TEXT("%s: one worker in the process"), Case.What), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
@@ -366,7 +366,7 @@ bool FSpoutAsyncBetaDefault::RunTest(const FString&)
 		AB::Upload(Source.Get(), 11);
 		AB::Send(Name, Source.Get());
 		TestTrue(FString::Printf(TEXT("%s: reopened with the default, the image arrives exactly"), Case.What), AB::ReceiveExact(Name, D, Source.Get()));
-		TestTrue(FString::Printf(TEXT("%s: and the reopened session uses Async Receive"), Case.What), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+		TestTrue(FString::Printf(TEXT("%s: and the reopened session uses Async Receive"), Case.What), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async);
 		AB::Close(Name, D);
 		USpoutBPFunctionLibrary::CloseSender(Name);
 		FlushRenderingCommands();
@@ -403,7 +403,7 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("CPU path: sequence %d arrives exactly"), Sequence), AB::ReceiveExact(Name, C, Source.Get()));
 	}
 	FSpoutStreamStatus S = AB::Status(Name);
-	TestTrue(TEXT("the session asked for Async Receive (the default)"), S.RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("the session asked for Async Receive (the default)"), S.RequestedReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("but runs synchronously while the setting is 0"), S.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
 	TestTrue(FString::Printf(TEXT("and says why ('%s')"), *S.ReceiveModeNote), S.ReceiveModeNote.Contains(TEXT("r.Spout.GPUReceiver is 0")));
 	TestEqual(TEXT("no worker for this name"), AB::WorkerGeneration(Name), uint64(0));
@@ -414,7 +414,7 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	AB::Send(Name, Source.Get());
 	TestTrue(TEXT("setting back at 1: the image arrives exactly"), AB::ReceiveExact(Name, C, Source.Get()));
 	S = AB::Status(Name);
-	TestTrue(TEXT("and the session now uses Async Receive"), S.EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("and the session now uses Async Receive"), S.EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("with no note left"), S.ReceiveModeNote.IsEmpty());
 	TestTrue(TEXT("through its worker"), AB::WorkerGeneration(Name) != 0);
 
@@ -479,8 +479,8 @@ bool FSpoutAsyncBetaNames::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("B (synchronous): sequence %d arrives exactly"), Sequence), AB::ReceiveExact(B, ConsumerB, SourceB.Get()));
 	}
 	const FSpoutStreamStatus StatusA = AB::Status(A), StatusB = AB::Status(B);
-	TestTrue(TEXT("A requested Async Receive"), StatusA.RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta);
-	TestTrue(TEXT("and A actually uses it"), StatusA.EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("A requested Async Receive"), StatusA.RequestedReceiveMode == ESpoutReceiveMode::Async);
+	TestTrue(TEXT("and A actually uses it"), StatusA.EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("A has no fallback note"), StatusA.ReceiveModeNote.IsEmpty());
 	TestTrue(TEXT("B requested the synchronous receive"), StatusB.RequestedReceiveMode == ESpoutReceiveMode::Synchronous);
 	TestTrue(TEXT("and B uses it"), StatusB.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
@@ -561,7 +561,7 @@ bool FSpoutAsyncBetaSameName::RunTest(const FString&)
 		TestFalse(FString::Printf(TEXT("round %d: the conflicting consumer is refused before"), Round), AB::Call(N, Conflicting));
 		TestTrue(FString::Printf(TEXT("round %d: the first consumer still arrives exactly"), Round), AB::ReceiveExact(N, First, Source.Get()));
 		TestFalse(FString::Printf(TEXT("round %d: and refused after"), Round), AB::Call(N, Conflicting));
-		TestTrue(FString::Printf(TEXT("round %d: the session is still asynchronous"), Round), AB::Status(N).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+		TestTrue(FString::Printf(TEXT("round %d: the session is still asynchronous"), Round), AB::Status(N).EffectiveReceiveMode == ESpoutReceiveMode::Async);
 		TestEqual(FString::Printf(TEXT("round %d: with the same worker object"), Round), AB::WorkerGeneration(N), Generation);
 	}
 	TestEqual(TEXT("one worker in the process throughout"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
@@ -573,7 +573,7 @@ bool FSpoutAsyncBetaSameName::RunTest(const FString&)
 	TestTrue(TEXT("one consumer's material binding is released"), USpoutBPFunctionLibrary::ReleaseReceiverMaterialBinding(N, SharedMid.Get(), NAME_None));
 	AB::Upload(Source.Get(), 50); AB::Send(N, Source.Get());
 	TestTrue(TEXT("the session continues for the others"), AB::ReceiveExact(N, First, Source.Get()));
-	TestTrue(TEXT("still asynchronous, same worker"), AB::Status(N).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta && AB::WorkerGeneration(N) == Generation);
+	TestTrue(TEXT("still asynchronous, same worker"), AB::Status(N).EffectiveReceiveMode == ESpoutReceiveMode::Async && AB::WorkerGeneration(N) == Generation);
 
 	// A receive cancelled by close: queued, then closed before the render thread runs it. No worker survives.
 	First.bAsync = true;
@@ -633,7 +633,7 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("RGBA16F: sequence %d still arrives exactly, synchronously"), Sequence), AB::ReceiveExact(Name, C, Half.Get()));
 	}
 	FSpoutStreamStatus S = AB::Status(Name);
-	TestTrue(TEXT("RGBA16F: requested Async Receive"), S.RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("RGBA16F: requested Async Receive"), S.RequestedReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("RGBA16F: but effective synchronous"), S.EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
 	TestTrue(TEXT("RGBA16F: and the status says why"), S.ReceiveModeNote.Contains(TEXT("BGRA8 and RGBA8")));
 	TestEqual(TEXT("RGBA16F: no worker"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
@@ -647,7 +647,7 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 	C.Texture = nullptr; // the format changed: the session's texture is replaced, the old one is no longer this caller's
 	TestTrue(TEXT("BGRA8: arrives exactly, asynchronously"), AB::ReceiveExact(Name, C, Bgra.Get()));
 	S = AB::Status(Name);
-	TestTrue(TEXT("BGRA8: effective Async Receive"), S.EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("BGRA8: effective Async Receive"), S.EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("BGRA8: the note is cleared"), S.ReceiveModeNote.IsEmpty());
 	TestEqual(TEXT("BGRA8: one worker"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
 	AB::Close(Name, C);
@@ -678,7 +678,7 @@ bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
 	UTexture2D* const Held = C.Texture;
 	TestFalse(TEXT("sender gone: the receive is refused"), AB::Call(Name, C));
 	TestTrue(TEXT("sender gone: the caller keeps its texture"), C.Texture == Held);
-	TestTrue(TEXT("sender gone: the session still requests Async Receive"), AB::Status(Name).RequestedReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("sender gone: the session still requests Async Receive"), AB::Status(Name).RequestedReceiveMode == ESpoutReceiveMode::Async);
 
 	// It restarts at another size: a new identity, a new worker generation, the same mode.
 	TStrongObjectPtr<UTextureRenderTarget2D> Large(AB::MakeSource(96, 48, PF_B8G8R8A8));
@@ -686,7 +686,7 @@ bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
 	TestTrue(TEXT("96x48: arrives exactly"), AB::ReceiveExact(Name, C, Large.Get()));
 	const uint64 Second = AB::WorkerGeneration(Name);
 	TestTrue(TEXT("96x48: a new worker generation"), Second != 0 && Second != First);
-	TestTrue(TEXT("96x48: still asynchronous"), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("96x48: still asynchronous"), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestEqual(TEXT("96x48: one worker in the process, the old one is gone"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
 	TestTrue(TEXT("the delivery count only grew"), AB::Entry(Name) && AB::Entry(Name)->ReceivedFrameNumber > DeliveredFirst);
 	for (int32 Sequence = 3; Sequence <= 5; ++Sequence)
@@ -771,7 +771,7 @@ namespace SpoutAsyncBetaTests
 		Send(Name, Source);
 		const bool bArrived = ReceiveExact(Name, C, Source);
 		Test.TestTrue(TEXT("the first image arrives"), bArrived);
-		const bool bAsync = Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta && Entry(Name) && Entry(Name)->Async;
+		const bool bAsync = Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async && Entry(Name) && Entry(Name)->Async;
 		Test.TestTrue(TEXT("through Async Receive"), bAsync);
 		return bArrived && bAsync;
 	}
@@ -817,7 +817,7 @@ bool FSpoutAsyncBetaLateCopy::RunTest(const FString&)
 	const FSpoutAsyncStats After = AB::WorkerStats(Name);
 	TestTrue(TEXT("the late copy was discarded, never published"), After.CompletionTimeouts >= Before.CompletionTimeouts + 1);
 	TestTrue(TEXT("the image still arrives exactly, from a later copy"), AB::ReceiveExact(Name, C, Source.Get()));
-	TestTrue(TEXT("still through Async Receive: one late copy does not end the stream"), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta);
+	TestTrue(TEXT("still through Async Receive: one late copy does not end the stream"), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestTrue(TEXT("the sender's access is free again"), AB::WaitUntil([&] { return AB::AccessFreeForAnotherHolder(Name); }, 1.0) > 0.0);
 	TestEqual(TEXT("no rule violation in the slot bookkeeping"), AB::WorkerStats(Name).RuleViolations, int64(0));
 	AB::CloseBoth(Name, C);
@@ -1070,11 +1070,6 @@ bool FSpoutAsyncBetaReceiverBudget::RunTest(const FString&)
 	// is reserved for the sender's texture or for a CPU readback the path does not use.
 	namespace AB = SpoutAsyncBetaTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
-	if (SpoutLimits::DevReserveReceiverOpenBudget())
-	{
-		AddInfo(TEXT("r.Spout.Dev.ReserveReceiverOpenBudget is 1: a receiver reserves four more frames when it opens."));
-		return true;
-	}
 	FSpoutAsyncDevice::Get().ReenableForTest();
 	const FName Name = AB::UniqueName(TEXT("Budget"));
 	AB::FConsumer C; C.Node = AB::FConsumer::ENode::Receiver; C.bAsync = true;

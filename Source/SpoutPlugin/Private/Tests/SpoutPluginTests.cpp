@@ -1158,7 +1158,9 @@ bool FSpoutBlueprintOutputResetTest::RunTest(const FString& Parameters)
 		Senders.Add(Stale);
 		Senders.Add(Stale);
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bResult = USpoutBPFunctionLibrary::SpoutInfo(Senders);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		for (const FSenderStruct& Entry : Senders)
 		{
@@ -1181,8 +1183,10 @@ bool FSpoutBlueprintOutputResetTest::RunTest(const FString& Parameters)
 		Info.bIsAlive = true;
 
 		// A name that cannot plausibly exist, so this fails wherever it runs.
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const bool bResult = USpoutBPFunctionLibrary::GetSenderInfo(
 			FName(TEXT("SpoutPluginTests_NoSuchSender_9f3a1c")), Info);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TestFalse(TEXT("lookup of a nonexistent sender fails"), bResult);
 		TestTrue(TEXT("stale name cleared"), Info.Name.IsNone());
@@ -1199,7 +1203,9 @@ bool FSpoutBlueprintOutputResetTest::RunTest(const FString& Parameters)
 		Info.Name = TEXT("SpoutPluginTests_StaleSender");
 		Info.Width = 999;
 
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TestFalse(TEXT("NAME_None lookup fails"), USpoutBPFunctionLibrary::GetSenderInfo(NAME_None, Info));
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TestTrue(TEXT("output reset for an invalid name"), Info.Name.IsNone());
 		TestEqual(TEXT("width reset for an invalid name"), Info.Width, 0);
 	}
@@ -1208,7 +1214,9 @@ bool FSpoutBlueprintOutputResetTest::RunTest(const FString& Parameters)
 	{
 		const int32 Sentinel = 12345;
 		int32 Max = Sentinel;
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		USpoutBPFunctionLibrary::GetMaxSenders(Max);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		// Either Spout answered with a real limit, or the value was reset to 0. The one thing it must
 		// never be is the caller's previous value. The sentinel is outside the accepted range, so a
 		// genuine limit can never coincide with it.
@@ -3060,6 +3068,14 @@ bool FSpoutRHIStateContractTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("and restored to SRVMask"), static_cast<int32>(ReceiverRT.ExitAfter), static_cast<int32>(ERHIAccess::SRVMask));
 	TestFalse(TEXT("it is a copy destination"), ReceiverRT.bIsCopySource);
 
+	// A media capture source is held by the render graph in CopySrc for the pass, so the bracket
+	// declares that state at every step and the copy issues no transition on it.
+	const FCopyBracket MediaSource = GetCopyBracket(EResourceRole::MediaCaptureSource);
+	TestEqual(TEXT("a media capture source is found in CopySrc"), static_cast<int32>(MediaSource.EntryBefore), static_cast<int32>(ERHIAccess::CopySrc));
+	TestEqual(TEXT("copied from in CopySrc"), static_cast<int32>(MediaSource.CopyAccess), static_cast<int32>(ERHIAccess::CopySrc));
+	TestEqual(TEXT("and left in CopySrc, where the render graph expects it"), static_cast<int32>(MediaSource.ExitAfter), static_cast<int32>(ERHIAccess::CopySrc));
+	TestTrue(TEXT("it is a copy source"), MediaSource.bIsCopySource);
+
 	return true;
 }
 
@@ -3072,6 +3088,8 @@ bool FSpoutRHIStateUnknownPolicyTest::RunTest(const FString& Parameters)
 {
 	using namespace SpoutRHIState;
 
+	// Every role the plugin does not hold inside a render-graph pass. MediaCaptureSource is checked
+	// on its own in CopyBracketsMatchTheDocumentedContract.
 	const EResourceRole Roles[] =
 	{
 		EResourceRole::ViewportBackBuffer,
@@ -3106,11 +3124,11 @@ bool FSpoutRHIStateUnknownPolicyTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutRHIStateWrapPairingTest,
-	"SpoutPlugin.RHIState.WrapStateMatchesTheCopyAccess",
+	FSpoutRHIStateDirectionTest,
+	"SpoutPlugin.RHIState.DirectionMatchesTheCopyAccess",
 	SPOUT_TEST_FLAGS)
 
-bool FSpoutRHIStateWrapPairingTest::RunTest(const FString& Parameters)
+bool FSpoutRHIStateDirectionTest::RunTest(const FString& Parameters)
 {
 	using namespace SpoutRHIState;
 
@@ -3119,30 +3137,17 @@ bool FSpoutRHIStateWrapPairingTest::RunTest(const FString& Parameters)
 		EResourceRole::ViewportBackBuffer,
 		EResourceRole::SenderRenderTarget,
 		EResourceRole::ReceiverTexture,
-		EResourceRole::ReceiverRenderTarget
+		EResourceRole::ReceiverRenderTarget,
+		EResourceRole::MediaCaptureSource
 	};
 
-	// AcquireWrappedResources requires the resource to ALREADY be in the state declared at
-	// CreateWrappedResource time. That state and the ERHIAccess the resource was transitioned into
-	// therefore have to describe the same thing; if they ever disagree, the acquire is invalid.
+	// The direction flag and the copy access must agree, since the send and receive paths pick
+	// their role from the flag and the transition from the access.
 	for (EResourceRole Role : Roles)
 	{
 		const FCopyBracket Bracket = GetCopyBracket(Role);
 		const FString Name(ToString(Role));
 
-		if (Bracket.CopyAccess == ERHIAccess::CopySrc)
-		{
-			TestTrue(*(Name + TEXT(": a CopySrc bracket wraps as CopySource")),
-				Bracket.WrapState == EWrapState::CopySource);
-		}
-		else
-		{
-			TestTrue(*(Name + TEXT(": a CopyDest bracket wraps as CopyDest")),
-				Bracket.WrapState == EWrapState::CopyDest);
-		}
-
-		// The direction flag and the copy access must agree too, since the send and receive paths
-		// pick their role from it.
 		TestTrue(*(Name + TEXT(": the direction flag agrees with the copy access")),
 			Bracket.bIsCopySource == (Bracket.CopyAccess == ERHIAccess::CopySrc));
 	}

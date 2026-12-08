@@ -233,6 +233,10 @@ foreach ($entry in @('/LICENSE', '/THIRD_PARTY_NOTICES.md', '/README.md'))
         -Detail "Config/FilterPlugin.ini ships $entry into every archive" -Expected $entry
 }
 
+# BuildPlugin leaves Config/ out of archives unless it is listed; the redirects keep 1.x assets and saved values loading.
+Add-Check -Name 'packaging.filterShipsRedirects' -Passed ($filterText -match [regex]::Escape('/Config/BaseSpoutPlugin.ini')) `
+    -Detail 'Config/FilterPlugin.ini ships Config/BaseSpoutPlugin.ini (core redirects) into every archive' -Expected '/Config/BaseSpoutPlugin.ini'
+
 # The Spout SDK lives under Source/ThirdParty (Fab technical requirement 4.3.7.3.d) and ships with Source/ by default.
 Add-Check -Name 'licensing.sdkInsideSource' -Passed (Test-Path -LiteralPath (Join-Path $RepoRoot 'Source\ThirdParty\Spout\lib\amd64\Spout.dll') -PathType Leaf) `
     -Detail 'the Spout SDK is under Source/ThirdParty, which BuildPlugin ships with Source/'
@@ -660,8 +664,9 @@ if (-not $SkipGeneratedDocs)
 
         # Any OTHER x.y.z version string that is not the descriptor's is drift. The pattern must
         # match ANY three-part version, not just 0.x.y: anchoring it to a leading 0 would make the
-        # check pass vacuously forever the moment the plugin ships 1.0.0.
-        $versions = @([regex]::Matches($text, '\b\d+\.\d+\.\d+\b') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+        # check pass vacuously forever the moment the plugin ships 1.0.0. A pre-release suffix such as
+        # -rc.1 belongs to the version, so 2.0.0 and 2.0.0-rc.1 are different versions.
+        $versions = @([regex]::Matches($text, '\b\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?(?![0-9A-Za-z])') | ForEach-Object { $_.Value } | Sort-Object -Unique)
         $stale = @($versions | Where-Object { $_ -ne $pluginVersion })
 
         Add-Check -Name "generatedDocs.version.$($generated.Kind -replace '[^A-Za-z]','')" -Passed ($stale.Count -eq 0) `

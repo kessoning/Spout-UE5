@@ -17,6 +17,7 @@
 
 class UTextureRenderTarget2D;
 class FSpoutSenderDriver;
+struct FSpoutCameraData;
 
 UCLASS(ClassGroup = Spout, meta = (BlueprintSpawnableComponent, DisplayName = "Spout Camera Sender"))
 class SPOUTPLUGIN_API USpoutCameraSenderComponent : public USceneCaptureComponent2D
@@ -51,6 +52,15 @@ public:
 	/** The height is the width divided by the camera's aspect ratio (a Cine Camera's filmback), so nothing is cropped or stretched. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout", meta = (DisplayName = "Match Camera Aspect Ratio"))
 	bool bMatchCameraAspectRatio = true;
+
+	/**
+	 * Publish, with every frame (as its frame data),
+	 * the view each frame was rendered with: location, rotation, field of view, projection, frame number, time and
+	 * timecode. A receiver reads it with Get Spout Camera Data, and other Spout applications can read the JSON text from
+	 * the sender's frame data. It replaces any text set with Set Spout Frame Data for this name.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout", meta = (DisplayName = "Publish Camera Data"))
+	bool bPublishCameraData = false;
 
 	/** Keeps the name published but renders and sends nothing: receivers keep showing the last frame. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout", meta = (DisplayName = "Paused"))
@@ -111,7 +121,7 @@ private:
 	friend class FSpoutSenderDriver;
 
 	void UpdateSending();
-	UTextureRenderTarget2D* RenderCamera(FString& OutProblem);
+	UTextureRenderTarget2D* RenderCamera(FString& OutProblem, FSpoutCameraData* OutCameraData);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextureRenderTarget2D> CameraTarget;

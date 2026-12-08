@@ -28,6 +28,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Templates/Function.h"
 #include "SpoutFrameSync.h"
 
 #if SPOUT_WITH_TESTS

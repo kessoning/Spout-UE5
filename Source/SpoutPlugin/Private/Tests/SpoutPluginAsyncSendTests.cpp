@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 //
-// The asynchronous render-target sender (development switch r.Spout.Dev.AsyncSend; SpoutAsyncSend.h), tested with
+// The asynchronous render-target sender (SpoutAsyncSend.h), tested with
 // real transfers through the plugin's own sender and a synchronous receiver in this process, on the shared-slot path.
 // What is observed is what actually ran: the entry's sender object, the stream's counters, the access mutex as another
 // holder sees it, the retirement list, and every texel of the received image.
 //
-//   switch off   the synchronous send runs and no worker exists
 //   publishing   a send is published by the worker and a flush resolves it; the counters' identity
 //   access       a frame waits for access and publishes, or is abandoned after its deadline; a newer frame ends it
 //   close, stop  frames owed get one attempt, the worker is joined, nothing is left holding access
@@ -16,7 +15,6 @@
 //                a long native copy, a refused installation, a stream that cannot start
 //   streams      two senders with one blocked; a name sent alone keeps its sender when a second name joins it in one
 //                batch (two Game Viewport Only senders); Unreal receiving its own asynchronous send
-//   frame end    r.Spout.Dev.AsyncSend.DrainAfter 1, with and without a frame end
 //   outcome log  r.Spout.Dev.AsyncSend.OutcomeLog: one row per frame and per refused send, reconciled with the stream's
 //                summary row and its counters; ordered, contiguous and timestamped; its wake event outlives every flush
 //                request, and the log restarts after the module's shutdown
@@ -102,7 +100,7 @@ namespace SpoutAsyncSendTests
 	bool RequireSharedSlot(FAutomationTestBase& Test)
 	{
 		FSpoutD3DContext::Get().InitializeIfNeeded();
-		return Test.TestTrue(TEXT("this process latched the shared-slot path (r.Spout.SharedSlotInterop 1), on which the asynchronous sender runs"),
+		return Test.TestTrue(TEXT("this process latched the shared-slot path, on which the asynchronous sender runs"),
 			SpoutInterop::IsSharedSlot());
 	}
 
@@ -344,38 +342,11 @@ namespace SpoutAsyncSendTests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendSwitchOff, "SpoutPlugin.AsyncSend.SwitchOffKeepsTheSynchronousSend", SPOUT_ASYNC_SEND_FLAGS)
-bool FSpoutAsyncSendSwitchOff::RunTest(const FString&)
-{
-	namespace AS = SpoutAsyncSendTests;
-	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("0"));
-	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
-	const FName Name = AS::UniqueName(TEXT("Off"));
-	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
-	AS::Upload(Source.Get(), 1);
-	TestTrue(TEXT("the send is accepted"), AS::Send(Name, Source.Get()));
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
-	TestTrue(TEXT("the entry exists"), E.IsValid());
-	if (E)
-	{
-		TestTrue(TEXT("it has no asynchronous sender"), !AS::Stream(Name).IsValid());
-		TestTrue(TEXT("it used the synchronous slot send"), E->SlotSend.IsValid() && E->SlotTransfers.load() == 1);
-	}
-	TestEqual(TEXT("no worker was started"), FSpoutAsyncSendStream::GetLiveStreams(), LiveBefore);
-	AS::FReceiver R;
-	TestTrue(TEXT("the image arrives exactly"), R.ReceiveExact(Name, Source.Get()));
-	R.Close(Name);
-	AS::CloseSender(Name);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendPublishes, "SpoutPlugin.AsyncSend.ASendIsPublishedByTheWorkerAndAFlushResolvesIt", SPOUT_ASYNC_SEND_FLAGS)
 bool FSpoutAsyncSendPublishes::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	const FName Name = AS::UniqueName(TEXT("Publish"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
@@ -423,7 +394,6 @@ bool FSpoutAsyncSendWaitsForAccess::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	// The plugin's access-unavailable wording, which log analysis counts as such (at least once).
 	AddExpectedMessage(TEXT("sender '.*': shared-texture access was unavailable because a receiver still held it.*\\(asynchronous send\\)"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const FName Name = AS::UniqueName(TEXT("Wait"));
@@ -464,7 +434,6 @@ bool FSpoutAsyncSendDeadline::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FName Name = AS::UniqueName(TEXT("Deadline"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
@@ -497,7 +466,6 @@ bool FSpoutAsyncSendNewer::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FName Name = AS::UniqueName(TEXT("Newer"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	TStrongObjectPtr<UTextureRenderTarget2D> Next(AS::MakeSource(64, 32)); // the same identity, other content
@@ -531,7 +499,6 @@ bool FSpoutAsyncSendCloseOwed::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	AS::FHooksReset Reset;
 	SpoutAsyncSendTestHooks::AccessDeadlineMs = 10000;   // the close, not the 100 ms deadline, resolves the owed frame
@@ -572,7 +539,6 @@ bool FSpoutAsyncSendStopOwed::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	const FName Name = AS::UniqueName(TEXT("StopOwed"));
@@ -607,7 +573,6 @@ bool FSpoutAsyncSendResize::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	const FName Name = AS::UniqueName(TEXT("Resize"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Small(AS::MakeSource(64, 32));
@@ -644,7 +609,6 @@ bool FSpoutAsyncSendBudget::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	// What earlier tests left for the garbage collector is released first, so the budget below is this test's own.
 	int64 Base = 0;
 	{
@@ -701,7 +665,6 @@ bool FSpoutAsyncSendFillTimeout::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	AddExpectedMessage(TEXT("did not finish within"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const FName Name = AS::UniqueName(TEXT("Fill"));
@@ -728,7 +691,6 @@ bool FSpoutAsyncSendFailedSignal::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	AddExpectedMessage(TEXT("a fence signal on the native device failed"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const FName Name = AS::UniqueName(TEXT("Signal"));
@@ -774,7 +736,6 @@ bool FSpoutAsyncSendLongCopy::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	const FName Name = AS::UniqueName(TEXT("LongCopy"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
@@ -808,7 +769,6 @@ bool FSpoutAsyncSendInstallRefused::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	const FName Name = AS::UniqueName(TEXT("Install"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
@@ -834,7 +794,6 @@ bool FSpoutAsyncSendCannotStart::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	AddExpectedMessage(TEXT("could not start"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
@@ -861,7 +820,6 @@ bool FSpoutAsyncSendTwoSenders::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FName A = AS::UniqueName(TEXT("Blocked"));
 	const FName B = AS::UniqueName(TEXT("Free"));
 	TStrongObjectPtr<UTextureRenderTarget2D> SourceA(AS::MakeSource(64, 32));
@@ -902,7 +860,6 @@ bool FSpoutAsyncSendJoinedBatch::RunTest(const FString&)
 	// refused as a second source of its own name.
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FName First = AS::UniqueName(TEXT("First"));
 	const FName Second = AS::UniqueName(TEXT("Second"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
@@ -942,7 +899,6 @@ bool FSpoutAsyncSendLoopback::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FName Name = AS::UniqueName(TEXT("Loopback"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
@@ -976,50 +932,11 @@ bool FSpoutAsyncSendLoopback::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendFrameEnd, "SpoutPlugin.AsyncSend.DrainAfterTheFrameEndOrItsFallback", SPOUT_ASYNC_SEND_FLAGS)
-bool FSpoutAsyncSendFrameEnd::RunTest(const FString&)
-{
-	namespace AS = SpoutAsyncSendTests;
-	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
-	AS::FScopedVariable DrainAfter(TEXT("r.Spout.Dev.AsyncSend.DrainAfter"), TEXT("1"));
-	const FName Name = AS::UniqueName(TEXT("FrameEnd"));
-	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
-	AS::Upload(Source.Get(), 1);
-	AS::Send(Name, Source.Get());
-	TestEqual(TEXT("a flushed frame does not wait for the frame end"), AS::Stats(Name).FrameEndFallbacks, int64(0));
-	// No frame ends while a test runs: the frame waits for the fallback, then publishes.
-	AS::Upload(Source.Get(), 2);
-	const double SentAt = FPlatformTime::Seconds();
-	AS::SendNoFlush(Name, Source.Get());
-	const double Done = AS::WaitUntil([&] { return AS::Stats(Name).Published() == 2; }, 2.0);
-	TestTrue(FString::Printf(TEXT("without a frame end it publishes after the 100 ms fallback (%.0f ms)"), (Done - SentAt) * 1000.0), Done > 0.0 && Done - SentAt >= 0.09);
-	TestEqual(TEXT("counted as a fallback"), AS::Stats(Name).FrameEndFallbacks, int64(1));
-	// With the frame end signalled behind the send, it publishes without the fallback.
-	AS::Upload(Source.Get(), 3);
-	AS::SendNoFlush(Name, Source.Get());
-	FSpoutAsyncSendStream::QueueFrameEndSignal();
-	// In a frame, the engine's end of frame submits the signal right after; here the test does it.
-	ENQUEUE_RENDER_COMMAND(SpoutAsyncSendTestSubmit)([](FRHICommandListImmediate& RHICmdList)
-	{
-		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
-	});
-	FRenderCommandFence Fence;
-	Fence.BeginFence();
-	Fence.Wait();
-	TestTrue(TEXT("with a frame end it publishes"), AS::WaitUntil([&] { return AS::Stats(Name).Published() == 3; }, 2.0) > 0.0);
-	TestEqual(TEXT("without another fallback"), AS::Stats(Name).FrameEndFallbacks, int64(1));
-	AS::CheckIdentity(*this, Name, TEXT("after frame-end drains"));
-	AS::CloseSender(Name);
-	return true;
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendOutcomeLog, "SpoutPlugin.AsyncSend.TheOutcomeLogReconcilesWithTheCounters", SPOUT_ASYNC_SEND_FLAGS)
 bool FSpoutAsyncSendOutcomeLog::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FString File = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(),
 		FString::Printf(TEXT("SpoutAsyncSendOutcomesTest-%s.csv"), *FGuid::NewGuid().ToString(EGuidFormats::Digits))));
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*File, false, true, true); };
@@ -1065,7 +982,7 @@ bool FSpoutAsyncSendOutcomeLog::RunTest(const FString&)
 	}
 	TArray<FString> Lines;
 	if (!TestTrue(TEXT("the outcome log was written"), FFileHelper::LoadFileToStringArray(Lines, *File) && Lines.Num() > 2)) return false;
-	TestTrue(TEXT("it starts with its meta line"), Lines[0].StartsWith(TEXT("# SpoutAsyncSendOutcomes/1 pid=")) && Lines[0].Contains(TEXT("qpcFrequency=")));
+	TestTrue(TEXT("it starts with its meta line"), Lines[0].StartsWith(TEXT("# SpoutAsyncSendOutcomes/2 pid=")) && Lines[0].Contains(TEXT("qpcFrequency=")));
 	TestTrue(TEXT("then its column header"), Lines[1].StartsWith(TEXT("kind,stream,streamObject,set,frame,sendTick,sendQpc")));
 	const FString Quoted = FString::Printf(TEXT("\"%s\""), *Name.ToString());
 	TArray<TArray<FString>> Frames, Refused, Summary, Created;
@@ -1073,7 +990,7 @@ bool FSpoutAsyncSendOutcomeLog::RunTest(const FString&)
 	{
 		TArray<FString> C;
 		Lines[I].ParseIntoArray(C, TEXT(","), false);
-		if (C.Num() < 20 || C[1] != Quoted) continue;
+		if (C.Num() < 18 || C[1] != Quoted) continue;
 		if (C[0] == TEXT("F")) Frames.Add(C);
 		else if (C[0] == TEXT("N")) Refused.Add(C);
 		else if (C[0] == TEXT("S")) Summary.Add(C);
@@ -1088,8 +1005,8 @@ bool FSpoutAsyncSendOutcomeLog::RunTest(const FString&)
 	int64 LimitedByFlush = 0, LimitedByStop = 0;
 	for (const TArray<FString>& C : Frames)
 	{
-		LimitedByFlush += C[19] == TEXT("limit=flush") ? 1 : 0;
-		LimitedByStop += C[19] == TEXT("limit=stop") ? 1 : 0;
+		LimitedByFlush += C[17] == TEXT("limit=flush") ? 1 : 0;
+		LimitedByStop += C[17] == TEXT("limit=stop") ? 1 : 0;
 	}
 	TestEqual(TEXT("rows resolved with one attempt at a flush equal the counter"), LimitedByFlush, AS::Sum(Final.FlushOutcomes));
 	TestEqual(TEXT("rows resolved with one attempt at the stop equal the counter"), LimitedByStop, AS::Sum(Final.StopOutcomes));
@@ -1114,7 +1031,7 @@ bool FSpoutAsyncSendOutcomeLog::RunTest(const FString&)
 	TestEqual(TEXT("published rows equal the counter"), ByOutcome.FindRef(TEXT("Published")), Final.Published());
 	TestEqual(TEXT("superseded rows equal the counter"), ByOutcome.FindRef(TEXT("Superseded")), Final.Superseded());
 	TestEqual(TEXT("abandoned rows equal the counter"), ByOutcome.FindRef(TEXT("AccessAbandoned")), Final.AccessAbandoned());
-	const FString Detail = Summary[0][19];
+	const FString Detail = Summary[0][17];
 	TestTrue(TEXT("the summary row carries the same counters"), Detail.Contains(FString::Printf(TEXT("accepted=%lld;published=%lld;superseded=%lld;accessAbandoned=%lld;"),
 		Final.Accepted, Final.Published(), Final.Superseded(), Final.AccessAbandoned())) && Detail.Contains(TEXT("inFlight=0;")) && Detail.Contains(TEXT("untracedFrames=0;")));
 	TestTrue(TEXT("and the counts apart, at a flush and at the stop"), Detail.Contains(FString::Printf(TEXT("flushPublished=%lld;flushSuperseded=%lld;flushAccessAbandoned=%lld;flushFailed=%lld;"),
@@ -1130,7 +1047,6 @@ bool FSpoutAsyncSendOutcomeLogPath::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const FString Stem = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(),
 		FString::Printf(TEXT("SpoutAsyncSendOutcomesPath-%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits))));
 	const FString FileA = Stem + TEXT("-a.csv"), FileB = Stem + TEXT("-b.csv");
@@ -1156,7 +1072,7 @@ bool FSpoutAsyncSendOutcomeLogPath::RunTest(const FString&)
 		TArray<FString> Lines;
 		FFileHelper::LoadFileToStringArray(Lines, *File);
 		const FString Quoted = FString::Printf(TEXT("\"%s\","), *Name.ToString());
-		const FString Meta = FString::Printf(TEXT("# SpoutAsyncSendOutcomes/1 pid=%u "), FPlatformProcess::GetCurrentProcessId());
+		const FString Meta = FString::Printf(TEXT("# SpoutAsyncSendOutcomes/2 pid=%u "), FPlatformProcess::GetCurrentProcessId());
 		OutFrames = OutHeaders = OutSummaries = OutMeta = 0;
 		for (const FString& L : Lines)
 		{
@@ -1272,7 +1188,7 @@ bool FSpoutAsyncSendOutcomeLogRestart::RunTest(const FString&)
 	FSpoutAsyncSendStream::FlushOutcomeLog();
 	TArray<FString> Lines;
 	FFileHelper::LoadFileToStringArray(Lines, *File);
-	const FString Meta = FString::Printf(TEXT("# SpoutAsyncSendOutcomes/1 pid=%u "), FPlatformProcess::GetCurrentProcessId());
+	const FString Meta = FString::Printf(TEXT("# SpoutAsyncSendOutcomes/2 pid=%u "), FPlatformProcess::GetCurrentProcessId());
 	int32 Metas = 0, Headers = 0, Before = 0, WhileClosed = 0, After = 0;
 	for (const FString& L : Lines)
 	{
@@ -1376,7 +1292,7 @@ namespace SpoutAsyncSendTests
 		bool IsAsync(const FName& Name) const
 		{
 			const TSharedPtr<FSpoutSharedSender> E = ReceiverEntry(Name);
-			return USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver).EffectiveReceiveMode == ESpoutReceiveMode::AsyncBeta && E && E->Async;
+			return USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver).EffectiveReceiveMode == ESpoutReceiveMode::Async && E && E->Async;
 		}
 		FSpoutAsyncStats Stats(const FName& Name) const
 		{
@@ -1427,7 +1343,6 @@ bool FSpoutAsyncSendStopContended::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	AS::FHooksReset Reset;
 	SpoutAsyncSendTestHooks::AccessDeadlineMs = 10000;   // the session stop, not the 100 ms deadline, resolves the owed frame
@@ -1474,7 +1389,6 @@ bool FSpoutAsyncSendRestartContended::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
 	// While the holder has the access mutex the new stream's frame waits (the asynchronous sender's warning), and while
 	// the old entry is still held its name stays registered, so the reopened entry's registration is refused and retried.
@@ -1563,16 +1477,16 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 	// The rule's function (SpoutAsyncSendRefusesSynchronousSend), which the render path calls for every synchronous send
 	// to a name before anything else; a viewport send itself needs a game viewport, which this context does not have.
 	// Exactly one warning for a burst of refusals within the 5 s interval.
-	AddExpectedMessage(TEXT("sender '.*': a viewport send to a name whose render-target sender uses the asynchronous send \\(r\\.Spout\\.Dev\\.AsyncSend\\) was refused"),
+	AddExpectedMessage(TEXT("sender '.*': a viewport send to a name whose render-target sender uses the asynchronous send was refused"),
 		ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	// The two synchronous render-target senders below have their asynchronous sender refused by the test hook.
+	AddExpectedMessage(TEXT("could not start"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AS::FHooksReset Reset;
 	const FName Name = AS::UniqueName(TEXT("OneSource"));
 	const FName Other = AS::UniqueName(TEXT("Synchronous"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
-	{
-		AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
-		AS::Send(Name, Source.Get());
-	}
+	AS::Send(Name, Source.Get());
 	TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
 	if (!TestTrue(TEXT("the name's render-target sender uses the asynchronous sender"), E.IsValid() && AS::Stream(Name).IsValid())) { AS::CloseSender(Name); return false; }
 	constexpr int32 Burst = 50;
@@ -1587,10 +1501,8 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 	TestEqual(TEXT("the asynchronous sender's frames are not touched"), AS::Stats(Name).Published(), int64(1));
 
 	// A name whose sender is synchronous is never refused.
-	{
-		AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("0"));
-		AS::Send(Other, Source.Get());
-	}
+	SpoutAsyncSendTestHooks::FailCreations = 1;
+	AS::Send(Other, Source.Get());
 	const TSharedPtr<FSpoutSharedSender> O = AS::SenderEntry(Other);
 	bool bOtherRefused = true;
 	if (O)
@@ -1605,7 +1517,7 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 	E.Reset();
 	AS::CloseSender(Name);
 	{
-		AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("0"));
+		SpoutAsyncSendTestHooks::FailCreations = 1;
 		AS::Upload(Source.Get(), 2);
 		TestTrue(TEXT("the reopened name accepts a synchronous send"), AS::Send(Name, Source.Get()));
 		const TSharedPtr<FSpoutSharedSender> Again = AS::SenderEntry(Name);
@@ -1623,7 +1535,6 @@ bool FSpoutAsyncSendBetaDrain::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	FSpoutAsyncDevice::Get().ReenableForTest();
 	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
@@ -1689,7 +1600,6 @@ bool FSpoutAsyncSendBetaLateCopy::RunTest(const FString&)
 {
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
 	FSpoutAsyncDevice::Get().ReenableForTest();
@@ -1773,10 +1683,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendFlushTogether, "SpoutPlugin.Asyn
 bool FSpoutAsyncSendFlushTogether::RunTest(const FString&)
 {
 	// Three senders, each with a frame owed, the first held in its drain: one flush resolves them all, and each frame is
-	// published. With r.Spout.Dev.ResolveSendsTogether 1 the flush starts every sender's attempt before it waits.
+	// published. The flush starts every sender's attempt before it waits for any of them.
 	namespace AS = SpoutAsyncSendTests;
 	if (!AS::RequireSharedSlot(*this)) return false;
-	AS::FScopedVariable Switch(TEXT("r.Spout.Dev.AsyncSend"), TEXT("1"));
 	AS::FHooksReset Reset;
 	constexpr int32 Count = 3;
 	FName Names[Count];

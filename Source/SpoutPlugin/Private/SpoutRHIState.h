@@ -5,14 +5,12 @@
 /**
  * Declares the RHI resource-state contract for every Spout copy.
  *
- * A Spout copy has to put a UE-tracked resource into a copy state, hand it to the D3D11-on-12
- * device, and put it back. Three separate declarations have to agree for that to be correct:
+ * A Spout copy has to put a UE-tracked resource into a copy state, copy it to or from a shared
+ * slot, and put it back. Three separate declarations have to agree for that to be correct:
  *
  *   1. the access this plugin claims the resource was in before the copy;
  *   2. the access the copy itself needs;
- *   3. the D3D12 state declared to ID3D11On12Device::CreateWrappedResource, because
- *      AcquireWrappedResources requires the resource to ALREADY be in that state, and
- *      ReleaseWrappedResources puts it back into it.
+ *   3. the access the resource is left in afterwards.
  *
  * All three live in one pure function rather than as literals at each call site. Spread across
  * call sites they drift, and the failure is quiet: declaring the viewport source as starting in
@@ -30,7 +28,6 @@
  *   - The access AFTER the bracket is always declared from the copy state, because this plugin is
  *     what put the resource there and nothing else has touched it in between. No exit transition
  *     ever declares Unknown.
- *   - The wrap state always matches the copy access. That pairing is what makes Acquire legal.
  */
 #pragma once
 
@@ -62,35 +59,28 @@ namespace SpoutRHIState
 		ReceiverTexture,
 
 		/** A caller-supplied UTextureRenderTarget2D written by the receiver. */
-		ReceiverRenderTarget
-	};
-
-	/**
-	 * The D3D12 resource state declared when wrapping a resource for the D3D11-on-12 device.
-	 *
-	 * Kept as an enum rather than a D3D12_RESOURCE_STATES so this contract can be stated and checked
-	 * without <d3d12.h>. SpoutD3DUtils translates it at the one point it is needed.
-	 */
-	enum class EWrapState : uint8
-	{
-		CopySource,
-		CopyDest
+		ReceiverRenderTarget,
+		/**
+		 * The source texture of a Spout Media Output capture, read inside a render-graph pass.
+		 *
+		 * The render graph has already put it in CopySrc for the pass and tracks it as such, so
+		 * this is the one role whose previous access is known: the bracket neither enters nor
+		 * leaves another state, and the copy issues no transition on it at all.
+		 */
+		MediaCaptureSource
 	};
 
 	/** The complete state bracket for one role. */
 	struct FCopyBracket
 	{
-		/** Declared previous access when entering the copy state. Unknown for every role here. */
+		/** Declared previous access when entering the copy state. Unknown for every role the plugin does not hold inside a render-graph pass. */
 		ERHIAccess EntryBefore = ERHIAccess::Unknown;
 
-		/** The access the copy needs, and the state the resource is in while wrapped. */
+		/** The access the copy needs. */
 		ERHIAccess CopyAccess = ERHIAccess::Unknown;
 
 		/** The access the resource is left in. Never Unknown. */
 		ERHIAccess ExitAfter = ERHIAccess::Unknown;
-
-		/** The D3D12 state declared to CreateWrappedResource. Always paired with CopyAccess. */
-		EWrapState WrapState = EWrapState::CopySource;
 
 		/** True when this role is read from (a sender source) rather than written to. */
 		bool bIsCopySource = false;

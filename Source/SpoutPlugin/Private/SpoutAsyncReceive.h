@@ -7,10 +7,9 @@
  * input of the receive functions (FSpoutReceiver::Receive, bAsyncReceive) is off; the session's first
  * accepted call fixes the request for the session's life. No process-wide setting enables it.
  *
- * The synchronous receive (SpoutReceiver.cpp) takes Spout access, copies and waits for the copy on
- * the render thread, on a D3D11-on-12 device that shares Unreal's graphics queue. Under GPU load
- * that wait is long, because the copy sits behind Unreal's own work. This path moves access, copy
- * and wait to a worker thread with its own native D3D11 device. The render thread then only takes
+ * The synchronous receive (SpoutReceiver.cpp) takes Spout access and waits on the render thread
+ * for the copy out of the sender's texture, and then queues Unreal's copy out of its shared slot.
+ * This path moves access, copy and wait to a worker thread on the native D3D11 device. The render thread then only takes
  * the newest completed image and queues one copy of it into the same Unreal texture as the synchronous path. It
  * takes no Spout access and waits for no GPU work it queued. Its one wait: a call that finds no new
  * image while the worker's copy of one is in progress waits for that transfer to end, at most
@@ -62,6 +61,7 @@
 #include "SpoutInstrument.h"
 #include "SpoutSlotPool.h"
 #include "SpoutSlotRules.h"
+#include "SpoutSyncEvent.h"
 #include <atomic>
 #if SPOUT_WITH_INSTRUMENT
 #include "HAL/Thread.h"
@@ -84,7 +84,7 @@ class FSpoutResourceReservation;
 #undef GetNextSibling
 #endif
 
-/** The worker's native D3D11 device. Not a D3D11-on-12 device: it has no part in Unreal's queue. */
+/** The plugin's native D3D11 device, on Unreal's adapter. It has no part in Unreal's queue. */
 class FSpoutAsyncDevice
 {
 public:
@@ -219,8 +219,13 @@ private:
 	/** One attempt at the owed transfer. False when it was skipped or given up; it stays owed. */
 	bool TransferOnce();
 	void Fail(const TCHAR* Why, HRESULT Result);
-	/** Waits on the stop event for at most the poll interval. */
+	/**
+	 * Waits on the stop event for at most the poll interval. With Wait for Sender Sync and the sender's event open, it
+	 * waits for the sender's signal instead, up to SyncBackstopMicroseconds.
+	 */
 	void WaitForNextPoll();
+	/** Worker thread: follows this name's Wait for Sender Sync setting and opens the sender's event when it is wanted. */
+	void RefreshSenderSync();
 	/** Render thread: waits at most BoundMicroseconds (no more than InFlightWaitBoundMicroseconds) for the worker to end its transfer. Returns the time waited, in microseconds. */
 	int64 WaitForCopyInFlight(int64 BoundMicroseconds);
 #if SPOUT_WITH_INSTRUMENT
@@ -235,6 +240,13 @@ private:
 	static constexpr int32 NumSlots = 3;
 	/** Fixed limits of the asynchronous path, not restrictions on what senders may do. */
 	static constexpr int32 PollIntervalMicroseconds = 250;
+	/**
+	 * The longest wait for the sender's frame sync signal. An auto-reset event wakes one waiter per signal, so a second
+	 * receiver of the same sender, or a sender that stops signalling, is still polled at this interval.
+	 */
+	static constexpr int32 SyncBackstopMicroseconds = 2000;
+	/** A wanted sync event that does not exist yet is looked for again at most this often. */
+	static constexpr double SyncOpenRetrySeconds = 0.5;
 	static constexpr uint32 NoSlotWaitMs = 2;
 	/** A copy proven finished later than this is discarded (late); the bound never ends the wait while access is held. */
 	static constexpr uint32 CompletionTimeoutMs = 100;
@@ -294,6 +306,11 @@ private:
 	// Worker thread only.
 	uint64 WrittenValue = 0;
 	int32 ConsecutiveTimeouts = 0;
+	FSpoutSyncEventWaiter SyncWaiter;
+	uint32 SyncSettingsSeen = MAX_uint32;
+	bool bWantsSenderSync = false;
+	double NextSyncOpenAttempt = 0.0;
+	std::atomic<int64> SyncWakes{0};
 
 	std::atomic<int64> Polls{0};
 	std::atomic<int64> NoSlotSkips{0};

@@ -18,9 +18,10 @@
  * No queue ever waits on a fence value that was not already observed complete on the CPU, so a failed or missing
  * signal can never leave a device waiting forever.
  *
- * Selection (SpoutInterop): r.Spout.SharedSlotInterop is read once per process, at the first interop
- * initialization, and the choice never changes afterwards. There is no live switching and no fallback that drops
- * native objects: a stream whose slot objects fail stops transferring and says why; its objects are retired.
+ * Selection (SpoutInterop): the path is latched once per process, at the first interop initialization, and never
+ * changes afterwards. Spout is available only when the native device exists on the adapter Unreal renders with;
+ * otherwise the process has no Spout interop at all. There is no live switching and no fallback that drops native
+ * objects: a stream whose slot objects fail stops transferring and says why; its objects are retired.
  *
  * Lifetime (FSpoutGpuRetirement): an object that a submitted GPU operation may still use is never released
  * directly. It is handed, with the fence values that prove its operations finished (SpoutSlotRules.h), to the
@@ -29,8 +30,7 @@
  *
  * Lock order: an entry's ResourceMutex, then the retirement lock, then the native device's context lock. The context
  * lock is held for a copy, its signal and its flush, or for one event-query read, never across a wait. Spout access
- * is taken before the context lock, as the asynchronous worker does. No path holds the D3D11-on-12 context lock and
- * the native context lock together.
+ * is taken before the context lock, as the asynchronous worker does.
  */
 #pragma once
 
@@ -62,14 +62,15 @@ namespace SpoutInterop
 	{
 		Unlatched = 0,
 		SharedSlot = 1,
-		Wrap = 2
+		/** No native D3D11 device on Unreal's adapter: Spout cannot transfer anything in this process. */
+		Unavailable = 2
 	};
 
 	/**
-	 * Reads r.Spout.SharedSlotInterop once per process and fixes the interop path. Called by
-	 * FSpoutD3DContext::Initialize after its devices exist and before any stream does. With the setting at 1 it creates
-	 * the native device; if that is refused the process uses the wrap path and says why. That choice is made before any
-	 * slot object exists, so nothing is dropped. Later calls do nothing.
+	 * Fixes the interop path once per process. Called by FSpoutD3DContext::Initialize before any stream exists. It
+	 * creates the native device (FSpoutAsyncDevice) and latches SharedSlot when that device is on Unreal's adapter,
+	 * or Unavailable, with the reason, when it cannot be created or is proven to be on another adapter. Later calls do
+	 * nothing.
 	 */
 	void LatchOnce();
 
@@ -78,13 +79,6 @@ namespace SpoutInterop
 	const TCHAR* ToString(EMode Mode);
 	/** Why the latched path was chosen. Empty before the latch. */
 	FString GetLatchReason();
-
-	/** Game thread. Logs once per value when the setting no longer matches the value latched at startup. */
-	void NoteSettingChange();
-
-	/** Total CreateWrappedResource calls made in this process (SpoutD3DUtils.cpp). The shared-slot path makes none. */
-	int64 GetWrapCallCount();
-	void CountWrapCall();
 }
 
 /**

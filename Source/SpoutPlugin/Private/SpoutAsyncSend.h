@@ -3,9 +3,8 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 /**
- * The asynchronous render-target sender: the default render-target send. The development switch r.Spout.Dev.AsyncSend
- * is 1 by default; at 0 nothing here runs and the render-target send is the synchronous shared-slot send
- * (SpoutSender.cpp), for diagnosis only.
+ * The asynchronous render-target sender: how every render-target send is published. Only an entry whose stream could
+ * not start uses the synchronous shared-slot send instead (SpoutSender.cpp), as every viewport send does.
  *
  * On the shared-slot path, each render-target sender entry gets one stream: a worker thread and slot
  * sets of two slots per source identity. The render thread only queues Unreal's copy of the source into a free slot
@@ -81,11 +80,10 @@
 #include "RHIResources.h"
 #include "SpoutRHIState.h"
 #include "SpoutSlotRules.h"
+#include "SpoutSenderExtras.h"
 #include "Windows/AllowWindowsPlatformTypes.h"
 #include "Windows/WindowsHWrapper.h"
 #include <d3d11_4.h>
-#include <d3d12.h>
-#include <wrl/client.h>
 #include "Windows/HideWindowsPlatformTypes.h"
 
 class FRunnableThread;
@@ -94,11 +92,15 @@ class FSpoutSharedSender;
 class FSpoutResourceReservation;
 class FEvent;
 
-/** Where a send came from, for the development outcome log: the game frame and QPC of its SpoutSender call. */
+/**
+ * Where a send came from and what it carries besides its texture. Tick and Qpc feed the development outcome log: the
+ * game frame and QPC of its SpoutSender call. Extras are published with the frame (SpoutSenderExtras.h).
+ */
 struct FSpoutSendOrigin
 {
 	int64 Tick = -1;   // GFrameCounter on the game thread at the call; -1 when unknown
 	uint64 Qpc = 0;    // FPlatformTime::Cycles64() at the call (the QPC on Windows); 0 when unknown
+	FSpoutSendExtras Extras;
 };
 
 /** A stream's counters, read on any thread (a snapshot under the state lock). Internal: no public fields. */
@@ -118,8 +120,6 @@ struct FSpoutAsyncSendStats
 	int64 Attempts = 0;
 	int64 FailedAttempts = 0;
 	int64 RuleViolations = 0;
-	/** Frames drained after the frame-end fence's 100 ms fallback (r.Spout.Dev.AsyncSend.DrainAfter 1). */
-	int64 FrameEndFallbacks = 0;
 	int64 SetsCreated = 0;
 	int64 SetsRetired = 0;
 	/** Published frames: acceptance to announcement, and first access attempt to access, in milliseconds. */
@@ -167,8 +167,6 @@ public:
 	static constexpr uint32 FilledTimeoutMs = 1000;
 	/** A ready frame that made a failed access attempt is abandoned this long after it became ready. */
 	static constexpr double AccessDeadlineSeconds = 0.1;
-	/** r.Spout.Dev.AsyncSend.DrainAfter 1: the longest wait for the frame-end fence after the fill was observed. */
-	static constexpr double FrameEndFallbackSeconds = 0.1;
 
 	/**
 	 * Render thread. A stream for Entry, with its worker running, or null and why (the entry then uses the synchronous
@@ -195,11 +193,9 @@ public:
 	 */
 	void Stop();
 
-	/** Game thread, at the end of a flush: frames accepted so far get one access attempt; returns once they are resolved. */
-	void ResolveOwed();
 	/**
-	 * Game thread: the first half of ResolveOwed. Frames accepted so far get one access attempt and the worker is woken.
-	 * False when nothing is owed; otherwise OutUpTo is what WaitResolved then waits for.
+	 * Game thread, at the end of a flush: frames accepted so far get one access attempt and the worker is woken. False
+	 * when nothing is owed; otherwise OutUpTo is what WaitResolved then waits for.
 	 */
 	bool BeginResolveOwed(uint64& OutUpTo);
 	/** Game thread: returns once every frame up to UpTo is resolved, woken by the worker as it resolves frames. */
@@ -214,10 +210,11 @@ public:
 	/** Stream objects alive in the process (tests). */
 	static int32 GetLiveStreams();
 
-	/** The flush hook (game thread): ResolveOwed on every live stream. */
+	/**
+	 * The flush hook (game thread): BeginResolveOwed on every live stream first, so all workers run at once, then
+	 * WaitResolved on each.
+	 */
 	static void ResolveAllOwed();
-	/** The frame-end hook (game thread): queues the frame-end fence's next signal behind this frame's render commands. */
-	static void QueueFrameEndSignal();
 	/** Module startup and shutdown (game thread). */
 	static void RegisterHooks();
 	static void UnregisterHooks();
@@ -240,7 +237,6 @@ private:
 		uint64 AcquiredQpc = 0;
 		uint64 PublishQpc = 0;
 		int32 Attempts = 0;
-		bool bFrameEndFallback = false;
 	};
 	/** State lock: the trace of frame Id, or null. */
 	FFrameTrace* FindTraceLocked(uint64 Id);
@@ -285,7 +281,6 @@ private:
 	FSpoutStreamToken Token;
 	bool bStopRequested = false;
 	// Counters beside the ring's (state lock).
-	int64 FrameEndFallbacks = 0;
 	int64 SetsCreated = 0;
 	int64 SetsRetired = 0;
 	double PublishLatencyMsSum = 0.0, PublishLatencyMsMax = 0.0, AccessWaitMsSum = 0.0, AccessWaitMsMax = 0.0;
@@ -300,8 +295,6 @@ private:
 	double NextInstallProbe = 0.0;
 	double InstallBackoff = 0.01;
 
-	/** The process's frame-end fence (DrainAfter 1), held for the worker's CPU reads. */
-	Microsoft::WRL::ComPtr<ID3D12Fence> FrameEndFence;
 	// Worker only.
 	FSpoutLogThrottle AccessLogThrottle;
 	FSpoutLogThrottle FillLogThrottle;

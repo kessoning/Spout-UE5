@@ -10,9 +10,11 @@
 #include "GameFramework/Actor.h"
 #include "SpoutActorSupport.h"
 #include "SpoutCameraCapture.h"
+#include "SpoutCameraRecord.h"
 #include "SpoutCameraSenderComponent.h"
 #include "SpoutModule.h"
 #include "SpoutSender.h"
+#include "SpoutSenderExtras.h"
 #include "SpoutSenderActor.h"
 #include "SpoutSettings.h"
 
@@ -112,6 +114,7 @@ void FSpoutSenderDriver::Stop(const TCHAR* Reason)
 	AppliedName = NAME_None;
 	AppliedTarget.Reset();
 	LastFrames = 0;
+	bCameraDataPublished = false;
 	Status = Reason;
 }
 
@@ -268,13 +271,26 @@ void FSpoutSenderDriver::Update(const FSettings& Settings, FRenderCamera RenderC
 			return;
 		}
 		FString Problem;
-		Target = RenderCamera(Problem);
+		FSpoutCameraData CameraData;
+		Target = RenderCamera(Problem, Settings.bPublishCameraData ? &CameraData : nullptr);
 		if (!Target)
 		{
 			SetProblem(Problem);
 			return;
 		}
 		SendFrom = ESpoutSendTextureFrom::TextureRenderTarget2D;
+		// Frame data set before Send travels with the frame Send queues, so the record describes this very frame.
+		if (Settings.bPublishCameraData)
+		{
+			SpoutSenderExtras::SetFrameData(AppliedName, SpoutCameraRecord::ToJson(CameraData), SpoutFrameData::DefaultCapacityBytes);
+			bCameraDataPublished = true;
+		}
+	}
+	if (bCameraDataPublished && !(bCamera && Settings.bPublishCameraData))
+	{
+		// Receivers would otherwise keep reading the last camera record as if it described the frames that follow.
+		SpoutSenderExtras::SetFrameData(AppliedName, FString(), SpoutFrameData::DefaultCapacityBytes);
+		bCameraDataPublished = false;
 	}
 
 	// In the level editor the viewport sources send the level editor's viewport or window. The stream belongs to this

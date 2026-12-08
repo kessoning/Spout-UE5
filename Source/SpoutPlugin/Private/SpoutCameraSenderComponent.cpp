@@ -105,10 +105,11 @@ void USpoutCameraSenderComponent::UpdateSending()
 	Settings.SendFrom = ESpoutSendTextureFrom::Camera;
 	Settings.bSendInEditor = bSendInEditor;
 	Settings.Options = SendOptions;
-	SenderDriver->Update(Settings, [this](FString& OutProblem) { return RenderCamera(OutProblem); });
+	Settings.bPublishCameraData = bPublishCameraData;
+	SenderDriver->Update(Settings, [this](FString& OutProblem, FSpoutCameraData* OutCameraData) { return RenderCamera(OutProblem, OutCameraData); });
 }
 
-UTextureRenderTarget2D* USpoutCameraSenderComponent::RenderCamera(FString& OutProblem)
+UTextureRenderTarget2D* USpoutCameraSenderComponent::RenderCamera(FString& OutProblem, FSpoutCameraData* OutCameraData)
 {
 	UCameraComponent* CameraComponent = SpoutCameraCapture::FindCamera(Camera ? Camera.Get() : GetOwner());
 	if (!CameraComponent)
@@ -118,7 +119,7 @@ UTextureRenderTarget2D* USpoutCameraSenderComponent::RenderCamera(FString& OutPr
 			: FString(TEXT("Not sending: this component's actor has no camera; set Camera."));
 		return nullptr;
 	}
-	return SpoutCameraCapture::Render(*this, CameraTarget, this, CameraComponent, Resolution, bMatchCameraAspectRatio, OutProblem);
+	return SpoutCameraCapture::Render(*this, CameraTarget, this, CameraComponent, Resolution, bMatchCameraAspectRatio, OutProblem, OutCameraData);
 }
 
 #if WITH_EDITOR

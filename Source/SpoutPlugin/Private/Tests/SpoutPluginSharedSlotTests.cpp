@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT
 //
 // The shared-slot interop path (SpoutSharedSlot.h). These tests require the shared-slot path to be latched in the
-// process (r.Spout.SharedSlotInterop 1, the default). The legacy wrap path is checked in a separate process with
-// its own command (SpoutT1Commands.cpp), which never selects these tests.
+// process, which it is whenever Unreal's adapter has a native D3D11 device.
 //
-//   latch       the path is fixed at the first initialization and a later setting change does not move it
+//   device      Spout runs on the native device, and the latch states why it was chosen
 //   formats     exact round trips through the plugin's own sender and receiver in BGRA8, RGBA8 (linear and sRGB),
-//               RGB10A2 and RGBA16F, with no D3D11-on-12 wrap made at all
+//               RGB10A2 and RGBA16F
 //   lifecycle   two streams of different sizes at once, a resize, a close and reopen of one name, and the
 //               retirement of every replaced or closed set within a bound
 //   retirement  a retired set is released only once its fence reached the recorded value, or its event-query proof
@@ -18,15 +17,15 @@
 //               nothing, keeps its texture provable, and the next source size publishes again
 //   access      a late receive keeps the peer's access until its read is proven finished; a failed send drain whose
 //               proof query reports errors keeps access until the proof arrives (a probe thread plays the peer)
-// The send failure and send access tests are tests of the synchronous send (FSpoutSlotSend): they pin the development
-// switch r.Spout.Dev.AsyncSend to 0 for their duration and check that their sender took the synchronous path, so they
-// mean the same thing whatever the process's setting (the asynchronous sender has its own tests).
+// The send failure and send access tests are tests of the synchronous send (FSpoutSlotSend): they refuse their
+// sender's asynchronous stream, so the render-target sender falls back to the synchronous send as it does when its
+// stream cannot start, and check that their sender took that path (the asynchronous sender has its own tests).
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
 #include "SpoutAsyncReceive.h"
+#include "SpoutAsyncSend.h"
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
-#include "SpoutLimits.h"
 #include "SpoutSenderRegistry.h"
 #include "SpoutSharedSlot.h"
 #include "SpoutSlotRules.h"
@@ -200,38 +199,26 @@ namespace SpoutSharedSlotTests
 	bool RequireSharedSlot(FAutomationTestBase& Test)
 	{
 		FSpoutD3DContext::Get().InitializeIfNeeded();
-		return Test.TestTrue(TEXT("this process latched the shared-slot path (r.Spout.SharedSlotInterop 1); these tests do not belong to the legacy control process"),
+		return Test.TestTrue(TEXT("this process latched the shared-slot path"),
 			SpoutInterop::IsSharedSlot());
 	}
 
 	/**
-	 * Pins r.Spout.Dev.AsyncSend to 0 for a test of the synchronous send, at console priority (so a switch set from the
-	 * command line, an ini file or the console does not override it), and gives the variable back its value and
-	 * priority afterwards. A sender entry decides its path at its first send, so the test's own new name sends
-	 * synchronously whatever the process's setting.
+	 * Refuses the creation of the next asynchronous send stream for a test of the synchronous send, and expects the one
+	 * warning that refusal logs. The test's own new name is the next render-target sender to send, so its entry falls
+	 * back to the synchronous send for its life, as an entry whose stream cannot start does. A refusal left unused is
+	 * withdrawn afterwards.
 	 */
 	struct FSynchronousSend
 	{
-		IConsoleVariable* Variable = nullptr;
-		FString Before;
-		EConsoleVariableFlags Priority = ECVF_SetByCode;
-		FSynchronousSend()
+		explicit FSynchronousSend(FAutomationTestBase& Test)
 		{
-			Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.Dev.AsyncSend"));
-			if (Variable)
-			{
-				Before = Variable->GetString();
-				Priority = static_cast<EConsoleVariableFlags>(Variable->GetFlags() & ECVF_SetByMask);
-				Variable->Set(TEXT("0"), ECVF_SetByConsole);
-			}
+			Test.AddExpectedMessage(TEXT("could not start"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+			SpoutAsyncSendTestHooks::FailCreations = 1;
 		}
 		~FSynchronousSend()
 		{
-			if (Variable)
-			{
-				Variable->Set(*Before, ECVF_SetByConsole);
-				Variable->SetFlags(static_cast<EConsoleVariableFlags>((Variable->GetFlags() & ~ECVF_SetByMask) | Priority));
-			}
+			SpoutAsyncSendTestHooks::FailCreations = 0;
 		}
 	};
 }
@@ -260,46 +247,21 @@ namespace SpoutSharedSlotTests
 }
 #include "Windows/HideWindowsPlatformTypes.h"
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotLatch, "SpoutPlugin.SharedSlot.LatchedAtStartupAndNotMovedByTheSetting", SPOUT_SLOT_FLAGS)
-bool FSpoutSlotLatch::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotNativeDevice, "SpoutPlugin.SharedSlot.SpoutRunsOnTheNativeDevice", SPOUT_SLOT_FLAGS)
+bool FSpoutSlotNativeDevice::RunTest(const FString&)
 {
+	// The shared-slot path works on its own native device, on Unreal's adapter: Spout is available with it and the
+	// device every peer-facing texture is created on is that device.
 	if (!SpoutSharedSlotTests::RequireSharedSlot(*this)) return false;
 	TestFalse(TEXT("the latch states why"), SpoutInterop::GetLatchReason().IsEmpty());
-	IConsoleVariable* Setting = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.SharedSlotInterop"));
-	if (!TestNotNull(TEXT("the setting exists"), Setting)) return false;
-	const int32 Previous = Setting->GetInt();
-	const EConsoleVariableFlags PreviousPriority = static_cast<EConsoleVariableFlags>(Setting->GetFlags() & ECVF_SetByMask);
-	Setting->Set(0, ECVF_SetByCode);
-	FSpoutD3DContext::Get().InitializeIfNeeded();
-	SpoutInterop::NoteSettingChange();
-	TestTrue(TEXT("a later change of the setting does not move the latched path"), SpoutInterop::IsSharedSlot());
-	Setting->Set(Previous, ECVF_SetByCode);
-	Setting->ClearFlags(ECVF_SetByMask);
-	Setting->SetFlags(PreviousPriority);
-	return true;
-}
-
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotNoOn12Device, "SpoutPlugin.SharedSlot.NoD3D11On12DeviceOnThisPath", SPOUT_SLOT_FLAGS)
-bool FSpoutSlotNoOn12Device::RunTest(const FString&)
-{
-	// The shared-slot path works on its own native device. The D3D11-on-12 device only the wrap path uses is not created
-	// (unless r.Spout.Dev.CreateOn12Device asks for it), and Spout is available without it. Every other test of this
-	// path then sends and receives without it.
-	if (!SpoutSharedSlotTests::RequireSharedSlot(*this)) return false;
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
-	Context.InitializeIfNeeded();
 	TestTrue(TEXT("Spout is available"), Context.IsSpoutAvailable());
 	ID3D11Device* Native = FSpoutAsyncDevice::Get().GetDevice();
 	TestTrue(TEXT("the interop device is the native device"), Native != nullptr && Context.GetInteropDevice() == Native);
-	if (!SpoutLimits::DevCreateOn12Device())
-	{
-		TestTrue(TEXT("no D3D11-on-12 device"), Context.GetD3D11On12Device() == nullptr && Context.GetD3D11Device() == nullptr);
-		TestTrue(TEXT("no D3D11-on-12 device context"), Context.GetImmediateContext() == nullptr);
-	}
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotFormats, "SpoutPlugin.SharedSlot.ExactRoundTripsInEveryFormatWithoutAnyWrap", SPOUT_SLOT_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotFormats, "SpoutPlugin.SharedSlot.ExactRoundTripsInEveryFormat", SPOUT_SLOT_FLAGS)
 bool FSpoutSlotFormats::RunTest(const FString&)
 {
 	if (!SpoutSharedSlotTests::RequireSharedSlot(*this)) return false;
@@ -308,7 +270,6 @@ bool FSpoutSlotFormats::RunTest(const FString&)
 	const EConsoleVariableFlags PreviousPriority = static_cast<EConsoleVariableFlags>(Path->GetFlags() & ECVF_SetByMask);
 	// These receives ask for the synchronous receive (Receive above), so they use the synchronous paths under test
 	// whatever the retired r.Spout.AsyncReceive holds.
-	const int64 WrapsBefore = SpoutInterop::GetWrapCallCount();
 
 	struct FCase { EPixelFormat Format; bool bLinear; ESpoutColorSpace Mode; };
 	const FCase Cases[] = {
@@ -363,7 +324,6 @@ bool FSpoutSlotFormats::RunTest(const FString&)
 			FlushRenderingCommands();
 		}
 	}
-	TestEqual(TEXT("no D3D11-on-12 wrap was made in any of these transfers"), SpoutInterop::GetWrapCallCount(), WrapsBefore);
 	Path->Set(PreviousPath, ECVF_SetByCode);
 	Path->ClearFlags(ECVF_SetByMask);
 	Path->SetFlags(PreviousPriority);
@@ -603,7 +563,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotSendFailures, "SpoutPlugin.SharedSlot
 bool FSpoutSlotSendFailures::RunTest(const FString&)
 {
 	if (!SpoutSharedSlotTests::RequireSharedSlot(*this)) return false;
-	SpoutSharedSlotTests::FSynchronousSend Synchronous;
+	SpoutSharedSlotTests::FSynchronousSend Synchronous(*this);
 	const FName Name = SpoutSharedSlotTests::UniqueName(TEXT("SendFailures"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>(GetTransientPackage()));
 	Source->InitCustomFormat(64, 32, PF_B8G8R8A8, true);
@@ -744,7 +704,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutSlotSendHoldsAccess, "SpoutPlugin.SharedS
 bool FSpoutSlotSendHoldsAccess::RunTest(const FString&)
 {
 	if (!SpoutSharedSlotTests::RequireSharedSlot(*this)) return false;
-	SpoutSharedSlotTests::FSynchronousSend Synchronous;
+	SpoutSharedSlotTests::FSynchronousSend Synchronous(*this);
 	const FName Name = SpoutSharedSlotTests::UniqueName(TEXT("SendHold"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>(GetTransientPackage()));
 	Source->InitCustomFormat(64, 32, PF_B8G8R8A8, true);

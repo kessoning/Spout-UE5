@@ -461,9 +461,6 @@ namespace SpoutInterop
 		FCriticalSection GLatchMutex;
 		std::atomic<uint8> GMode{static_cast<uint8>(EMode::Unlatched)};
 		FString GReason;
-		bool GLatchedRequest = true;
-		int32 GLastReportedRequest = -1;
-		std::atomic<int64> GWrapCalls{0};
 	}
 
 	void LatchOnce()
@@ -473,28 +470,22 @@ namespace SpoutInterop
 		{
 			return;
 		}
-		GLatchedRequest = SpoutLimits::SharedSlotInteropRequested();
-		EMode Chosen = EMode::Wrap;
-		if (!GLatchedRequest)
+		EMode Chosen = EMode::Unavailable;
+		FString Why;
+		if (FSpoutAsyncDevice::Get().EnsureCreated(Why))
 		{
-			GReason = TEXT("r.Spout.SharedSlotInterop is 0");
+			Chosen = EMode::SharedSlot;
+			GReason = TEXT("the native D3D11 device exists on Unreal's adapter");
 		}
 		else
 		{
-			FString Why;
-			if (FSpoutAsyncDevice::Get().EnsureCreated(Why))
-			{
-				Chosen = EMode::SharedSlot;
-				GReason = TEXT("r.Spout.SharedSlotInterop is 1 and the native D3D11 device exists");
-			}
-			else
-			{
-				GReason = FString::Printf(TEXT("r.Spout.SharedSlotInterop is 1, but the native D3D11 device could not be created (%s); this choice was made before any slot object existed"), *Why);
-			}
+			GReason = FString::Printf(TEXT("the native D3D11 device could not be created (%s)"), *Why);
 		}
 
 		// The adapters actually in use, read back from the devices, and their match enforced: slots are shared between
-		// the two devices only when both are on the same adapter.
+		// the two devices only when both are on the same adapter. EnsureCreated made the native device on Unreal's
+		// adapter by its LUID and checked the result, so an adapter that cannot be read back here does not overrule
+		// it; only a proven mismatch does.
 		ID3D12Device* Device12 = UnrealDevice();
 		const LUID UnrealLuid = Device12 ? Device12->GetAdapterLuid() : LUID{};
 		if (Chosen == EMode::SharedSlot)
@@ -504,10 +495,14 @@ namespace SpoutInterop
 			const bool bMatch = bRead && Device12 && NativeLuid.LowPart == UnrealLuid.LowPart && NativeLuid.HighPart == UnrealLuid.HighPart;
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop adapters: unreal=%s native=%s match=%d"),
 				*FormatLuid(UnrealLuid), bRead ? *FormatLuid(NativeLuid) : TEXT("unreadable"), bMatch ? 1 : 0);
-			if (!bMatch)
+			if (!bRead)
 			{
-				Chosen = EMode::Wrap;
-				GReason = TEXT("r.Spout.SharedSlotInterop is 1, but the native D3D11 device is not proven to be on Unreal's adapter; this choice was made before any slot object existed");
+				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop: the native device's adapter could not be read back; it was created on Unreal's adapter by LUID, so the shared-slot path is used."));
+			}
+			else if (!bMatch)
+			{
+				Chosen = EMode::Unavailable;
+				GReason = TEXT("the native D3D11 device is not on Unreal's adapter");
 			}
 		}
 		else
@@ -515,14 +510,8 @@ namespace SpoutInterop
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop adapters: unreal=%s native=none"), *FormatLuid(UnrealLuid));
 		}
 		GMode = static_cast<uint8>(Chosen);
-		if (Chosen == EMode::SharedSlot)
-		{
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop path latched for this process: %s (%s). It does not change until the process restarts."), ToString(Chosen), *GReason);
-		}
-		else
-		{
-			UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout interop path latched for this process: %s (%s). It does not change until the process restarts."), ToString(Chosen), *GReason);
-		}
+		// An unavailable path is reported once, as an error, by FSpoutD3DContext::Initialize.
+		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop path latched for this process: %s (%s). It does not change until the process restarts."), ToString(Chosen), *GReason);
 	}
 
 	EMode GetMode()
@@ -539,9 +528,9 @@ namespace SpoutInterop
 	{
 		switch (Mode)
 		{
-		case EMode::SharedSlot: return TEXT("shared-slot");
-		case EMode::Wrap:       return TEXT("wrap");
-		default:                return TEXT("unlatched");
+		case EMode::SharedSlot:  return TEXT("shared-slot");
+		case EMode::Unavailable: return TEXT("unavailable");
+		default:                 return TEXT("unlatched");
 		}
 	}
 
@@ -549,33 +538,6 @@ namespace SpoutInterop
 	{
 		FScopeLock Lock(&GLatchMutex);
 		return GReason;
-	}
-
-	void NoteSettingChange()
-	{
-		FScopeLock Lock(&GLatchMutex);
-		if (static_cast<EMode>(GMode.load()) == EMode::Unlatched)
-		{
-			return;
-		}
-		const bool bNow = SpoutLimits::SharedSlotInteropRequested();
-		const int32 NowValue = bNow ? 1 : 0;
-		if (bNow != GLatchedRequest && NowValue != GLastReportedRequest)
-		{
-			GLastReportedRequest = NowValue;
-			UE_LOG(LogSpoutPlugin, Warning, TEXT("r.Spout.SharedSlotInterop is now %d, but this process latched the %s path at startup. The setting takes effect at the next process start."),
-				NowValue, ToString(static_cast<EMode>(GMode.load())));
-		}
-	}
-
-	int64 GetWrapCallCount()
-	{
-		return GWrapCalls.load();
-	}
-
-	void CountWrapCall()
-	{
-		++GWrapCalls;
 	}
 }
 
@@ -1186,16 +1148,24 @@ bool FSpoutSlotSend::CanWrite() const
 uint64 FSpoutSlotSend::QueueFill(FRHICommandListImmediate& RHICmdList, FRHITexture* Source, ERHIAccess SourceBefore, ERHIAccess SourceCopy, ERHIAccess SourceAfter)
 {
 	FRHITexture* Slot = SlotTexture.GetReference();
-	SPOUT_D3D_DIAG_TRANSITION("send.source.to-copy", Source, SourceBefore, SourceCopy);
-	RHICmdList.Transition(FRHITransitionInfo(Source, SourceBefore, SourceCopy));
+	// A source the render graph already holds in the copy state (a Media Output capture) has no
+	// entry or exit transition: the graph tracks that state and expects to find it unchanged.
+	if (SourceBefore != SourceCopy)
+	{
+		SPOUT_D3D_DIAG_TRANSITION("send.source.to-copy", Source, SourceBefore, SourceCopy);
+		RHICmdList.Transition(FRHITransitionInfo(Source, SourceBefore, SourceCopy));
+	}
 	SPOUT_D3D_DIAG_TRANSITION("send.slot.to-copydest", Slot, ERHIAccess::Unknown, ERHIAccess::CopyDest);
 	RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::Unknown, ERHIAccess::CopyDest));
 	RHICmdList.CopyTexture(Source, Slot, FRHICopyTextureInfo());
 #if SPOUT_WITH_TESTS
 	SpoutSlotTestHooks::OnSourceCopied(RHICmdList, Source);
 #endif
-	SPOUT_D3D_DIAG_TRANSITION("send.source.to-after", Source, SourceCopy, SourceAfter);
-	RHICmdList.Transition(FRHITransitionInfo(Source, SourceCopy, SourceAfter));
+	if (SourceCopy != SourceAfter)
+	{
+		SPOUT_D3D_DIAG_TRANSITION("send.source.to-after", Source, SourceCopy, SourceAfter);
+		RHICmdList.Transition(FRHITransitionInfo(Source, SourceCopy, SourceAfter));
+	}
 	SPOUT_D3D_DIAG_TRANSITION("send.slot.to-srv", Slot, ERHIAccess::CopyDest, ERHIAccess::SRVMask);
 	RHICmdList.Transition(FRHITransitionInfo(Slot, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 	const uint64 Value = ++FilledValue;

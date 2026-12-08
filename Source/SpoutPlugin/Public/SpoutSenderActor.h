@@ -17,6 +17,7 @@ class UTextureRenderTarget2D;
 class UBillboardComponent;
 class USceneCaptureComponent2D;
 class FSpoutSenderDriver;
+struct FSpoutCameraData;
 
 UCLASS(ClassGroup = Spout, meta = (DisplayName = "Spout Sender"),
 	HideCategories = (Rendering, Physics, Collision, Input, HLOD, LOD, Cooking, Replication, Networking, Actor))
@@ -90,6 +91,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout|Camera",
 		meta = (EditCondition = "SendFrom == ESpoutSendTextureFrom::Camera", EditConditionHides))
 	TArray<TObjectPtr<AActor>> CameraHiddenActors;
+
+	/**
+	 * Send From Camera: publish, with every frame (as its frame data),
+	 * the view each frame was rendered with: location, rotation, field of view, projection, frame number, time and
+	 * timecode. A receiver reads it with Get Spout Camera Data, and other Spout applications can read the JSON text from
+	 * the sender's frame data. It replaces any text set with Set Spout Frame Data for this name.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Spout|Camera",
+		meta = (EditCondition = "SendFrom == ESpoutSendTextureFrom::Camera", EditConditionHides))
+	bool bPublishCameraData = false;
 
 	/**
 	 * Required when Send From is Texture Render Target 2D: the render target to send, for example the Texture Target of
@@ -173,7 +184,7 @@ private:
 	void UpdateSending();
 	void StopSending(const TCHAR* Reason);
 	/** Send From Camera: renders the camera's frame into CameraTarget (SpoutCameraCapture.h). */
-	UTextureRenderTarget2D* RenderCamera(FString& OutProblem);
+	UTextureRenderTarget2D* RenderCamera(FString& OutProblem, FSpoutCameraData* OutCameraData);
 	/** Releases the camera's capture and render target once the source is no longer Camera. */
 	void ReleaseCamera();
 #if WITH_EDITOR

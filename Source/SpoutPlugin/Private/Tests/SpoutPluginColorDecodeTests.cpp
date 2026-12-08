@@ -5,8 +5,7 @@
 // stream does, or linear values, as a 10-bit render target does; the format cannot say which. Auto and Linear keep
 // the texels as they are; sRGB decodes them into a linear 16-bit float texture.
 //
-// The tests run on the receive path the process latched: the shared-slot path by default, the legacy wrap in a
-// process started with r.Spout.SharedSlotInterop 0, and the CPU readback (r.Spout.GPUReceiver 0) in both.
+// The tests run on the shared-slot receive path, and on the CPU readback (r.Spout.GPUReceiver 0) where they select it.
 //
 //   exact        every 10-bit code (a full ramp, independent channels, primaries, secondaries, darks and highlights)
 //                and all four alpha codes, through both public receive functions, their material and output targets
@@ -21,7 +20,6 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutColorDecode.h"
 #include "SpoutSenderRegistry.h"
-#include "SpoutTestExpectations.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -269,7 +267,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeExact, "SpoutPlugin.ColorDecode.Srg
 bool FSpoutDecodeExact::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	AddExpectedMessage(TEXT("incompatible output render target left untouched"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	UMaterialInterface* Base = PluginMaterial();
 	if (!TestNotNull(TEXT("the plugin's material loads"), Base)) return false;
@@ -376,7 +373,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeRendered, "SpoutPlugin.ColorDecode.
 bool FSpoutDecodeRendered::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	UWorld* World = nullptr;
 	if (GEngine)
 	{
@@ -442,7 +438,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeSession, "SpoutPlugin.ColorDecode.O
 bool FSpoutDecodeSession::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	AddExpectedMessage(TEXT("refused a receive asking for Color Space"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const FName Name = UniqueName(TEXT("Session"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(Width, Height, PF_A2B10G10R10));
@@ -472,7 +467,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeLifecycle, "SpoutPlugin.ColorDecode
 bool FSpoutDecodeLifecycle::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	FPinnedVariable Path(TEXT("r.Spout.GPUReceiver"));
 	for (int32 GPU : { 1, 0 })
 	{
@@ -527,7 +521,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeAsync, "SpoutPlugin.ColorDecode.Asy
 bool FSpoutDecodeAsync::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	const FName Name = UniqueName(TEXT("Async"));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(Width, Height, PF_A2B10G10R10));
 	Upload(Source.Get());
@@ -550,7 +543,6 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutDecodeControls, "SpoutPlugin.ColorDecode.
 bool FSpoutDecodeControls::RunTest(const FString&)
 {
 	using namespace SpoutColorDecodeTests;
-	SpoutTestExpectations::ExpectLegacyWrapDiagnostic(*this);
 	AddExpectedMessage(TEXT("sRGB decoding exists for the 8-bit and 10-bit formats; 16-bit float frames are linear"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	{
 		const FName Name = UniqueName(TEXT("Float"));

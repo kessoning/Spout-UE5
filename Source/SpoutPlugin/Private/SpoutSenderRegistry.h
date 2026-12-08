@@ -4,7 +4,7 @@
 
 /**
  * Declares the shared sender/receiver registry and state objects that track Spout handles,
- * textures, and cached wrappers across the plugin.
+ * textures, and native resources across the plugin.
  */
 #pragma once
 
@@ -12,6 +12,7 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutFormatPolicy.h"
 #include "SpoutFrameSync.h"
+#include "SpoutSenderExtras.h"
 #include "SpoutAsyncReceive.h"
 #include "SpoutSharedSlot.h"
 #include "SpoutGpuCompletion.h"
@@ -102,6 +103,12 @@ public:
 	FSpoutFrameSync FrameSync;
 
 	/**
+	 * The frame data buffer and frame sync event this sender publishes beside its texture (SpoutSenderExtras.h).
+	 * Created on first use by the publishing thread. Self-synchronising with a leaf lock, so not under ResourceMutex.
+	 */
+	FSpoutSenderPublishExtras PublishExtras;
+
+	/**
 	 * Rate limiter for the "another process is holding this texture" diagnostic.
 	 *
 	 * Separate from the registration limiter: a contended texture is a per-frame condition on a
@@ -160,7 +167,7 @@ public:
 
 	/**
 	 * Receiver role only, a session that decodes (Color Space sRGB on a 10-bit sender), on the paths that do not decode
-	 * straight from a shared slot (the legacy wrap and the CPU readback): the frame's 10-bit texels are written here in
+	 * straight from a shared slot (the CPU readback): the frame's 10-bit texels are written here in
 	 * place of the received texture, and the decode pass reads them into the received texture in the same render
 	 * command. Created on first use, recreated on a size or format change, released with the entry. Render thread only.
 	 */
@@ -214,10 +221,10 @@ public:
 	std::atomic<int64> SlotTransfers{0};
 
 	/**
-	 * Sender role, render-target source, the asynchronous send (r.Spout.Dev.AsyncSend, 1 by default; SpoutAsyncSend.h): whether this
-	 * entry uses the asynchronous sender (-1 undecided, 0 synchronous, 1 asynchronous). Decided on the render thread at
-	 * the first send that looks (the switch on, or an asynchronous sender alive) and kept for the entry's life; an entry
-	 * that sent synchronously before may move to 1, never back. Render thread only.
+	 * Sender role, render-target source, the asynchronous send (SpoutAsyncSend.h): whether this entry uses the
+	 * asynchronous sender (-1 undecided, 0 synchronous, 1 asynchronous). Decided on the render thread at the first
+	 * render-target send and kept for the entry's life: 0 only when its asynchronous sender could not start. An entry
+	 * that a viewport sent synchronously before may move to 1, never back. Render thread only.
 	 */
 	int8 AsyncSendMode = -1;
 	/** Synchronous sends refused because this entry belongs to its asynchronous sender (one name, one source). */
@@ -265,17 +272,6 @@ public:
 	FSpoutLogThrottle OpenLogThrottle;
 	/** A synchronous send refused because the entry has an asynchronous sender (its own, so it never hides the installer's warnings). */
 	FSpoutLogThrottle RefusedSendLogThrottle;
-
-	// Cached D3D11 wrapper for a D3D12 resource.
-	// - Sender role: wraps the source UE RHI texture (state = COPY_SOURCE).
-	// - Receiver role: wraps the primary destination UE RHI texture (state = COPY_DEST).
-	// The role is fixed per FSpoutSharedSender instance because the registry is keyed by (Name, Type).
-	Microsoft::WRL::ComPtr<ID3D11Texture2D> CachedWrappedResource;
-	void* CachedNativeResource = nullptr;
-
-	// Receiver role only: wraps the optional secondary render-target destination (state = COPY_DEST).
-	Microsoft::WRL::ComPtr<ID3D11Texture2D> CachedRTWrappedResource;
-	void* CachedRTNativeResource = nullptr;
 
 	// Protects SharedTexture/handle updates across game and render threads.
 	FCriticalSection ResourceMutex;
