@@ -40,18 +40,19 @@ SPOUT.nav = [
     { id: "receiver", num: "11", label: "Receiver Workflow" },
     { id: "editor", num: "12", label: "Editor Streams & Settings" },
     { id: "scenecapture", num: "13", label: "SceneCapture2D & RT" },
-    { id: "materials", num: "14", label: "Materials" }
+    { id: "materials", num: "14", label: "Materials" },
+    { id: "media", num: "15", label: "Media Framework" }
   ]},
   { group: "Reference", items: [
-    { id: "api", num: "15", label: "Blueprint API" },
-    { id: "actors", num: "16", label: "Actors & Component" },
-    { id: "examples", num: "17", label: "Example Content" },
-    { id: "packaging", num: "18", label: "Packaging" },
-    { id: "performance", num: "19", label: "Performance" },
-    { id: "limitations", num: "20", label: "Limitations" },
-    { id: "troubleshooting", num: "21", label: "Troubleshooting" },
-    { id: "bestpractices", num: "22", label: "Best Practices" },
-    { id: "appendix", num: "23", label: "Appendix & Glossary" }
+    { id: "api", num: "16", label: "Blueprint API" },
+    { id: "actors", num: "17", label: "Actors & Component" },
+    { id: "examples", num: "18", label: "Example Content" },
+    { id: "packaging", num: "19", label: "Packaging" },
+    { id: "performance", num: "20", label: "Performance" },
+    { id: "limitations", num: "21", label: "Limitations" },
+    { id: "troubleshooting", num: "22", label: "Troubleshooting" },
+    { id: "bestpractices", num: "23", label: "Best Practices" },
+    { id: "appendix", num: "24", label: "Appendix & Glossary" }
   ]}
 ];
 

@@ -329,6 +329,7 @@ $publicDocRelatives = @(
     'Docs/CHANGELOG.md',
     'Docs/INSTALLATION.md',
     'Docs/LIMITATIONS.md',
+    'Docs/MEDIA_FRAMEWORK.md',
     'Docs/RELEASE_READINESS.md',
     'Docs/PACKAGING_AND_DISTRIBUTION.md',
     'Docs/QUICK_START.md',

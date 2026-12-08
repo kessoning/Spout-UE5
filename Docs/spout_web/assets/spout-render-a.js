@@ -92,6 +92,7 @@ window.RENDER_A = function () {
     ["Unreal Engine " + SPOUT.facts.engine.replace("UE ", ""), "Each prebuilt archive matches exactly one engine version.", "must"],
     ["DirectX 12 RHI enabled", "The plugin will not initialize on any other RHI. It logs \"SpoutPlugin requires DX12 RHI.\" and stops.", "must"],
     ["Spout.dll", "Bundled under Source/ThirdParty/Spout/lib/amd64/ and staged to the plugin's Binaries/Win64/ at build time.", "must"],
+    ["Media IO Framework", "An engine plugin that Unreal enables together with this one (it also enables OpenColorIO). It provides the Media Capture behind the Spout Media Output. Ships with the engine; leave it on.", "must"],
     ["Same GPU on both ends", "Spout's shared textures do not span GPUs. A sender on another graphics card is refused, and the log names both GPUs.", "must"],
     ["Visual Studio 2022", "With the C++ workload, its MSVC toolchain and a Windows SDK supported by your engine version - for source builds and for packaging a game. Not needed to open a project with the prebuilt plugin in a matching editor.", "maybe"]
   ];
@@ -415,6 +416,33 @@ window.RENDER_A = function () {
     ])}</div>
     ${C.figure("SP-010")}
     <div class="reveal">${C.callout("tip", "No material needed?", "Pass no material and use the received texture directly, or use the Optional Output Render Target. Release Receiver Material Binding detaches one material while the stream keeps running.")}</div>
+  `));
+
+  /* ===================== 15. MEDIA FRAMEWORK ===================== */
+  out.push(C.section("media", `
+    ${C.secHead("15", "Workflow", "Media Framework",
+      "Since 2.0. Play a Spout sender in a Media Player and its Media Texture, or publish a viewport or a render target through Media Capture. Same senders, formats, colour handling and limits as the rest of the plugin.")}
+    <div class="grid grid-2 reveal">
+      <div class="panel"><h3 class="block-title" style="margin-top:0">${ICON.receive(16)} Spout Media Source</h3><p style="font-size:14.5px;margin:0">Content Browser &gt; Add &gt; Media &gt; <strong>Spout Media Source</strong>. Set <strong>Sender Name</strong>, then call <strong>Open Source</strong> on a Media Player with it. The player's Media Texture shows the stream wherever a texture is used: materials, meshes, UMG widgets. Color Space, Alpha and Async Receive work as on the receive nodes.</p></div>
+      <div class="panel"><h3 class="block-title" style="margin-top:0">${ICON.send(16)} Spout Media Output</h3><p style="font-size:14.5px;margin:0">Content Browser &gt; Add &gt; Media &gt; <strong>Spout Media Output</strong>. Set <strong>Sender Name</strong> (empty uses the asset's name) and optionally <strong>Output Options</strong>. Call <strong>Create Media Capture</strong>, keep the result in a variable, then <strong>Capture Active Scene Viewport</strong> or <strong>Capture Texture Render Target 2D</strong>. <strong>Stop Capture</strong> closes the sender.</p></div>
+    </div>
+
+    <h3 class="block-title reveal">Playback</h3>
+    <div class="reveal">${C.leadList([
+      "A sender is a live stream: no duration, no seeking, no audio. Play and Pause are the only controls; Pause keeps the current frame.",
+      "Every engine frame the player takes the newest frame the sender has published, and the Media Texture follows the sender's size.",
+      "While the sender is missing the Media Texture keeps its last frame and the player keeps looking; frames resume as soon as the sender runs again. The reason is logged once under <code>LogSpoutMedia</code>.",
+      "Media Players, Spout Receiver actors and receive nodes can show one sender together: they share one receiver, and the first one fixes its Color Space and Alpha. Give them all the same settings."
+    ])}</div>
+
+    <h3 class="block-title reveal">What the output publishes</h3>
+    <div class="reveal">${C.leadList([
+      "The whole viewport or render target at its own size. Use <strong>Output Size</strong> in the output options for another size; Media Capture refuses a Custom crop that starts away from the top-left corner.",
+      "The source's format when Spout can share it (RGBA8, BGRA8, RGB10A2, RGBA16F); other 8-bit formats as BGRA8 and wider ones as RGBA16F, unless <strong>Publish As</strong> says otherwise.",
+      "A new Spout Media Output starts with Alpha <strong>Auto</strong>: a captured viewport is published opaque, a render target with its own alpha."
+    ])}</div>
+    <div class="reveal">${C.callout("info", "A warning you can ignore", "When a render target's format differs from the project's back-buffer format, Media Capture logs once that the render target \"will be automatically converted\". With a Spout Media Output nothing is converted: the plugin receives the render target in its own format.")}</div>
+    <div class="reveal">${C.callout("tip", "Which one to use", "The Media assets suit projects already built around Media Players and Media Capture. For a texture in a material or a render target, the Spout Receiver actor and the receive nodes are lighter: the Media path adds a copy into the player's frame and the Media Texture's own pass. The Media Output reads nothing back to the CPU and does not wait for the graphics card.")}</div>
   `));
 
   return out.join("\n");

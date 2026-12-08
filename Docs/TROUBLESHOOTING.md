@@ -172,6 +172,21 @@ the current setting.
     (common on laptops with two GPUs). The log names both GPUs. Run both applications on the same
     GPU, for example in Windows Settings > System > Display > Graphics.
 
+## Media Player shows nothing, or Media Capture does not start
+
+- **Spout Media Source:** the player writes why it shows nothing to the log once, under
+  `LogSpoutMedia`, with the same wording as Get Spout Receiver Session Info. A missing sender
+  is not an error: the Media Texture keeps its last frame and the player picks the sender up as
+  soon as it runs. If another Media Player, Spout Receiver actor or receive node already shows the
+  same sender with other Color Space or Alpha settings, give them all the same settings.
+- Open the source with **Open Source** on the Media Player. A URL other than
+  `spout://<sender name>` is refused.
+- **Spout Media Output:** when **Capture Active Scene Viewport** or **Capture Texture Render
+  Target 2D** returns false, the log line `Can not start the capture.` under `LogMediaIOCore`
+  gives the reason, for example a sender name that is not usable. A **Custom** crop that does not
+  start at the top-left corner is refused as well; see [Media Framework](MEDIA_FRAMEWORK.md).
+- Media IO Framework must stay enabled (Edit > Plugins); the plugin's Media module needs it.
+
 ## Editor streams do not run (Send In Editor, Receive In Editor)
 
 - Project Settings > Plugins > Spout > Startup Policy must be **Editor and Play**; with Play only, the

@@ -27,10 +27,22 @@
 			"PlatformAllowList": [ "Win64" ]
 		},
 		{
+			"Name": "SpoutMedia",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
 			"Name": "SpoutPluginEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default",
 			"PlatformAllowList": [ "Win64" ]
+		}
+	],
+	"Plugins": [
+		{
+			"Name": "MediaIOFramework",
+			"Enabled": true
 		}
 	]
 }

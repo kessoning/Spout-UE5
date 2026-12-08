@@ -88,6 +88,22 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   `Spout.T1.ConvertTiming` (test builds): GPU time of the pass and of a plain copy at 1080p and 4K.
   `Spout.T1.ReceiveStats` (test builds): receives a named sender after a wait and logs its size and pixel statistics.
 
+- **Media Framework:** a new `SpoutMedia` runtime module (Win64) with two assets, created from the Content Browser's
+  Media category. See `Docs/MEDIA_FRAMEWORK.md`.
+  - **Spout Media Source** (`USpoutMediaSource`, `SpoutMediaSource.h`) plays a sender in a Media Player through a
+    Spout player registered with the Media Framework (URL `spout://<sender name>`), so the stream shows on the
+    player's Media Texture. Sender Name, Color Space, Alpha and Async Receive work as on the receive nodes. The player
+    takes the newest frame on every engine frame, supports Play and Pause, keeps the last frame while the sender is
+    missing and resumes when it returns. It shares the receiver of a name with the receive nodes and the Spout
+    Receiver actor.
+  - **Spout Media Output** (`USpoutMediaOutput`, `SpoutMediaOutput.h`) publishes what a Media Capture made from it
+    captures (Capture Active Scene Viewport or Capture Texture Render Target 2D) as a sender, with the same output
+    options as Spout Sender With Options (Alpha Auto for a new asset). The capture hands the plugin the texture
+    itself, so nothing is read back to the CPU. An empty Sender Name uses the asset's name; Stop Capture closes the
+    sender, and a restart for a new source size keeps it. Capture phases before tone mapping are published as linear
+    scene colour.
+  - The plugin now enables the engine's Media IO Framework plugin, which Media Capture needs, and with it
+    OpenColorIO. Both ship with the engine and must stay enabled while Spout is.
 ### Changed
 - **New Spout Sender actors use Alpha Auto** (`PostActorCreated`, now in every build, when Alpha is still the class
   default Unchanged): opaque for viewport and camera sources, unchanged for render targets. An Alpha set by a Blueprint

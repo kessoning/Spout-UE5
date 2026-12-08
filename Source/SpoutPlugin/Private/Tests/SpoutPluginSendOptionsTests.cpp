@@ -205,6 +205,10 @@ bool FSpoutSendOptionsPlan::RunTest(const FString&)
 	const FPlan ViewportAuto = Resolve(AutoAlpha, ESource::Viewport, PF_A2B10G10R10, false, HD);
 	TestTrue(TEXT("Alpha Auto makes a viewport opaque"), ViewportAuto.bConvert && ViewportAuto.Params.AlphaOp == EAlphaOp::Opaque
 		&& ViewportAuto.Params.ColorOp == EColorOp::None && ViewportAuto.OutputFormat == PF_A2B10G10R10);
+	const FPlan SceneColorAuto = Resolve(AutoAlpha, ESource::SceneColor, PF_FloatRGBA, false, HD);
+	TestTrue(TEXT("Alpha Auto makes scene colour opaque and keeps it linear"), SceneColorAuto.bConvert
+		&& SceneColorAuto.Params.AlphaOp == EAlphaOp::Opaque && SceneColorAuto.Params.ColorOp == EColorOp::None
+		&& SceneColorAuto.OutputFormat == PF_FloatRGBA);
 
 	FSpoutSendOptions Eight;
 	Eight.PublishAs = ESpoutSendFormat::Bgra8;
@@ -212,6 +216,8 @@ bool FSpoutSendOptionsPlan::RunTest(const FString&)
 	TestTrue(TEXT("16-bit float to 8-bit encodes to sRGB"), FloatTo8.bConvert && FloatTo8.OutputFormat == PF_B8G8R8A8 && FloatTo8.Params.ColorOp == EColorOp::LinearToSrgb);
 	const FPlan ViewportTo8 = Resolve(Eight, ESource::Viewport, PF_A2B10G10R10, false, HD);
 	TestTrue(TEXT("a 10-bit viewport to 8-bit keeps its display values"), ViewportTo8.bConvert && ViewportTo8.Params.ColorOp == EColorOp::None);
+	TestTrue(TEXT("16-bit float scene colour to 8-bit encodes to sRGB"),
+		Resolve(Eight, ESource::SceneColor, PF_FloatRGBA, false, HD).Params.ColorOp == EColorOp::LinearToSrgb);
 	const FPlan Srgb8To8 = Resolve(Eight, ESource::RenderTarget, PF_B8G8R8A8, true, HD);
 	TestFalse(TEXT("an 8-bit sRGB BGRA render target is already what 8-bit asks for"), Srgb8To8.bConvert);
 	const FPlan Linear8To8 = Resolve(Eight, ESource::RenderTarget, PF_B8G8R8A8, false, HD);
@@ -225,6 +231,8 @@ bool FSpoutSendOptionsPlan::RunTest(const FString&)
 	const FPlan Srgb8ToFloat = Resolve(Float, ESource::RenderTarget, PF_B8G8R8A8, true, HD);
 	TestTrue(TEXT("an 8-bit sRGB render target to 16-bit float is linear through its sRGB view"), Srgb8ToFloat.bConvert && Srgb8ToFloat.Params.ColorOp == EColorOp::None);
 	TestFalse(TEXT("16-bit float to 16-bit float with Auto colour changes nothing"), Resolve(Float, ESource::RenderTarget, PF_FloatRGBA, false, HD).bConvert);
+	const FPlan SceneColorToFloat = Resolve(Float, ESource::SceneColor, PF_FloatRGBA, false, HD);
+	TestTrue(TEXT("16-bit float scene colour to 16-bit float is not decoded again"), SceneColorToFloat.Params.ColorOp == EColorOp::None);
 
 	FSpoutSendOptions MatchViewport;
 	MatchViewport.Color = ESpoutSendColor::SRGB;

@@ -24,6 +24,7 @@ In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category
 - **Output options:** opaque or inverted alpha, 8-bit or 16-bit float, the viewport's colours or linear values, a size, a flip and a frame-rate cap, per sender.
 - **Receive** into a texture, your own material, a render target, or the receiver actor's built-in screen.
 - **Stream while you edit:** the actors can also send and receive while the level is edited, without Play.
+- **Media Framework:** a Spout Media Source plays a sender in a Media Player and its Media Texture, and a Spout Media Output publishes a viewport or a render target through Media Capture.
 - **Project Settings page** (Plugins > Spout) for the startup policy, the default sender name and the stream limits.
 - **Frame data and frame sync:** a text published with each frame (or a camera sender's view, as JSON), and receivers that take each frame as soon as the sender signals it.
 - **Colour control:** a per-receiver Color Space setting (Auto, sRGB, Linear), including exact decoding of Unreal viewport streams, and a per-receiver Alpha setting (Use, Ignore, Invert).
@@ -44,6 +45,7 @@ Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settin
 - **Camera sender:** Send From **Camera** on the Spout Sender actor, or a **Spout Camera Sender** component on a camera, sends that camera's view: it follows a Cine Camera's lens, filmback, focus and post-process settings, at the resolution you choose, with Show Only and Hidden actor lists. It renders the scene once more.
 - **Paused** on the Spout Sender actor (and the camera component) keeps the name published while sending nothing: receivers keep the last frame.
 - **Alpha on receive:** the receive nodes and the Spout Receiver actor take **Alpha** (Use, Ignore, Invert).
+- **Media Framework:** a **Spout Media Source** asset plays a sender in a Media Player, so it shows on a Media Texture, and a **Spout Media Output** asset publishes a viewport or a render target through Media Capture (Create Media Capture, then Capture Active Scene Viewport or Capture Texture Render Target 2D). See [Media Framework](https://github.com/kessoning/Spout-UE5/blob/main/Docs/MEDIA_FRAMEWORK.md).
 - **Camera data:** **Publish Camera Data** on a camera sender sends, with every frame, the view it was rendered with (location, rotation, field of view, projection, frame number, time and timecode) as JSON. **Get Spout Camera Data** reads it in another Unreal game; other applications read the JSON from the sender's frame data.
 - **Deprecated:** **Spout Info**, **Get Sender Info** and **Get Max Senders** still work but show a warning when a Blueprint that uses them is compiled. Use **List Spout Senders** and **Get Max Spout Senders** instead.
 - **Removed:** the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](CHANGELOG.md#moving-from-1x).
@@ -123,6 +125,7 @@ A precompiled ZIP only works with the engine version it was built for. Download 
 
 - Windows 64-bit, Unreal Engine 5.3 to 5.9, and the **DirectX 12** RHI. The plugin does not start on any other RHI and logs `SpoutPlugin requires DX12 RHI.`
 - Both applications sharing a stream must run on the same GPU.
+- The engine's **Media IO Framework** plugin (it also enables OpenColorIO). Unreal enables it together with Spout; both ship with the engine.
 - To build from source or package a game: Visual Studio 2022 with the *Game development with C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version. Opening a project with the precompiled plugin in a matching editor needs no compiler.
 
 ### Precompiled ZIP
@@ -184,7 +187,7 @@ Shipped with the plugin:
 - [Limitations](Docs/LIMITATIONS.md): platform, interop, formats and colour, operational limits, performance.
 - [Release readiness](Docs/RELEASE_READINESS.md): how this release was tested, and what was not covered.
 
-In the repository: [Installation](https://github.com/kessoning/Spout-UE5/blob/main/Docs/INSTALLATION.md), [Quick start](https://github.com/kessoning/Spout-UE5/blob/main/Docs/QUICK_START.md), [Sender](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md), [Receiver](https://github.com/kessoning/Spout-UE5/blob/main/Docs/RECEIVER.md), [Render targets and formats](https://github.com/kessoning/Spout-UE5/blob/main/Docs/RENDER_TARGETS_AND_FORMATS.md), [SceneCapture2D](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SCENECAPTURE2D.md), [Packaging and distribution](https://github.com/kessoning/Spout-UE5/blob/main/Docs/PACKAGING_AND_DISTRIBUTION.md) (including building and validating releases), [Troubleshooting](https://github.com/kessoning/Spout-UE5/blob/main/Docs/TROUBLESHOOTING.md), [C++ API](https://github.com/kessoning/Spout-UE5/blob/main/Docs/CPP_API.md) and the [changelog](https://github.com/kessoning/Spout-UE5/blob/main/CHANGELOG.md).
+In the repository: [Installation](https://github.com/kessoning/Spout-UE5/blob/main/Docs/INSTALLATION.md), [Quick start](https://github.com/kessoning/Spout-UE5/blob/main/Docs/QUICK_START.md), [Sender](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md), [Receiver](https://github.com/kessoning/Spout-UE5/blob/main/Docs/RECEIVER.md), [Render targets and formats](https://github.com/kessoning/Spout-UE5/blob/main/Docs/RENDER_TARGETS_AND_FORMATS.md), [SceneCapture2D](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SCENECAPTURE2D.md), [Media Framework](https://github.com/kessoning/Spout-UE5/blob/main/Docs/MEDIA_FRAMEWORK.md), [Packaging and distribution](https://github.com/kessoning/Spout-UE5/blob/main/Docs/PACKAGING_AND_DISTRIBUTION.md) (including building and validating releases), [Troubleshooting](https://github.com/kessoning/Spout-UE5/blob/main/Docs/TROUBLESHOOTING.md), [C++ API](https://github.com/kessoning/Spout-UE5/blob/main/Docs/CPP_API.md) and the [changelog](https://github.com/kessoning/Spout-UE5/blob/main/CHANGELOG.md).
 
 ## Support
 

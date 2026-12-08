@@ -109,9 +109,9 @@ window.RENDER_B = function () {
   const out = [];
   const yes = '<span class="pill" style="color:var(--success)"><span class="dot" style="background:var(--success);box-shadow:0 0 7px rgba(var(--success-rgb),.8)"></span>Yes (Info nodes)</span>';
 
-  /* ===================== 15. API ===================== */
+  /* ===================== 16. API ===================== */
   out.push(C.section("api", `
-    ${C.secHead("15", "Reference", "Blueprint API Reference",
+    ${C.secHead("16", "Reference", "Blueprint API Reference",
       "All nodes are static functions on <code>USpoutBPFunctionLibrary</code>, category Spout, and require the game thread. The signatures below are the source of truth; Blueprint pin names match the parameter names. The same functions, and the actors, are available from C++.")}
     <div class="api-toolbar reveal">
       <div class="api-search">${ICON.search(16)}<input type="text" id="api-search-input" placeholder="Search nodes, parameters, types..." aria-label="Search API nodes"></div>
@@ -159,9 +159,9 @@ window.RENDER_B = function () {
     <div class="reveal">${C.callout("warn", "Rely on four fields only", "From Spout Info and Get Sender Info (both deprecated), rely only on <code>Name</code>, <code>Width</code>, <code>Height</code> and <code>bIsAlive</code>. The remaining fields are for your own Blueprint use. List Spout Senders (<code>FSpoutSenderInfo</code>) also gives format, application and GPU.")}</div>
   `));
 
-  /* ===================== 16. ACTORS & COMPONENT ===================== */
+  /* ===================== 17. ACTORS & COMPONENT ===================== */
   out.push(C.section("actors", `
-    ${C.secHead("16", "Reference", "Actors & Component",
+    ${C.secHead("17", "Reference", "Actors & Component",
       "The Spout Sender and Spout Receiver actors (Place Actors, category Spout) and the Spout Camera Sender component call the functions above, with no Blueprint. Everything here can also be read and set from Blueprint. Plugin-wide controls (<code>r.Spout.*</code>, Set Max Senders) are not per-actor settings.")}
     ${SPOUT.actors.map(a => `
       <h3 class="block-title reveal" id="${a.id}">${ICON[a.icon] ? ICON[a.icon](16) : ""} ${a.name} <code style="font-size:13px">${a.cls}</code></h3>
@@ -175,9 +175,9 @@ window.RENDER_B = function () {
       <div class="reveal">${C.leadList(a.notes)}</div>`).join("")}
   `));
 
-  /* ===================== 17. EXAMPLES ===================== */
+  /* ===================== 18. EXAMPLES ===================== */
   out.push(C.section("examples", `
-    ${C.secHead("17", "Reference", "Example Content",
+    ${C.secHead("18", "Reference", "Example Content",
       "The plugin ships working examples in its <code>Content/</code> folder. Place both example Blueprints in a level and press Play: they connect through the name <code>UESpout_Test_Example</code>.")}
     <div class="grid grid-2 reveal">
       ${SPOUT.examples.map(e => `<div class="panel" style="display:flex;gap:14px;align-items:flex-start;padding:18px">
@@ -189,9 +189,9 @@ window.RENDER_B = function () {
     ${C.figure("SP-016")}
   `));
 
-  /* ===================== 18. PACKAGING ===================== */
+  /* ===================== 19. PACKAGING ===================== */
   out.push(C.section("packaging", `
-    ${C.secHead("18", "Reference", "Packaging & Distribution",
+    ${C.secHead("19", "Reference", "Packaging & Distribution",
       "Spout.dll is staged as a runtime dependency to <code>$(BinaryOutputDir)</code>: the plugin's <code>Binaries/Win64</code> for project builds and release ZIPs, next to the game executable in a packaged game. The DLL is delay-loaded, so the module loads even when it resolves late.")}
     <div class="reveal pkg-diagram">
       ${["Binaries", "Content", "Docs", "Intermediate", "Resources", "Shaders", "Source", ".uplugin"].map((p,i) => `<div class="pkg-item" style="--d:${i*0.06}s"><span class="pkg-ic">${ICON.folder(18)}</span><span class="mono">${p}${p==="Binaries"?' <span class="pkg-note">(with Spout.dll)</span>':''}</span></div>`).join('<div class="pkg-link"></div>')}
@@ -208,9 +208,9 @@ window.RENDER_B = function () {
     ${C.code(["Project/Binaries", "Project/Intermediate", "Plugins/SpoutPlugin/Binaries", "Plugins/SpoutPlugin/Intermediate"].join("\n"), {raw:true})}</div>
   `));
 
-  /* ===================== 19. PERFORMANCE ===================== */
+  /* ===================== 20. PERFORMANCE ===================== */
   out.push(C.section("performance", `
-    ${C.secHead("19", "Reference", "Performance Notes",
+    ${C.secHead("20", "Reference", "Performance Notes",
       "Cost scales with texture resolution on both send and receive. Start lower and raise as needed.")}
     <div class="reveal panel cost-meter" id="cost-meter">
       <div class="mono" style="color:var(--muted);font-size:12px;margin-bottom:14px">RELATIVE PER-FRAME COST BY RESOLUTION</div>
@@ -222,18 +222,18 @@ window.RENDER_B = function () {
     <div class="reveal">${C.leadList(SPOUT.performance)}</div>
   `));
 
-  /* ===================== 20. LIMITATIONS ===================== */
+  /* ===================== 21. LIMITATIONS ===================== */
   out.push(C.section("limitations", `
-    ${C.secHead("20", "Reference", "Limitations",
+    ${C.secHead("21", "Reference", "Limitations",
       "Honest constraints: the boundaries of what Spout and this plugin do today. The full list, with measurements, is in the plugin's LIMITATIONS page.")}
     <div class="grid grid-2 reveal">
       ${SPOUT.limitations.map(l => `<div class="lim-card"><span class="ld"></span><p>${l}</p></div>`).join("")}
     </div>
   `));
 
-  /* ===================== 21. TROUBLESHOOTING ===================== */
+  /* ===================== 22. TROUBLESHOOTING ===================== */
   out.push(C.section("troubleshooting", `
-    ${C.secHead("21", "Reference", "Troubleshooting",
+    ${C.secHead("22", "Reference", "Troubleshooting",
       "Search a symptom, or run the first-checks panel. Every row opens to its fix. The plugin logs to <code>LogSpoutPlugin</code>, so <code>Saved/Logs/&lt;Project&gt;.log</code> is the first place to look.")}
     <h3 class="block-title reveal" style="margin-top:0">First checks</h3>
     <div class="ts-firstchecks reveal" id="ts-firstchecks">
@@ -245,23 +245,23 @@ window.RENDER_B = function () {
     ${C.figure("SP-014")}
   `));
 
-  /* ===================== 22. BEST PRACTICES ===================== */
+  /* ===================== 23. BEST PRACTICES ===================== */
   out.push(C.section("bestpractices", `
-    ${C.secHead("22", "Reference", "Best Practices",
+    ${C.secHead("23", "Reference", "Best Practices",
       "Habits that keep a Spout pipeline stable from prototype to show.")}
     <div class="grid grid-2 reveal">
       ${SPOUT.bestPractices.map((b,i) => `<div class="bp-card"><span class="bp-num">${String(i+1).padStart(2,"0")}</span><p>${b}</p></div>`).join("")}
     </div>
   `));
 
-  /* ===================== 23. APPENDIX ===================== */
+  /* ===================== 24. APPENDIX ===================== */
   const deps = [
     ["SpoutPlugin", "Runtime", ["Core", "CoreUObject", "DeveloperSettings", "Engine", "RHI", "RenderCore"], ["ApplicationCore", "Slate", "SlateCore", "Projects", "SpoutPluginShaders", "D3D12RHI", "D3D11RHI"]],
     ["SpoutPluginShaders", "Runtime", ["Core", "RHI", "RenderCore"], ["Projects"]],
     ["SpoutPluginEditor", "Editor", [], ["Core", "CoreUObject", "Engine", "UnrealEd", "PlacementMode", "Slate", "SlateCore", "Projects", "SpoutPlugin"]]
   ];
   out.push(C.section("appendix", `
-    ${C.secHead("23", "Reference", "Appendix & Glossary",
+    ${C.secHead("24", "Reference", "Appendix & Glossary",
       "File structure, modules and dependencies, attribution, license, and the terms used throughout this site.")}
     <h3 class="block-title reveal" style="margin-top:0">File structure</h3>
     <div class="reveal panel"><div class="ftree">

@@ -44,6 +44,14 @@ which way it pointed, its zoom, and the frame number and timecode. Another Unrea
 so it can line up its own camera, a projection or an overlay with the picture. Other apps get the same values as a
 small, readable block of text.
 
+Spout now also plugs into Unreal's own video tools. Make a "Spout Media Source", type in a sender's name, and a
+regular Media Player shows that stream like a video, on a Media Texture you can use in any material or widget. It goes
+the other way too: a "Spout Media Output" lets Unreal's Media Capture send a viewport or a render target out over Spout,
+with the same output settings as the senders. If you already work with Media Players and Media Capture, Spout now fits
+right in. If you just need a texture in a material, the receiver actor is still the lighter way to go. To make this
+work, turning on Spout now also turns on two plugins that come with Unreal (Media IO Framework and OpenColorIO), so
+don't be surprised to see them switched on.
+
 I also cleaned out an old fallback mode from the very early days that nobody should need anymore, along with a pile of
 hidden test switches. If you never touched the console settings, nothing changes for you. An experiment I'd added
 to make the older receive mode wait a moment for each new frame is gone as well: it never got reliable enough, and the

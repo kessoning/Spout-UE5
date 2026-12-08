@@ -9,7 +9,7 @@ manual and the documentation cannot say different things.
 - Version: 2.0.0-rc.1 (must match `SpoutPlugin.uplugin`; `Scripts/Validate-Documentation.ps1` fails the
   release when it does not)
 - Engine target: Unreal Engine 5.3 - 5.9 (Win64)
-- Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutPluginEditor (Editor)
+- Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutMedia (Runtime), SpoutPluginEditor (Editor)
 - Platform: Windows 64-bit, DirectX 12 RHI
 - Documentation date: 2026-12-04
 
@@ -18,8 +18,9 @@ manual and the documentation cannot say different things.
 ## About This Manual
 
 This manual covers everything needed to use SpoutPlugin: installation, the drag-and-drop Spout Sender and Spout
-Receiver actors, sending and receiving with Blueprints, render targets and colour, packaging, limitations and
-troubleshooting, followed by the complete Blueprint API Reference and the C++ API Reference.
+Receiver actors, sending and receiving with Blueprints, render targets and colour, the Media Framework assets,
+packaging, limitations and troubleshooting, followed by the complete Blueprint API Reference and the C++ API
+Reference.
 
 You do not need C++ to use the plugin: the actors work with no code at all, and every function is a Blueprint node.
 The C++ API Reference is for projects that prefer to call the same functions from code.
@@ -38,7 +39,7 @@ SpoutPlugin brings Spout into Unreal Engine 5. It sends Unreal's rendered output
 Spout applications, and receives Spout streams back into Unreal as textures, materials and render targets. The
 transfer stays on the GPU; the optional CPU receive path, for debugging, reads back through system memory.
 
-Three ways to use it:
+Four ways to use it:
 
 - **Drag-and-drop actors.** Place a Spout Sender or a Spout Receiver from the Place Actors panel (category Spout) and
   press Play. The receiver shows the stream on its own unlit screen, sized to the stream. With Send In Editor or
@@ -46,7 +47,9 @@ Three ways to use it:
   edited. A Spout Camera Sender component, added to a camera, sends that camera's view by itself.
 - **Blueprint nodes.** Spout Sender, Spout Receiver With Material, Close Sender, Close Receiver and the other nodes in
   the Spout category, for full control from any Blueprint.
-- **C++.** The same functions and actors from your own C++ code.
+- **Media Framework.** A Spout Media Source plays a sender in a Media Player and its Media Texture; a Spout Media
+  Output publishes a viewport or a render target through Media Capture.
+- **C++.** The same functions, actors and assets from your own C++ code.
 
 The plugin's settings are in Edit > Project Settings > Plugins > Spout: the startup policy, the name new Spout Sender
 actors get, the access wait and the stream and memory limits.
@@ -71,6 +74,8 @@ It applies no gamma or colour change when sending, unless an output option asks 
 - The DirectX 12 RHI. The plugin does not initialize on any other RHI; it logs `SpoutPlugin requires DX12 RHI.`
   and stops.
 - Both applications sharing a stream on the same GPU. Spout's shared textures do not span GPUs.
+- The engine's Media IO Framework plugin, which Unreal enables together with this plugin (it also enables
+  OpenColorIO). It provides the Media Capture behind the Spout Media Output. Both ship with the engine.
 - For building from source and for packaging a game: Visual Studio 2022 with the C++ workload, its MSVC toolchain and
   a Windows SDK supported by your engine version. Opening a project with the prebuilt plugin in a matching editor
   needs no compiler.
@@ -107,6 +112,8 @@ These rules apply everywhere in the plugin; the chapters that follow explain the
 <!-- include: Docs/RECEIVER.md -->
 <!-- include: Docs/RENDER_TARGETS_AND_FORMATS.md -->
 <!-- include: Docs/SCENECAPTURE2D.md -->
+
+<!-- include: Docs/MEDIA_FRAMEWORK.md -->
 <!-- include: Docs/PACKAGING_AND_DISTRIBUTION.md -->
 <!-- include: Docs/TROUBLESHOOTING.md -->
 <!-- include: Docs/LIMITATIONS.md -->
@@ -134,7 +141,8 @@ see them.
 SpoutPlugin.uplugin
 Source/SpoutPlugin/          runtime module: public API (Public/), implementation (Private/)
 Source/SpoutPluginShaders/   runtime module: global shaders (10-bit sRGB decode, send options, receive alpha)
-Source/SpoutPluginEditor/    editor module: Place Actors registration, editor streams
+Source/SpoutMedia/           runtime module: Spout Media Source and Spout Media Output (Media Framework)
+Source/SpoutPluginEditor/    editor module: Place Actors registration, editor streams, Media asset factories
 Source/ThirdParty/Spout/     Spout SDK headers, Spout.lib, Spout.dll
 Shaders/                     shader source
 Content/                     examples and the receiver actor's screen material

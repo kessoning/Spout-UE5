@@ -27,6 +27,8 @@
 #include "SpoutValidation.h"
 #include "SpoutLimits.h"
 #include "SpoutInstrument.h"
+#include "SpoutMediaBridge.h"
+#include "Misc/ScopeExit.h"
 
 #include <atomic>
 
@@ -2029,4 +2031,178 @@ void FSpoutSender::ClearPendingWork()
 void FSpoutSender::ReleaseNativeResources()
 {
 	FSpoutViewportSender::ForEach([](FSpoutViewportSender& Producer) { Producer.ReleaseNativeResources(); });
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Spout Media Output (SpoutMediaBridge.h). The same checks, pacing and queue limits as Send, split at the render thread:
+// the Media Capture calls PrepareSend when it requests a frame and SendOnRenderThread from inside its render pass.
+
+namespace
+{
+	/** The formats a sender shares as they are (the format table in SpoutFormatPolicy.cpp). */
+	bool IsShareableSendFormat(EPixelFormat Format)
+	{
+		return Format == PF_B8G8R8A8 || Format == PF_R8G8B8A8 || Format == PF_A2B10G10R10 || Format == PF_FloatRGBA;
+	}
+
+	/**
+	 * A Media Capture hands its custom pass the captured texture in whatever format it has, and a Media Output has no
+	 * Publish As step a user would know to set, so other formats are converted: 8-bit channels to BGRA8, wider ones to
+	 * RGBA16F, which holds them without clipping.
+	 */
+	ESpoutSendFormat ShareableFormatFor(EPixelFormat Format)
+	{
+		const FPixelFormatInfo& Info = GPixelFormats[Format];
+		return Info.NumComponents > 0 && Info.BlockBytes == Info.NumComponents ? ESpoutSendFormat::Bgra8 : ESpoutSendFormat::Rgba16Float;
+	}
+}
+
+namespace
+{
+	/** Render thread: the frame-rate cap of each Media Capture sender that has one (see SpoutMediaBridge.h). */
+	TMap<FName, FSpoutFramePacer>& MediaFramePacers()
+	{
+		static TMap<FName, FSpoutFramePacer> Pacers;
+		return Pacers;
+	}
+}
+
+struct SpoutMediaBridge::FSendTicket
+{
+	FSpoutStreamToken Token;
+	float MaxFrameRate = 0.0f;
+	FSpoutSendOrigin Origin;
+	TOptional<FSpoutSendOptions> ConvertOptions;
+	SpoutSendConversion::ESource SourceKind = SpoutSendConversion::ESource::RenderTarget;
+};
+
+TSharedPtr<SpoutMediaBridge::FSendTicket, ESPMode::ThreadSafe> SpoutMediaBridge::PrepareSend(FName Name, const FSpoutSendOptions& Options,
+	ESendSource Source, const UObject* WorldContext)
+{
+	check(IsInGameThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_MediaPrepareSend);
+	const SpoutValidation::EResult NameResult = SpoutValidation::ValidateName(Name);
+	if (NameResult != SpoutValidation::EResult::Ok)
+	{
+		static FSpoutLogThrottle NameLogThrottle(5.0);
+		if (NameLogThrottle.ShouldLog())
+		{
+			UE_LOG(LogSpoutPlugin, Warning,
+				TEXT("Spout Media Output: rejected sender name '%s' (%s). Names must be non-empty and at most %d bytes when UTF-8 encoded."),
+				*Name.ToString(), SpoutValidation::ToString(NameResult), SpoutValidation::MaxSenderNameUtf8Bytes);
+		}
+		return nullptr;
+	}
+	USpoutSubsystem::NoteStreamUse(Name, ESpoutType::Sender, WorldContext);
+
+	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
+	if (!FSpoutSession::Get().IsRunning()) return nullptr;
+	Context.InitializeIfNeeded();
+	if (!Context.IsSpoutAvailable())
+	{
+		return nullptr;
+	}
+	SpoutSenderExtras::SetFrameSync(Name, Options.bSignalFrameSync);
+
+	SpoutSendConversion::ESource SourceKind = SpoutSendConversion::ESource::RenderTarget;
+	if (Source == ESendSource::Viewport)
+	{
+		SourceKind = SpoutSendConversion::ESource::Viewport;
+	}
+	else if (Source == ESendSource::SceneColor)
+	{
+		SourceKind = SpoutSendConversion::ESource::SceneColor;
+	}
+	const bool bMayConvert = SpoutSendConversion::MayConvert(Options, SourceKind);
+	NoteConversion(Name, bMayConvert);
+
+	TSharedPtr<FSendTicket, ESPMode::ThreadSafe> Ticket = MakeShared<FSendTicket, ESPMode::ThreadSafe>();
+	Ticket->Token = FSpoutSession::Get().OpenStream(Name, ESpoutType::Sender);
+	Ticket->MaxFrameRate = Options.MaxFrameRate;
+	Ticket->Origin.Tick = static_cast<int64>(GFrameCounter);
+	Ticket->Origin.Qpc = FPlatformTime::Cycles64();
+	Ticket->Origin.Extras = SpoutSenderExtras::Capture(Name);
+	if (bMayConvert)
+	{
+		Ticket->ConvertOptions = Options;
+	}
+	Ticket->SourceKind = SourceKind;
+	return Ticket;
+}
+
+void SpoutMediaBridge::SendOnRenderThread(FRHICommandListImmediate& RHICmdList, FSendTicket& Ticket, FRHITexture* Source)
+{
+	check(IsInRenderingThread());
+	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_MediaSend);
+	if (!Source || !FSpoutSession::Get().IsCurrent(Ticket.Token))
+	{
+		return;
+	}
+
+	// The frame-rate limit and the queue limits, as a Blueprint send applies them on the game thread.
+	const double Now = FPlatformTime::Seconds();
+	FSpoutFramePacer* Pacer = nullptr;
+	if (Ticket.MaxFrameRate > 0.0f)
+	{
+		Pacer = &MediaFramePacers().FindOrAdd(Ticket.Token.Name);
+		if (!Pacer->IsDue(Now, Ticket.MaxFrameRate))
+		{
+			return;
+		}
+	}
+	else if (MediaFramePacers().Num() > 0)
+	{
+		MediaFramePacers().Remove(Ticket.Token.Name);
+	}
+	const TSharedPtr<FSpoutSession::FQueuedWork, ESPMode::ThreadSafe> QueuedWork = FSpoutSession::Get().TryQueue(Ticket.Token);
+	if (!QueuedWork)
+	{
+		return;
+	}
+	if (Pacer)
+	{
+		Pacer->TakeFrame(Now, Ticket.MaxFrameRate);
+	}
+	FSpoutSession::Get().MarkQueued(Ticket.Token);
+	const FTextureRHIRef SourceRHI(Source);
+	TOptional<FSpoutSendOptions> ConvertOptions = Ticket.ConvertOptions;
+	const EPixelFormat SourceFormat = Source->GetDesc().Format;
+	if (!IsShareableSendFormat(SourceFormat))
+	{
+		// The conversion texture this needs is released when the sender closes, as the capture stops.
+		FSpoutSendOptions Options = ConvertOptions.Get(FSpoutSendOptions());
+		if (Options.PublishAs == ESpoutSendFormat::SameAsSource)
+		{
+			Options.PublishAs = ShareableFormatFor(SourceFormat);
+		}
+		ConvertOptions = Options;
+	}
+	if (ConvertOptions.IsSet())
+	{
+		const FTextureRHIRef Output = ConvertForSend(Ticket.Token, SourceRHI, ERHIAccess::CopySrc, ConvertOptions.GetValue(),
+			Ticket.SourceKind, RHICmdList);
+		if (Output != SourceRHI)
+		{
+			// A pass that ran left the source in SRVMask, and one that failed part-way left it uncertain; the capture's
+			// render graph expects to find it where its pass put it.
+			RHICmdList.Transition(FRHITransitionInfo(Source, Output.IsValid() ? ERHIAccess::SRVMask : ERHIAccess::Unknown, ERHIAccess::CopySrc));
+			if (Output.IsValid())
+			{
+				SendTextureOnRenderThread(MakeArrayView(&Ticket.Token, 1), Output, false, RHICmdList, nullptr, nullptr, Ticket.Origin);
+			}
+			return;
+		}
+	}
+	SendTextureOnRenderThread(MakeArrayView(&Ticket.Token, 1), SourceRHI, false, RHICmdList, nullptr, nullptr, Ticket.Origin,
+		SpoutRHIState::EResourceRole::MediaCaptureSource);
+}
+
+void SpoutMediaBridge::CloseSender(FName Name)
+{
+	check(IsInGameThread());
+	FSpoutSender::Close(Name);
+	ENQUEUE_RENDER_COMMAND(SpoutMediaForgetPacer)([Name](FRHICommandListImmediate&)
+	{
+		MediaFramePacers().Remove(Name);
+	});
 }

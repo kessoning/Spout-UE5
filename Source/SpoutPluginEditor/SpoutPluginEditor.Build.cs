@@ -7,7 +7,8 @@ using UnrealBuildTool;
 
 /**
  * Editor-only integration: the "Spout" category in the Place Actors panel with the Spout Sender and Spout Receiver
- * actors, and their class icons. Everything that runs in a game lives in the SpoutPlugin runtime module.
+ * actors, their class icons, and the Media menu entries that create Spout Media Source and Spout Media Output assets.
+ * Everything that runs in a game lives in the SpoutPlugin and SpoutMedia runtime modules.
  */
 public class SpoutPluginEditor : ModuleRules
 {
@@ -25,8 +26,12 @@ public class SpoutPluginEditor : ModuleRules
             "Slate",
             "SlateCore",
             "Projects",
-            "SpoutPlugin"
+            "SpoutPlugin",
+            "SpoutMedia"
         });
+
+        // AssetTypeCategories.h, for the Media menu category of the asset factories.
+        PrivateIncludePathModuleNames.Add("AssetTools");
 
         // The editor tests compile only with the plugin's test marker, as in the SpoutPlugin module.
         string testsMarker = Path.Combine(ModuleDirectory, "..", "..", "SpoutTests.enable");

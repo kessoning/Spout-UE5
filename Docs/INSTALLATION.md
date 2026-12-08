@@ -23,6 +23,9 @@ Three tasks have different requirements:
   a Windows SDK supported by your engine version.
 - `Spout.dll` (bundled under `Source/ThirdParty/Spout/lib/amd64/` and staged to the plugin's
   `Binaries/Win64/` at build time).
+- The engine's **Media IO Framework** plugin, which Unreal enables automatically together with
+  this plugin (it in turn enables **OpenColorIO**). It provides the Media Capture used by the
+  [Spout Media Output](MEDIA_FRAMEWORK.md). Both ship with the engine; nothing to install.
 
 ## Option A - Precompiled binary release
 
@@ -72,7 +75,8 @@ present. The repository's descriptor sets `EnabledByDefault`, but Unreal rewrite
 when it packages a plugin, and the descriptor inside the release archives has no such entry. A
 copy installed into the engine (for example by Fab) may therefore need enabling in each project.
 To confirm: Edit > Plugins, search for "Spout Plugin", and verify it is enabled. Restart the
-editor if you change the state.
+editor if you change the state. Enabling it also enables Media IO Framework and OpenColorIO; leave
+them on, because the plugin's Media module needs them to load.
 
 ## Packaging a game
 

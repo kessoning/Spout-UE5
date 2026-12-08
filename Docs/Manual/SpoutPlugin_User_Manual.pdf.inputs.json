@@ -2,25 +2,26 @@
  "absent": [],
  "basis": "generated",
  "inputs": {
-  "Docs/BLUEPRINT_API.md": "5e72e6a408789a69e75267691cd0cb30074df2b6c481a414b7dee240134ba762",
-  "Docs/CPP_API.md": "59ca1d9a3a741fdcf89a33d9b5614e9994f730392e901efe9bfca4442d7256e5",
-  "Docs/INSTALLATION.md": "183d446729b49e16c9b14a14bce76b23fc5759c5baf9a62ea2e4030f7c3a8e49",
-  "Docs/LIMITATIONS.md": "aef824e05d45f6d6a8eae63f0a9f29252ab0986053e5bfe8ec59f70a511eaf25",
-  "Docs/PACKAGING_AND_DISTRIBUTION.md": "fd487b60326fafbff44e68b9254a23c52daf115f3763bdad3e47865ace4e3667",
-  "Docs/QUICK_START.md": "eede4576c8165a2263d3cb22ffd865da23eef763de981999644e44bcdf349161",
-  "Docs/RECEIVER.md": "d7a6895a982f6dc9a75969336d3aa0555147a0505eda059ffa3a041649ad84b4",
-  "Docs/RENDER_TARGETS_AND_FORMATS.md": "60ec173d65274266e27d79d57b0741220713d8e3cd9aced0480b09ba5965fe16",
-  "Docs/SCENECAPTURE2D.md": "8e71922c4ae003fd8312d371cc17857606575bf109df9b82bbbbc92e4711eb83",
-  "Docs/SENDER.md": "902787a2adf78b91f7fc4526f3f10e6356a53951ea9b701a9b2507c67abc4be8",
-  "Docs/TROUBLESHOOTING.md": "271cad4f822844d210875fa513be9e74e78b96fadd152e2ba0b48394805ef357",
-  "Docs/USER_MANUAL_SOURCE.md": "bf835f6b177f9ec4f97a6b44ec976775403f4023cb2e0df1244768632e1cd112",
+  "Docs/BLUEPRINT_API.md": "71e017577913934ad95407ccfc69ed430877d776cc0b9bb0f4ca68fc92f6724f",
+  "Docs/CPP_API.md": "b86e7c5e4dff72bbed37abc3dfdcacaa5bd548ba62425fda061a60d18d5e8fee",
+  "Docs/INSTALLATION.md": "c998dd6f081292deeb76ab57942ad59b95c4cd670d3b706ba8d7068fe99ea760",
+  "Docs/LIMITATIONS.md": "0d700f025c9130f1b7521e4e9063fafbf78c97352bd244575596db2a3a4d9d95",
+  "Docs/MEDIA_FRAMEWORK.md": "7fd90e3e5935d2b362a4ce5b7951968e536fbdd81ef57653124f59855a64fcd9",
+  "Docs/PACKAGING_AND_DISTRIBUTION.md": "ae1f538311a55c2ba0ce945fcbb02a6226cb0dd6c2eadc89468165684340ee0c",
+  "Docs/QUICK_START.md": "e5a4c10099b9de21f17745b589ecd706dca2474d2a77d1f2949e093a295b635a",
+  "Docs/RECEIVER.md": "a1f580af231f6f45972497491572371d4c6050bb209b3e88054956b476f20a88",
+  "Docs/RENDER_TARGETS_AND_FORMATS.md": "faa82edf7a153e2455a1c7aaeabf1b0bf2ccc4d3e53f936c6c3d96f06343a326",
+  "Docs/SCENECAPTURE2D.md": "efcf7fe55104b26941ca509e3b695422d9dc2e39a1b48a49a95e0a8292273fb0",
+  "Docs/SENDER.md": "9e9826a9ef5bc21fc6e4843c39ae2525d02e9d2d60d4ab5c925cd6a798dfb0a6",
+  "Docs/TROUBLESHOOTING.md": "c6e3d405c12dae7b8fb26119862bf521a78b458d6e0412384ad1db5b7cfb437a",
+  "Docs/USER_MANUAL_SOURCE.md": "9e51ddf29e27d324aba0008f7b46a02e689d63bc2a7438a9649b4d2fe043fd8f",
   "Docs/build_user_manual.py": "8850c8e6d4a15af8b03f201a045bd79d99d7453155de729be3b322cc9823f4bc",
-  "SpoutPlugin.uplugin": "0a0f13a5bd09ea9feef0143c4a8f810d1f57a2db38c3a36d488503f6cb2970ac",
-  "build.ps1": "c4222272dd1337286b19979ee2a0a98103895a4f27528b8ac311320edf10a592"
+  "SpoutPlugin.uplugin": "0da9fe825d1a1841cb26cc05c328f6bec8bb5dc5b3152534d41774ba8f729510",
+  "build.ps1": "bec1e58002b4207e923d5a0ffb776ef1a0eafd9afc6961b389ee57f5bb93bba2"
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "afacb3223c78abfea4de9abad6441f0e55fe184e0fc381d3502dbb5a24264be8"
+  "sha256": "11b967d2c294cede1dbec814ec5dd9ce368600bad0a9a40cf38c2fd74db3d9d4"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

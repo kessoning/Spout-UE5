@@ -22,7 +22,9 @@ namespace SpoutSendConversion
 		/** A render target: a camera sender's own, or the caller's. */
 		RenderTarget,
 		/** A viewport's or a window's back buffer, which holds display values. */
-		Viewport
+		Viewport,
+		/** A view's scene colour before tone mapping: linear values whose alpha is not an image alpha. */
+		SceneColor
 	};
 
 	/** What one send does with its source. */
@@ -47,7 +49,8 @@ namespace SpoutSendConversion
 	/**
 	 * The plan for a source of this format, sRGB flag and size. Whether a source holds display or linear values follows
 	 * the plugin's convention: viewports and 8-bit render targets with their sRGB flag hold display values; 8-bit
-	 * render targets without it (Force Linear Gamma), 10-bit and 16-bit float render targets hold linear values. An
+	 * render targets without it (Force Linear Gamma), 10-bit and 16-bit float render targets and scene colour hold
+	 * linear values. Alpha Auto makes viewports and scene colour opaque and leaves render targets alone. An
 	 * 8-bit sRGB source is read through its sRGB view, so the pass sees it linear and re-encodes when the output keeps
 	 * display values.
 	 */
@@ -61,7 +64,8 @@ namespace SpoutSendConversion
  * The frame-rate cap of one sender (FSpoutSendOptions::MaxFrameRate). Frames are spaced by 1 / rate on average; a
  * frame may come up to 40% of an interval early, so a game whose frame times jitter around the interval does not skip
  * frames. A sender that falls behind by more than one interval starts again from now rather than sending a burst to
- * catch up. Game thread.
+ * catch up. Each pacer is used by one thread: the game thread for Blueprint and actor senders, the render thread for
+ * Media Captures.
  */
 class FSpoutFramePacer
 {

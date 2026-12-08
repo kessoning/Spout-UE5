@@ -23,6 +23,10 @@ namespace SpoutSendConversion
 			{
 				return EEncoding::Display;
 			}
+			if (Source == ESource::SceneColor)
+			{
+				return EEncoding::Linear;
+			}
 			return IsEightBit(Format) && bSrgb ? EEncoding::Display : EEncoding::Linear;
 		}
 
@@ -45,7 +49,8 @@ namespace SpoutSendConversion
 			case ESpoutSendAlpha::Opaque: return SpoutSendConvert::EAlphaOp::Opaque;
 			case ESpoutSendAlpha::Invert: return SpoutSendConvert::EAlphaOp::Invert;
 			case ESpoutSendAlpha::Premultiply: return SpoutSendConvert::EAlphaOp::Premultiply;
-			case ESpoutSendAlpha::Auto: return Source == ESource::Viewport ? SpoutSendConvert::EAlphaOp::Opaque : SpoutSendConvert::EAlphaOp::None;
+			case ESpoutSendAlpha::Auto:
+				return Source == ESource::RenderTarget ? SpoutSendConvert::EAlphaOp::None : SpoutSendConvert::EAlphaOp::Opaque;
 			default: return SpoutSendConvert::EAlphaOp::None;
 			}
 		}
