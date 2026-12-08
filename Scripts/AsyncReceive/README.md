@@ -5,7 +5,7 @@ Validation and authoring tools for the per-receiver Async Receive setting. The f
 
 ## `SpoutAsyncReceiveAssetTool` (editor-only module)
 
-The shipped receiver example `Content/Content/BP_SpoutReceiverExample.uasset` is a binary Unreal package.
+The shipped receiver example `Content/Examples/BP_SpoutReceiverExample.uasset` is a binary Unreal package.
 It is changed only through Unreal's own Blueprint editing API, by this module, and saved by Unreal's
 package saver. No asset byte is written by hand. The module goes into a throwaway host project as an
 editor module, next to a plugin export of the working tree, and is never added to the plugin.

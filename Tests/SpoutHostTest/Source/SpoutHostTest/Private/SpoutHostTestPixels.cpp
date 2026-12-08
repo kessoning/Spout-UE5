@@ -93,11 +93,11 @@ namespace SpoutHostTest
 		if (USpoutBPFunctionLibrary::GetSenderInfo(SenderName,Existing) || USpoutBPFunctionLibrary::GetSenderInfo(ReceiverName,Existing))
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{ Error=TEXT("shipped example name already belongs to another sender; qualification cannot take it over"); return false; }
-		UClass* SenderClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample__C"));
-		UClass* ReceiverClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C"));
-		auto* SenderTarget=LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_"));
-		auto* ReceiverTarget=LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Content/RT_SpoutReceiverTest.RT_SpoutReceiverTest"));
-		auto* MaterialAsset=LoadObject<UMaterial>(nullptr,TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial"));
+		UClass* SenderClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Examples/BP_SpoutSenderExample.BP_SpoutSenderExample_C"));
+		UClass* ReceiverClass=LoadClass<AActor>(nullptr,TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C"));
+		auto* SenderTarget=LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Examples/RT_SpoutSenderExample.RT_SpoutSenderExample"));
+		auto* ReceiverTarget=LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Examples/RT_SpoutReceiverExample.RT_SpoutReceiverExample"));
+		auto* MaterialAsset=LoadObject<UMaterial>(nullptr,TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial"));
 		if (!SenderClass || !ReceiverClass || !SenderTarget || !ReceiverTarget || !MaterialAsset) { Error=TEXT("a shipped example asset is missing from the consumer package"); return false; }
 		// Inject deterministic pixels into the example's authored input. No Blueprint graph
 		// or package is rewritten; this controls the image source, like an external capture.

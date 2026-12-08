@@ -105,7 +105,7 @@ ASpoutReceiverActor::ASpoutReceiverActor()
 	Display->CastShadow = false;
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlaneMesh(TEXT("/Engine/BasicShapes/Plane.Plane"));
 	if (PlaneMesh.Succeeded()) Display->SetStaticMesh(PlaneMesh.Object);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DisplayMaterialAsset(TEXT("/SpoutPlugin/Content/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DisplayMaterialAsset(TEXT("/SpoutPlugin/Materials/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit"));
 	if (DisplayMaterialAsset.Succeeded()) DisplayMaterial = DisplayMaterialAsset.Object;
 
 #if WITH_EDITORONLY_DATA

@@ -535,7 +535,7 @@ bool FSpoutAsyncReceiveSameName::RunTest(const FString&)
 	if (!AB::RequireSharedSlot(*this)) return false;
 	AddExpectedMessage(TEXT("refused a receive asking for"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
-	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial"));
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial"));
 	if (!Base) Base = UMaterial::GetDefaultMaterial(MD_Surface);
 	TStrongObjectPtr<UMaterialInstanceDynamic> SharedMid(UMaterialInstanceDynamic::Create(Base, GetTransientPackage()));
 	TStrongObjectPtr<UMaterialInstanceDynamic> LateMid(UMaterialInstanceDynamic::Create(Base, GetTransientPackage()));

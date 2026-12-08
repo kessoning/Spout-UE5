@@ -8,20 +8,20 @@
   "Docs/LIMITATIONS.md": "0d700f025c9130f1b7521e4e9063fafbf78c97352bd244575596db2a3a4d9d95",
   "Docs/MEDIA_FRAMEWORK.md": "7fd90e3e5935d2b362a4ce5b7951968e536fbdd81ef57653124f59855a64fcd9",
   "Docs/PACKAGING_AND_DISTRIBUTION.md": "9dc60b288c60ff8c260d228a34c95f31c9a59a0692fa8977760dcf0992502c4e",
-  "Docs/QUICK_START.md": "e5a4c10099b9de21f17745b589ecd706dca2474d2a77d1f2949e093a295b635a",
+  "Docs/QUICK_START.md": "283e044d6fd32d7a29bf53d1d7b588cb76a3c1a1320d7bfadd40a59134b3d76b",
   "Docs/RECEIVER.md": "a1f580af231f6f45972497491572371d4c6050bb209b3e88054956b476f20a88",
   "Docs/RENDER_TARGETS_AND_FORMATS.md": "faa82edf7a153e2455a1c7aaeabf1b0bf2ccc4d3e53f936c6c3d96f06343a326",
   "Docs/SCENECAPTURE2D.md": "efcf7fe55104b26941ca509e3b695422d9dc2e39a1b48a49a95e0a8292273fb0",
   "Docs/SENDER.md": "9e9826a9ef5bc21fc6e4843c39ae2525d02e9d2d60d4ab5c925cd6a798dfb0a6",
   "Docs/TROUBLESHOOTING.md": "c6e3d405c12dae7b8fb26119862bf521a78b458d6e0412384ad1db5b7cfb437a",
-  "Docs/USER_MANUAL_SOURCE.md": "9e51ddf29e27d324aba0008f7b46a02e689d63bc2a7438a9649b4d2fe043fd8f",
+  "Docs/USER_MANUAL_SOURCE.md": "e5ce8caaf79ba15fb3ee2678b7f7ac13b761215a2c24d53abde8b389af6de07b",
   "Docs/build_user_manual.py": "8850c8e6d4a15af8b03f201a045bd79d99d7453155de729be3b322cc9823f4bc",
   "SpoutPlugin.uplugin": "0da9fe825d1a1841cb26cc05c328f6bec8bb5dc5b3152534d41774ba8f729510",
   "build.ps1": "2adb83a050691b2875c5a304f9a08cc7257b7506690840a6440f74f6d9cd5177"
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "056ea08ba07f0e228323d61e443079c7511577d08053504a61522c70e0ade9b7"
+  "sha256": "71e8e04b3637fa3eac7838107174e81355ab1d3da486fd5cde86f16947b43462"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

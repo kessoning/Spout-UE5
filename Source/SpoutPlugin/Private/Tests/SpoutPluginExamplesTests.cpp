@@ -14,17 +14,20 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraph/EdGraphNode.h"
+#include "EdGraphNode_Comment.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "K2Node_CallFunction.h"
 #include "K2Node_VariableGet.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/CoreRedirects.h"
+#include "UObject/SoftObjectPath.h"
 #include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"
 #include "K2Node_Event.h"
 
 namespace
 {
-	const TCHAR* const UnlitDisplayPath = TEXT("/SpoutPlugin/Content/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit");
+	const TCHAR* const UnlitDisplayPath = TEXT("/SpoutPlugin/Materials/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit");
 
 	/** True when Pin is fed by a getter of the Blueprint variable Variable. */
 	bool FedByVariable(const UEdGraphPin* Pin, FName Variable)
@@ -43,9 +46,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutExamplesShippedAssets, "SpoutPlugin.Examp
 bool FSpoutExamplesShippedAssets::RunTest(const FString&)
 {
 	FString SenderExampleName;
-	for (const TCHAR* Name : {TEXT("BP_SpoutSenderExample_"),TEXT("BP_SpoutReceiverExample")})
+	for (const TCHAR* Name : {TEXT("BP_SpoutSenderExample"),TEXT("BP_SpoutReceiverExample")})
 	{
-		const FString Path = FString::Printf(TEXT("/SpoutPlugin/Content/%s.%s"),Name,Name);
+		const FString Path = FString::Printf(TEXT("/SpoutPlugin/Examples/%s.%s"),Name,Name);
 		TStrongObjectPtr<UBlueprint> Blueprint(LoadObject<UBlueprint>(nullptr,*Path));
 		if (!TestNotNull(*Path,Blueprint.Get())) return false;
 		FKismetEditorUtilities::CompileBlueprint(Blueprint.Get());
@@ -53,13 +56,19 @@ bool FSpoutExamplesShippedAssets::RunTest(const FString&)
 		TArray<UEdGraph*> Graphs; Blueprint->GetAllGraphs(Graphs);
 		bool HasEndPlay=false, HasTransfer=false, HasClose=false, HasMaterialCreation=false, HasSignal=false;
 		bool NameOnTransfer=false, NameOnClose=false, TargetIsOptional=false;
-		const bool Sender=Blueprint->GetName()==TEXT("BP_SpoutSenderExample_");
+		const bool Sender=Blueprint->GetName()==TEXT("BP_SpoutSenderExample");
 		for (const UEdGraph* Graph : Graphs)
 		{
 			for (const UEdGraphNode* Node : Graph->Nodes)
 			{
 				if (const auto* Event=Cast<UK2Node_Event>(Node))
 					HasEndPlay |= Event->EventReference.GetMemberName()==TEXT("ReceiveEndPlay");
+				if (const auto* Comment=Cast<UEdGraphNode_Comment>(Node))
+				{
+					// A comment placed without text shows the editor's "Comment" placeholder.
+					TestFalse(FString::Printf(TEXT("%s comment %s has its explanation, not a placeholder"),Name,*Comment->GetName()),
+						Comment->NodeComment.TrimStartAndEnd().IsEmpty() || Comment->NodeComment.TrimStartAndEnd()==TEXT("Comment"));
+				}
 				if (const auto* Call = Cast<UK2Node_CallFunction>(Node))
 				{
 					AddInfo(FString::Printf(TEXT("Example %s calls %s"),Name,*Call->FunctionReference.GetMemberName().ToString()));
@@ -116,10 +125,10 @@ bool FSpoutExamplesShippedAssets::RunTest(const FString&)
 		}
 	}
 	TestEqual(TEXT("the sender example sends UESpout_Test_Example"), SenderExampleName, FString(TEXT("UESpout_Test_Example")));
-	TestNotNull(TEXT("shipped material"), LoadObject<UMaterial>(nullptr,TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial")));
+	TestNotNull(TEXT("shipped material"), LoadObject<UMaterial>(nullptr,TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial")));
 	TestNotNull(TEXT("shipped display material"), LoadObject<UMaterial>(nullptr,UnlitDisplayPath));
-	TestNotNull(TEXT("shipped sender target"), LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_")));
-	TestNotNull(TEXT("shipped receiver target"), LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Content/RT_SpoutReceiverTest.RT_SpoutReceiverTest")));
+	TestNotNull(TEXT("shipped sender target"), LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Examples/RT_SpoutSenderExample.RT_SpoutSenderExample")));
+	TestNotNull(TEXT("shipped receiver target"), LoadObject<UTextureRenderTarget2D>(nullptr,TEXT("/SpoutPlugin/Examples/RT_SpoutReceiverExample.RT_SpoutReceiverExample")));
 	return true;
 }
 
@@ -137,9 +146,9 @@ bool FSpoutExamplesConnect::RunTest(const FString&)
 		AddWarning(TEXT("Another application sends UESpout_Test_Example; the examples cannot be tested against each other now."));
 		return true;
 	}
-	UClass* SenderClass = LoadClass<AActor>(nullptr, TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample__C"));
-	UClass* ReceiverClass = LoadClass<AActor>(nullptr, TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C"));
-	const UTextureRenderTarget2D* SenderTarget = LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_"));
+	UClass* SenderClass = LoadClass<AActor>(nullptr, TEXT("/SpoutPlugin/Examples/BP_SpoutSenderExample.BP_SpoutSenderExample_C"));
+	UClass* ReceiverClass = LoadClass<AActor>(nullptr, TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C"));
+	const UTextureRenderTarget2D* SenderTarget = LoadObject<UTextureRenderTarget2D>(nullptr, TEXT("/SpoutPlugin/Examples/RT_SpoutSenderExample.RT_SpoutSenderExample"));
 	if (!TestNotNull(TEXT("sender example"), SenderClass) || !TestNotNull(TEXT("receiver example"), ReceiverClass) || !TestNotNull(TEXT("sender example's render target"), SenderTarget)) return false;
 	const FObjectPropertyBase* TextureProperty = FindFProperty<FObjectPropertyBase>(ReceiverClass, TEXT("SpoutReceivedTexture"));
 	const FObjectPropertyBase* MaterialProperty = FindFProperty<FObjectPropertyBase>(ReceiverClass, TEXT("SpoutConsumerMaterial"));
@@ -188,6 +197,35 @@ bool FSpoutExamplesConnect::RunTest(const FString&)
 	FlushRenderingCommands();
 	TestFalse(TEXT("the receiver example closed its receiver"), USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver).bActive);
 	TestFalse(TEXT("the sender example closed its sender"), USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Sender).bActive);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutExamplesOldContentPaths, "SpoutPlugin.Examples.OldContentPathsRedirect", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutExamplesOldContentPaths::RunTest(const FString&)
+{
+	// Saved references to the 1.x content paths, hard or soft, are fixed up through the plugin's CoreRedirects.
+	struct FMove { const TCHAR* Old; const TCHAR* New; };
+	const FMove Moves[] = {
+		{TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial"), TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial")},
+		{TEXT("/SpoutPlugin/Content/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit"), TEXT("/SpoutPlugin/Materials/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit")},
+		{TEXT("/SpoutPlugin/Content/T_SpoutDisplayDefault.T_SpoutDisplayDefault"), TEXT("/SpoutPlugin/Materials/T_SpoutDisplayDefault.T_SpoutDisplayDefault")},
+		{TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample"), TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample")},
+		{TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample_"), TEXT("/SpoutPlugin/Examples/BP_SpoutSenderExample.BP_SpoutSenderExample")},
+		{TEXT("/SpoutPlugin/Content/RT_SpoutReceiverTest.RT_SpoutReceiverTest"), TEXT("/SpoutPlugin/Examples/RT_SpoutReceiverExample.RT_SpoutReceiverExample")},
+		{TEXT("/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_"), TEXT("/SpoutPlugin/Examples/RT_SpoutSenderExample.RT_SpoutSenderExample")},
+	};
+	for (const FMove& Move : Moves)
+	{
+		FSoftObjectPath Path(Move.Old);
+		Path.FixupCoreRedirects();
+		TestEqual(FString::Printf(TEXT("%s redirects"), Move.Old), Path.ToString(), FString(Move.New));
+		TestNotNull(FString::Printf(TEXT("%s loads"), Move.New), Path.TryLoad());
+	}
+
+	const FCoreRedirectObjectName OldClass(TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample__C"));
+	const FCoreRedirectObjectName NewClass = FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Class, OldClass);
+	TestEqual(TEXT("the sender example's generated class redirects"), NewClass.ToString(), FString(TEXT("/SpoutPlugin/Examples/BP_SpoutSenderExample.BP_SpoutSenderExample_C")));
+	TestNotNull(TEXT("the redirected generated class loads"), LoadObject<UClass>(nullptr, *NewClass.ToString()));
 	return true;
 }
 #endif

@@ -4,9 +4,10 @@ Three minimal workflows: send the game viewport, send a render target, and recei
 All three assume the plugin is installed, the project runs on DirectX 12, and an external
 Spout application (for example TouchDesigner) is available to view or produce a stream.
 
-The plugin ships example Blueprints under its `Content/` folder that you can open instead of
-building these by hand: `BP_SpoutSenderExample_`, `BP_SpoutReceiverExample`, `M_SpoutMaterial`,
-`M_SpoutDisplayUnlit`, `RT_SpoutSenderTest_`, and `RT_SpoutReceiverTest`. Place both example
+The plugin ships examples you can open instead of building these by hand (enable Show Plugin
+Content in the Content Browser settings): `SpoutPlugin Content > Examples` holds `BP_SpoutSenderExample`,
+`BP_SpoutReceiverExample`, `RT_SpoutSenderExample` and `RT_SpoutReceiverExample`, and
+`SpoutPlugin Content > Materials` holds `M_SpoutMaterial` and `M_SpoutDisplayUnlit`. Place both example
 Blueprints in a level and press Play: they connect to each other through the name
 `UESpout_Test_Example`. To receive another sender with the receiver example, change its Spout Name
 in the Details panel.

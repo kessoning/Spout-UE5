@@ -124,16 +124,21 @@ These rules apply everywhere in the plugin; the chapters that follow explain the
 
 ### Example content
 
-The plugin's `Content` folder holds working examples. Enable Show Plugin Content in the Content Browser settings to
-see them.
+The plugin's content holds working examples in `Examples` and the materials the plugin uses in `Materials`. Enable
+Show Plugin Content in the Content Browser settings to see them under `SpoutPlugin Content`.
 
 | Asset | Purpose |
 |---|---|
-| `BP_SpoutSenderExample_` | Example Blueprint sender: sends `RT_SpoutSenderTest_` as `UESpout_Test_Example`. |
-| `BP_SpoutReceiverExample` | Example Blueprint receiver: receives `UESpout_Test_Example` by default (editable Spout Name), shows it unlit, and copies it into an Output Render Target only when one is set. |
-| `M_SpoutMaterial` | Lit material with a `SpoutTexture` texture parameter for received streams. |
-| `M_SpoutDisplayUnlit`, `T_SpoutDisplayDefault` | The unlit screen material of the Spout Receiver actor and the receiver example, and its default texture. |
-| `RT_SpoutSenderTest_`, `RT_SpoutReceiverTest` | Example render targets for sending and receiving (the receiver example no longer uses `RT_SpoutReceiverTest` by default). |
+| `Examples/BP_SpoutSenderExample` | Example Blueprint sender: sends `RT_SpoutSenderExample` as `UESpout_Test_Example`. |
+| `Examples/BP_SpoutReceiverExample` | Example Blueprint receiver: receives `UESpout_Test_Example` by default (editable Spout Name), shows it unlit, and copies it into an Output Render Target only when one is set. |
+| `Materials/M_SpoutMaterial` | Lit material with a `SpoutTexture` texture parameter for received streams. |
+| `Materials/M_SpoutDisplayUnlit`, `Materials/T_SpoutDisplayDefault` | The unlit screen material of the Spout Receiver actor and the receiver example, and its default texture. |
+| `Examples/RT_SpoutSenderExample`, `Examples/RT_SpoutReceiverExample` | Example render targets for sending and receiving. The receiver example writes to a render target only when you set its Output Render Target; `RT_SpoutReceiverExample` is an 8-bit one you can use. |
+
+Projects saved with 1.x keep working: references to the old `/SpoutPlugin/Content` paths and the old names
+(`BP_SpoutSenderExample_`, `RT_SpoutSenderTest_`, `RT_SpoutReceiverTest`) are redirected to the new ones when the
+project loads. Resave the assets that use them to store the new paths. Text paths in C++ or config files, such as
+`/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial`, are not rewritten and should be updated by hand.
 
 ### Plugin structure
 

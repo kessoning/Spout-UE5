@@ -20,6 +20,12 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
 - A Blueprint class derived from the Spout function library (`USpoutBPFunctionLibrary`) must be reparented to
   `UBlueprintFunctionLibrary`; its own functions are unaffected. Function libraries are not meant to be subclassed and
   no example did so.
+- The plugin's content moved into two folders: `Materials` holds the materials the plugin itself uses and `Examples`
+  the example Blueprints and their render targets (both were in `Content`). Three examples were renamed:
+  `BP_SpoutSenderExample_` is `BP_SpoutSenderExample`, `RT_SpoutSenderTest_` is `RT_SpoutSenderExample` and
+  `RT_SpoutReceiverTest` is `RT_SpoutReceiverExample`. Levels, Blueprints and material instances saved with 1.x find
+  them through core redirects; resave them to store the new paths. Object paths written as text in C++ or
+  configuration files should be updated: the redirects find the moved assets there, but not the three renamed ones.
 
 ### Added
 - **Frame data:** a sender publishes a text with its frames, such as JSON, read by any receiver of the stream, here or
@@ -105,6 +111,12 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   - The plugin now enables the engine's Media IO Framework plugin, which Media Capture needs, and with it
     OpenColorIO. Both ship with the engine and must stay enabled while Spout is.
 ### Changed
+- **Plugin content:** `/SpoutPlugin/Materials` holds `M_SpoutMaterial`, `M_SpoutDisplayUnlit` (the Spout Receiver
+  actor's screen) and `T_SpoutDisplayDefault`; `/SpoutPlugin/Examples` holds `BP_SpoutSenderExample`,
+  `BP_SpoutReceiverExample`, `RT_SpoutSenderExample` and `RT_SpoutReceiverExample`. The trailing underscores and the
+  `Test` render target names are gone. `+PackageRedirects`, `+ObjectRedirects` and a `+ClassRedirects` in
+  `Config/BaseSpoutPlugin.ini` map the 1.x paths and names, including the generated class of the sender example, which
+  child Blueprints and placed actors reference.
 - **New Spout Sender actors use Alpha Auto** (`PostActorCreated`, now in every build, when Alpha is still the class
   default Unchanged): opaque for viewport and camera sources, unchanged for render targets. An Alpha set by a Blueprint
   subclass or a spawn template is kept. Actors saved with 1.1.0 or earlier keep Unchanged; the Blueprint nodes are
@@ -180,6 +192,12 @@ naming its replacement.
   at the 99th percentile, for the synchronous receive only. Async Receive, the default, takes each new frame without
   it, and frame sync (above) takes a frame as soon as it is published. Setting one of these variables no longer has
   any effect. The instrument CSV keeps its frame-wait columns, at their default values, so its layout does not change.
+
+### Fixed
+- The receiver example's graph comment read only `Comment` since 1.1.0 (the editor reset the text when the comment
+  was placed). It now says what the example receives, how to change the stream and where the picture is shown, and
+  the Output Render Target tooltip names the 8-bit render target that comes with the example. An automation test
+  fails if an example's comment is empty or the placeholder.
 
 ### Checks
 - Automation suite, 214 tests (203 plus 11 new): 212 of 212 on UE 5.6, 5.7, 5.8 and 5.9 before the editor icons

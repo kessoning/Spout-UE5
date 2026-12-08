@@ -226,7 +226,7 @@ namespace SpoutColorDecodeTests
 
 	UMaterialInterface* PluginMaterial()
 	{
-		return LoadObject<UMaterialInterface>(nullptr, TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial"));
+		return LoadObject<UMaterialInterface>(nullptr, TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial"));
 	}
 
 	/** Receives through SpoutReceiver (the plugin creates the material from Base), completed on the render thread. */

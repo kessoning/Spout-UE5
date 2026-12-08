@@ -64,6 +64,13 @@ clean white Spout logo that blends in with Unreal's own icons, and the new camer
 Another small one: if your Blueprint closed a receiver after Unreal had already closed it at the end of Play, the log
 showed a warning that made it sound like you'd done something wrong. Now it just says the receiver was already closed.
 
+I tidied up the plugin's own folder as well. The examples now live in an Examples folder and the materials the
+plugin uses in a Materials folder, instead of everything sitting in one folder called Content. A few examples also lost
+their odd names, like the sender example that ended in an underscore. Your projects keep finding them, so levels and
+Blueprints you saved with an older version open just like before. Save them once and they'll remember the new spots.
+While I was in there I noticed the receiver example's note in its Blueprint only said "Comment", which wasn't much
+help. It now explains what the example does and how to point it at your own stream.
+
 The documentation website got a full refresh too. It was still describing the very first version, so it now covers
 everything up to 2.0: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
 the level, and an up-to-date troubleshooting list.

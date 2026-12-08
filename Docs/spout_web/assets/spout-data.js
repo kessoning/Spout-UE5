@@ -73,7 +73,7 @@ SPOUT.figures = {
   "SP-013": { file: "SP-013_log-loaded.png", title: "Output Log confirming the plugin loaded", desc: "Output Log filtered to LogSpoutPlugin showing \"Spout Plugin Loaded\" and \"Spout interop initialized: shared-slot path, D3D11-on-12 device not needed.\"" },
   "SP-014": { file: "SP-014_log-dll-missing.png", title: "Output Log showing a missing Spout.dll error", desc: "The Spout.dll-not-found startup error naming the checked paths. Include only if cleanly reproducible.", optional: true },
   "SP-015": { file: "SP-015_cvar-console.png", title: "Setting r.Spout.GPUReceiver from the console", desc: "Editor console showing r.Spout.GPUReceiver and its current value, plus an example of setting it to 0 or 1." },
-  "SP-016": { file: "SP-016_example-content.png", title: "The plugin example content folder", desc: "Content Browser (Show Plugin Content enabled) with BP_SpoutSenderExample_, BP_SpoutReceiverExample, M_SpoutMaterial, M_SpoutDisplayUnlit, T_SpoutDisplayDefault, RT_SpoutSenderTest_, RT_SpoutReceiverTest." },
+  "SP-016": { file: "SP-016_example-content.png", title: "The plugin example content folder", desc: "Content Browser (Show Plugin Content enabled) at SpoutPlugin Content, showing the Examples folder (BP_SpoutSenderExample, BP_SpoutReceiverExample, RT_SpoutSenderExample, RT_SpoutReceiverExample) and the Materials folder (M_SpoutMaterial, M_SpoutDisplayUnlit, T_SpoutDisplayDefault)." },
   "SP-017": { file: "SP-017_add-sender-node.png", title: "Adding the Spout Sender node", desc: "Blueprint context menu (right-click) with \"Spout Sender\" searched, showing the node under the Spout category before placing." },
   "SP-018": { file: "SP-018_timer-setup.png", title: "Driving the sender on a timer", desc: "Set Timer by Event (or by Function Name) calling the function that runs Spout Sender; Time = 0.033, Looping = true; the bound event or function name visible." }
 };
@@ -553,13 +553,13 @@ SPOUT.performance = [
 
 /* ---- Example content (Docs/USER_MANUAL_SOURCE.md, Appendix) ---- */
 SPOUT.examples = [
-  ["BP_SpoutSenderExample_", "Example Blueprint sender: sends RT_SpoutSenderTest_ as UESpout_Test_Example."],
-  ["BP_SpoutReceiverExample", "Example Blueprint receiver: receives UESpout_Test_Example by default (editable Spout Name), shows it unlit, and copies it into an Output Render Target only when one is set."],
-  ["M_SpoutMaterial", "Lit material with a SpoutTexture texture parameter for received streams."],
-  ["M_SpoutDisplayUnlit", "The unlit screen material of the Spout Receiver actor and the receiver example."],
-  ["T_SpoutDisplayDefault", "The screen material's default texture."],
-  ["RT_SpoutSenderTest_", "Example render target for sending."],
-  ["RT_SpoutReceiverTest", "Example render target for receiving (the receiver example no longer uses it by default)."]
+  ["Examples/BP_SpoutSenderExample", "Example Blueprint sender: sends RT_SpoutSenderExample as UESpout_Test_Example."],
+  ["Examples/BP_SpoutReceiverExample", "Example Blueprint receiver: receives UESpout_Test_Example by default (editable Spout Name), shows it unlit, and copies it into an Output Render Target only when one is set."],
+  ["Materials/M_SpoutMaterial", "Lit material with a SpoutTexture texture parameter for received streams."],
+  ["Materials/M_SpoutDisplayUnlit", "The unlit screen material of the Spout Receiver actor and the receiver example."],
+  ["Materials/T_SpoutDisplayDefault", "The screen material's default texture."],
+  ["Examples/RT_SpoutSenderExample", "Example render target for sending."],
+  ["Examples/RT_SpoutReceiverExample", "An 8-bit render target you can set as the receiver example's Output Render Target."]
 ];
 
 /* ---- Glossary ---- */

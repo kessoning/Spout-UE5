@@ -31,7 +31,7 @@ Filenames and what each must show:
 | SP-013 | `SP-013_log-loaded.png` | Output Log filtered to LogSpoutPlugin showing "Spout Plugin Loaded" and "Spout interop initialized: shared-slot path.". |
 | SP-014 | `SP-014_log-dll-missing.png` | Output Log showing the Spout.dll-not-found startup error naming the checked paths. Optional - include only if cleanly reproducible. |
 | SP-015 | `SP-015_cvar-console.png` | Editor console showing r.Spout.GPUReceiver and its current value, plus an example of setting it to 0 or 1. |
-| SP-016 | `SP-016_example-content.png` | Content Browser (Show Plugin Content enabled) with BP_SpoutSenderExample_, BP_SpoutReceiverExample, M_SpoutMaterial, M_SpoutDisplayUnlit, T_SpoutDisplayDefault, RT_SpoutSenderTest_, RT_SpoutReceiverTest. |
+| SP-016 | `SP-016_example-content.png` | Content Browser (Show Plugin Content enabled) at SpoutPlugin Content > Examples with BP_SpoutSenderExample, BP_SpoutReceiverExample, RT_SpoutSenderExample, RT_SpoutReceiverExample, and the Materials folder (M_SpoutMaterial, M_SpoutDisplayUnlit, T_SpoutDisplayDefault) visible in the tree. |
 
 Notes:
 
@@ -39,5 +39,5 @@ Notes:
   names and values are readable, since they are the core of the manual.
 - SP-007 is the most important troubleshooting figure (the wrong Capture Source is the most
   common black-output cause).
-- Use the real example asset names when photographing the Content folder; do not rename them.
+- Use the real example asset names when photographing the Examples and Materials folders; do not rename them.
 - Files go in `Docs/manual_screenshots/`. PNG or JPG both work.

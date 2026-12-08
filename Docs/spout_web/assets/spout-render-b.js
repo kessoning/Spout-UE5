@@ -178,14 +178,15 @@ window.RENDER_B = function () {
   /* ===================== 18. EXAMPLES ===================== */
   out.push(C.section("examples", `
     ${C.secHead("18", "Reference", "Example Content",
-      "The plugin ships working examples in its <code>Content/</code> folder. Place both example Blueprints in a level and press Play: they connect through the name <code>UESpout_Test_Example</code>.")}
+      "The plugin ships working examples in its <code>Examples</code> folder and the materials it uses in <code>Materials</code>. Place both example Blueprints in a level and press Play: they connect through the name <code>UESpout_Test_Example</code>.")}
     <div class="grid grid-2 reveal">
       ${SPOUT.examples.map(e => `<div class="panel" style="display:flex;gap:14px;align-items:flex-start;padding:18px">
-        <span style="color:var(--accent);flex:none">${e[0].startsWith("BP_") ? ICON.box(20) : e[0].startsWith("M_") ? ICON.swatch(20) : e[0].startsWith("T_") ? ICON.image(20) : ICON.target(20)}</span>
+        <span style="color:var(--accent);flex:none">${(n => n.startsWith("BP_") ? ICON.box(20) : n.startsWith("M_") ? ICON.swatch(20) : n.startsWith("T_") ? ICON.image(20) : ICON.target(20))(e[0].split("/").pop())}</span>
         <div><div class="mono" style="color:var(--ink);font-size:14px;font-weight:600">${e[0]}</div><div style="font-size:13.5px;color:var(--muted);margin-top:3px">${e[1]}</div></div>
       </div>`).join("")}
     </div>
     <div class="reveal">${C.callout("tip", "Show Plugin Content", "Enable <strong>Show Plugin Content</strong> in the Content Browser settings to see these assets. To receive another sender with the receiver example, change its Spout Name in the Details panel.")}</div>
+    <div class="reveal">${C.callout("info", "Projects saved with 1.x", "The examples and materials used to be in <code>/SpoutPlugin/Content</code>, and three had other names (<code>BP_SpoutSenderExample_</code>, <code>RT_SpoutSenderTest_</code>, <code>RT_SpoutReceiverTest</code>). References saved in your assets and levels are redirected to the new paths when the project loads; resave those assets to store the new paths. Paths written as text in C++ or config files are not rewritten, so update them by hand.")}</div>
     ${C.figure("SP-016")}
   `));
 

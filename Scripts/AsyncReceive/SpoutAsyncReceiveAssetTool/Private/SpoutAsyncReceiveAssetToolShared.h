@@ -8,8 +8,8 @@
 /** The example and the setting the tool adds to it: one definition for the commandlet and the screenshot command. */
 namespace SpoutAsyncReceiveAsset
 {
-	inline const TCHAR* const ExampleAssetPath = TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample");
-	inline const TCHAR* const ExampleClassPath = TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C");
+	inline const TCHAR* const ExampleAssetPath = TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample");
+	inline const TCHAR* const ExampleClassPath = TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C");
 	inline const FName VarName(TEXT("AsyncReceiveBeta"));
 	inline const FName PinName(TEXT("bAsyncReceive"));
 	inline const TCHAR* const FriendlyName = TEXT("Async Receive (Beta)");

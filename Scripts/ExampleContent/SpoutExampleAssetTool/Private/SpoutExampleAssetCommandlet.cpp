@@ -43,10 +43,10 @@ USpoutExampleAssetCommandlet::USpoutExampleAssetCommandlet()
 
 namespace SpoutExampleAsset
 {
-	const TCHAR* const SenderPath = TEXT("/SpoutPlugin/Content/BP_SpoutSenderExample_.BP_SpoutSenderExample_");
-	const TCHAR* const ReceiverPath = TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample");
-	const TCHAR* const MaterialPaths[] = { TEXT("/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial"), TEXT("/SpoutPlugin/Content/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit") };
-	const TCHAR* const TargetPaths[] = { TEXT("/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_"), TEXT("/SpoutPlugin/Content/RT_SpoutReceiverTest.RT_SpoutReceiverTest") };
+	const TCHAR* const SenderPath = TEXT("/SpoutPlugin/Examples/BP_SpoutSenderExample.BP_SpoutSenderExample");
+	const TCHAR* const ReceiverPath = TEXT("/SpoutPlugin/Examples/BP_SpoutReceiverExample.BP_SpoutReceiverExample");
+	const TCHAR* const MaterialPaths[] = { TEXT("/SpoutPlugin/Materials/M_SpoutMaterial.M_SpoutMaterial"), TEXT("/SpoutPlugin/Materials/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit") };
+	const TCHAR* const TargetPaths[] = { TEXT("/SpoutPlugin/Examples/RT_SpoutSenderExample.RT_SpoutSenderExample"), TEXT("/SpoutPlugin/Examples/RT_SpoutReceiverExample.RT_SpoutReceiverExample") };
 
 	static FString ObjectPath(const UObject* Object)
 	{
@@ -297,13 +297,13 @@ namespace SpoutExampleAsset
 	const FName NameVariable(TEXT("SpoutName"));
 	const FName TargetVariable(TEXT("OutputRenderTarget"));
 	const TCHAR* const SharedName = TEXT("UESpout_Test_Example");
-	const TCHAR* const UnlitPath = TEXT("/SpoutPlugin/Content/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit");
+	const TCHAR* const UnlitPath = TEXT("/SpoutPlugin/Materials/M_SpoutDisplayUnlit.M_SpoutDisplayUnlit");
 	const TCHAR* const NameTooltip = TEXT("The Spout sender to show. By default the name the sender example sends, so the two examples connect in Play. ")
 		TEXT("Type the name another application sends under to show that sender instead. Set it before Play: End Play closes the name set then.");
 	const TCHAR* const TargetTooltip = TEXT("Optional: also copy each frame into this render target, for other materials or Blueprints. Leave it empty if the ")
 		TEXT("display is all you need. Its format must match the stream (RGBA8 for 8-bit, RGB10A2 for 10-bit with Color Space Auto, RGBA16f for 10-bit ")
 		TEXT("with sRGB and for float streams) and Auto Generate Mips must be off; a mismatched target is not used and the Output Log says which format ")
-		TEXT("it needs. It is resized to the stream. RT_SpoutReceiverTest is an 8-bit one.");
+		TEXT("it needs. It is resized to the stream. RT_SpoutReceiverExample is an 8-bit one.");
 	const TCHAR* const GraphComment = TEXT("Receives the Spout sender named Spout Name (by default UESpout_Test_Example, the sender example's name) and shows ")
 		TEXT("it on the plane with the unlit M_SpoutDisplayUnlit, so the level's lights do not change the picture. HasSignal shows the picture once ")
 		TEXT("a receive is accepted; the last frame stays if the sender stops. Output Render Target is optional. End Play closes the receiver.");
@@ -348,6 +348,8 @@ namespace SpoutExampleAsset
 		Creator.Finalize();
 		return Schema->TryCreateConnection(Get->GetValuePin(), Input);
 	}
+
+	static bool CompileCheckAndSave(UBlueprint* BP, const TSharedRef<FJsonObject>& J);
 
 	static bool Update(UBlueprint* BP, const TSharedRef<FJsonObject>& J)
 	{
@@ -434,14 +436,56 @@ namespace SpoutExampleAsset
 
 		FGraphNodeCreator<UEdGraphNode_Comment> CommentCreator(*Graph);
 		UEdGraphNode_Comment* Comment = CommentCreator.CreateNode(false);
-		Comment->NodeComment = GraphComment;
 		Comment->NodePosX = Receive->NodePosX - 340;
 		Comment->NodePosY = Receive->NodePosY - 420;
 		Comment->NodeWidth = 1100;
 		Comment->NodeHeight = 160;
 		CommentCreator.Finalize();
+		// Finalize runs PostPlacedNewNode, which resets the text of a new comment to the editor's placeholder.
+		Comment->NodeComment = GraphComment;
 
 		FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(BP);
+		return CompileCheckAndSave(BP, J);
+	}
+
+	/**
+	 * Rewrites the receiver example's user-facing text (the two variable tooltips and the graph comment) to the
+	 * current wording. Changes nothing else, so it can be run again whenever that wording changes.
+	 */
+	static bool RefreshText(UBlueprint* BP, const TSharedRef<FJsonObject>& J)
+	{
+		auto Fail = [&J](const TCHAR* Problem) { J->SetStringField(TEXT("problem"), Problem); return false; };
+		if (FBlueprintEditorUtils::FindNewVariableIndex(BP, NameVariable) == INDEX_NONE
+			|| FBlueprintEditorUtils::FindNewVariableIndex(BP, TargetVariable) == INDEX_NONE)
+		{
+			return Fail(TEXT("the receiver example has no Spout Name or Output Render Target variable: run Update first"));
+		}
+		BP->Modify();
+		FBlueprintEditorUtils::SetBlueprintVariableMetaData(BP, NameVariable, nullptr, FBlueprintMetadata::MD_Tooltip, NameTooltip);
+		FBlueprintEditorUtils::SetBlueprintVariableMetaData(BP, TargetVariable, nullptr, FBlueprintMetadata::MD_Tooltip, TargetTooltip);
+
+		// The receiver example's only comment is the one Update added.
+		TArray<UEdGraph*> Graphs;
+		BP->GetAllGraphs(Graphs);
+		TArray<UEdGraphNode_Comment*> Comments;
+		for (UEdGraph* Graph : Graphs)
+		{
+			for (UEdGraphNode* Node : Graph ? Graph->Nodes : TArray<UEdGraphNode*>())
+			{
+				if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node)) Comments.Add(Comment);
+			}
+		}
+		if (Comments.Num() != 1) return Fail(TEXT("the receiver example does not have exactly one graph comment"));
+		Comments[0]->Modify();
+		Comments[0]->NodeComment = GraphComment;
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+		return CompileCheckAndSave(BP, J);
+	}
+
+	/** Compiles the receiver example, requires a clean result and the expected class defaults, and saves it. */
+	static bool CompileCheckAndSave(UBlueprint* BP, const TSharedRef<FJsonObject>& J)
+	{
+		auto Fail = [&J](const TCHAR* Problem) { J->SetStringField(TEXT("problem"), Problem); return false; };
 		TSharedRef<FJsonObject> After = MakeShared<FJsonObject>();
 		Compile(BP, After);
 		J->SetObjectField(TEXT("after"), DescribeBlueprint(BP));
@@ -484,13 +528,13 @@ int32 USpoutExampleAssetCommandlet::Main(const FString& Params)
 	{
 		bOk = Inspect(J);
 	}
-	else if (Mode == TEXT("Update"))
+	else if (Mode == TEXT("Update") || Mode == TEXT("Text"))
 	{
 		UBlueprint* BP = LoadObject<UBlueprint>(nullptr, ReceiverPath);
 		if (BP)
 		{
 			J->SetObjectField(TEXT("before"), DescribeBlueprint(BP));
-			bOk = Update(BP, J);
+			bOk = Mode == TEXT("Update") ? Update(BP, J) : RefreshText(BP, J);
 		}
 		else
 		{
@@ -499,7 +543,7 @@ int32 USpoutExampleAssetCommandlet::Main(const FString& Params)
 	}
 	else
 	{
-		J->SetStringField(TEXT("problem"), TEXT("unknown -Mode (Inspect or Update)"));
+		J->SetStringField(TEXT("problem"), TEXT("unknown -Mode (Inspect, Update or Text)"));
 	}
 	J->SetBoolField(TEXT("ok"), bOk);
 	FString Text;

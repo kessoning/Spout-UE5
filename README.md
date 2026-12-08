@@ -176,7 +176,7 @@ The bundled `Spout.dll` is staged automatically, and its location depends on the
 - **Receive:** create a Dynamic Material Instance once, then call **Spout Receiver With Material** on Tick with the same Spout Name. It returns the received texture and binds it to the texture parameter you name (for example `SpoutTexture`). **Close Receiver** ends the stream.
 - **Status and discovery:** **List Spout Senders**, **Get Spout Receiver Session Info**, **Get Spout Stream Status** and **Get Spout Runtime Status** (and the older **Spout Info** and **Get Sender Info**).
 
-The example Blueprints `BP_SpoutSenderExample_` and `BP_SpoutReceiverExample` are in the plugin's content (enable Show Plugin Content in the Content Browser). Placed in a level, they connect to each other in Play: both use the name `UESpout_Test_Example`. Every node, and C++ use, is described in the [Blueprint API reference](Docs/BLUEPRINT_API.md) and the [user manual](Docs/Manual/SpoutPlugin_User_Manual.pdf).
+The example Blueprints `BP_SpoutSenderExample` and `BP_SpoutReceiverExample` are in the plugin's `Examples` folder (enable Show Plugin Content in the Content Browser). Placed in a level, they connect to each other in Play: both use the name `UESpout_Test_Example`. Every node, and C++ use, is described in the [Blueprint API reference](Docs/BLUEPRINT_API.md) and the [user manual](Docs/Manual/SpoutPlugin_User_Manual.pdf).
 
 ## Documentation
 
