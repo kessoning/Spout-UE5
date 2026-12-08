@@ -89,7 +89,7 @@
 
 class FRunnableThread;
 class FRHICommandListImmediate;
-class FSpoutSharedSender;
+class FSpoutSenderEntry;
 class FSpoutResourceReservation;
 class FEvent;
 
@@ -161,7 +161,7 @@ public:
 	 * SpoutSender.cpp: under FSpoutSession::ExecuteIfCurrent(Token), EnsureSharedSenderTexture, then the texture if the
 	 * registration is active. False (and OutTexture null) when the token is no longer current or it failed.
 	 */
-	using FInstaller = TFunction<bool(FSpoutSharedSender& Entry, const FSpoutStreamToken& Token, const FIdentity& Identity, TRefCountPtr<ID3D11Texture2D>& OutTexture)>;
+	using FInstaller = TFunction<bool(FSpoutSenderEntry& Entry, const FSpoutStreamToken& Token, const FIdentity& Identity, TRefCountPtr<ID3D11Texture2D>& OutTexture)>;
 
 	static constexpr int32 SlotsPerSet = 2;
 	/** Bound of the worker's wait for a fill, from acceptance (as FSpoutSlotSend::FilledTimeoutMs). */
@@ -173,7 +173,7 @@ public:
 	 * Render thread. A stream for Entry, with its worker running, or null and why (the entry then uses the synchronous
 	 * send for its life, and says so once). Entry must outlive the stream: its destructor calls Stop first.
 	 */
-	static TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Create(FSpoutSharedSender& Entry, FInstaller Installer, FString& OutWhy);
+	static TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Create(FSpoutSenderEntry& Entry, FInstaller Installer, FString& OutWhy);
 
 	/** Stop must have run (the entry's destructor calls it). */
 	virtual ~FSpoutAsyncSendStream() override;
@@ -246,7 +246,7 @@ private:
 	/** State lock: counts a send that was not accepted and writes its row. */
 	void NotAcceptedLocked(SpoutSendRing::ENotAccepted Why, const FSpoutSendOrigin& Origin);
 
-	FSpoutAsyncSendStream(FSpoutSharedSender& InEntry, FInstaller InInstaller);
+	FSpoutAsyncSendStream(FSpoutSenderEntry& InEntry, FInstaller InInstaller);
 	bool Initialize(FString& OutWhy);
 
 	// FRunnable
@@ -267,7 +267,7 @@ private:
 	TSharedPtr<FSet, ESPMode::ThreadSafe> CreateSet(const FIdentity& Identity, FString& OutWhy, bool& bOutBudget);
 	void LogSummary() const;
 
-	FSpoutSharedSender& Entry;
+	FSpoutSenderEntry& Entry;
 	const FInstaller Installer;
 	const FString What;
 	/** Never reused in the process: tells stream objects of one name apart in the outcome log. */
@@ -322,7 +322,7 @@ bool SpoutGetAsyncSendStats(const FName& Name, FSpoutAsyncSendStats& Out);
  * synchronous send to it (the viewport sender) is refused; counted in Entry.RefusedSynchronousSends and warned about at
  * most once per 5 s (Entry.RefusedSendLogThrottle).
  */
-bool SpoutAsyncSendRefusesSynchronousSend(FSpoutSharedSender& Entry);
+bool SpoutAsyncSendRefusesSynchronousSend(FSpoutSenderEntry& Entry);
 
 #if SPOUT_WITH_TESTS
 /** Failure injection for the automation tests. Each counter makes that many next events take the failure branch. */

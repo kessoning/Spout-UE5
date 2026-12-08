@@ -9,7 +9,7 @@
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS && WITH_EDITOR
 #include "SpoutBPFunctionLibrary.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutSubsystem.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
@@ -41,13 +41,20 @@ namespace
 
 	void Open(FName Name, ESpoutType Type, const UWorld* World)
 	{
-		FSpoutSenderRegistry::Get().FindOrAdd(Name, Type);
+		if (Type == ESpoutType::Sender)
+		{
+			FSpoutStreamRegistry::Get().FindOrAddSender(Name);
+		}
+		else
+		{
+			FSpoutStreamRegistry::Get().FindOrAddReceiver(Name);
+		}
 		USpoutSubsystem::RecordStream(Name, Type, World);
 	}
 
 	bool IsOpen(FName Name, ESpoutType Type)
 	{
-		return FSpoutSenderRegistry::Get().Find(Name, Type).IsValid();
+		return FSpoutStreamRegistry::Get().Find(Name, Type).IsValid();
 	}
 
 	void Close(FName Name, ESpoutType Type)

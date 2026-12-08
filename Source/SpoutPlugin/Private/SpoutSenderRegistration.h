@@ -67,7 +67,7 @@ public:
 /**
  * Deterministic registration state for one sender name.
  *
- * Not internally synchronized. Every instance lives inside an FSpoutSharedSender and is only
+ * Not internally synchronized. Every instance lives inside an FSpoutSenderEntry and is only
  * touched under that entry's ResourceMutex, matching the existing lock discipline (entry resource
  * state first, then the process-local Spout mutex taken inside the backend).
  */

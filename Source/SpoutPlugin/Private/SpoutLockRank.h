@@ -41,9 +41,9 @@ enum class ESpoutLockRank : uint8
 	ViewportWindow,
 	/** The viewport sender's shared-slot send (SpoutSender.cpp). */
 	ViewportSlot,
-	/** FSpoutSenderRegistry::Mutex: the map of streams. Entries are destroyed after it is released. */
+	/** FSpoutStreamRegistry::Mutex: the map of streams. Entries are destroyed after it is released. */
 	Registry,
-	/** FSpoutSharedSender::ResourceMutex: one stream's shared texture, handle, registration and slots. */
+	/** FSpoutStreamEntry::ResourceMutex: one stream's shared texture, handle, registration and slots. */
 	Resource,
 	/** FSpoutD3DContext::SpoutMutex: the Spout SDK's process-wide sender-name list. */
 	SpoutNames,
@@ -92,7 +92,7 @@ enum class ESpoutLockRank : uint8
 	SenderExtras,
 	/** The table of per-frame data read from senders (SpoutReceiverExtras.cpp). */
 	ReceiverExtras,
-	/** FSpoutSharedSender's note on why Async Receive is not in use. */
+	/** FSpoutReceiverEntry's note on why Async Receive is not in use. */
 	ReceiveModeNote,
 	/** The pool of recycled Spout SDK frame-sync objects. */
 	FrameSyncBackendPool,
@@ -112,6 +112,8 @@ enum class ESpoutLockRank : uint8
 	DebugCapture,
 	/** The D3D diagnostics' resource names. */
 	DebugCaptureId,
+	/** The thread-ownership checks' record of the violations already reported. */
+	ThreadOwnerReport,
 
 	Count
 };

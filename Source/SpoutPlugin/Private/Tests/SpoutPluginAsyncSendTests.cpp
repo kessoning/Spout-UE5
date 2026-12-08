@@ -31,7 +31,8 @@
 #include "SpoutLimits.h"
 #include "SpoutNativeDevice.h"
 #include "SpoutSender.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -185,14 +186,14 @@ namespace SpoutAsyncSendTests
 		return bAccepted;
 	}
 
-	TSharedPtr<FSpoutSharedSender> SenderEntry(const FName& Name)
+	TSharedPtr<FSpoutSenderEntry> SenderEntry(const FName& Name)
 	{
-		return FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		return FSpoutStreamRegistry::Get().FindSender(Name);
 	}
 
 	TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Stream(const FName& Name)
 	{
-		const TSharedPtr<FSpoutSharedSender> E = SenderEntry(Name);
+		const TSharedPtr<FSpoutSenderEntry> E = SenderEntry(Name);
 		if (!E) return nullptr;
 		FSpoutScopeLock Lock(&E->ResourceMutex);
 		return E->AsyncSend;
@@ -239,7 +240,7 @@ namespace SpoutAsyncSendTests
 		Test.TestEqual(FString::Printf(TEXT("%s: accepted = published + superseded + abandoned + failed + in flight"), When),
 			S.Accepted, S.Published() + S.Superseded() + S.AccessAbandoned() + S.Failed() + S.InFlight);
 		Test.TestEqual(FString::Printf(TEXT("%s: no rule of the bookkeeping was broken"), When), S.RuleViolations, int64(0));
-		const TSharedPtr<FSpoutSharedSender> E = SenderEntry(Name);
+		const TSharedPtr<FSpoutSenderEntry> E = SenderEntry(Name);
 		if (E && FailedAcquiresBefore >= 0)
 		{
 			Test.TestEqual(FString::Printf(TEXT("%s: every failed attempt is one failed acquisition (AccessMisses keeps its meaning)"), When),
@@ -353,14 +354,14 @@ bool FSpoutAsyncSendPublishes::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	TestTrue(TEXT("the send is accepted"), AS::Send(Name, Source.Get()));
-	TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	if (!TestTrue(TEXT("the entry has an asynchronous sender"), E.IsValid() && AS::Stream(Name).IsValid()))
 	{
 		AS::CloseSender(Name);
 		return false;
 	}
 	TestEqual(TEXT("one worker was started"), FSpoutAsyncSendStream::GetLiveStreams(), LiveBefore + 1);
-	TestFalse(TEXT("the synchronous slot send was not used"), E->SlotSend.IsValid());
+	TestFalse(TEXT("the synchronous slot send was not used"), SpoutTest::RenderState(*E).SlotSend.IsValid());
 	FSpoutAsyncSendStats S = AS::Stats(Name);
 	TestEqual(TEXT("one frame accepted"), S.Accepted, int64(1));
 	TestEqual(TEXT("and, once the flush ended, published"), S.Published(), int64(1));
@@ -401,7 +402,7 @@ bool FSpoutAsyncSendWaitsForAccess::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	AS::Send(Name, Source.Get());
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	if (!TestTrue(TEXT("the first frame was published"), E.IsValid() && AS::Stats(Name).Published() == 1)) { AS::CloseSender(Name); return false; }
 	const int64 FailedBefore = E->FrameSync.GetFailedAcquireCount();
 	const int64 AttemptsBefore = AS::Stats(Name).FailedAttempts;
@@ -439,7 +440,7 @@ bool FSpoutAsyncSendDeadline::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	AS::Send(Name, Source.Get());
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	const int64 Baseline = E ? int64(E->FrameSync.GetFailedAcquireCount()) - AS::Stats(Name).FailedAttempts : -1;
 	{
 		AS::FAccessHolder Holder(Name);
@@ -474,7 +475,7 @@ bool FSpoutAsyncSendNewer::RunTest(const FString&)
 	AS::Send(Name, Source.Get());
 	AS::Upload(Source.Get(), 2);
 	AS::Upload(Next.Get(), 3);
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	const int64 Baseline = E ? int64(E->FrameSync.GetFailedAcquireCount()) - AS::Stats(Name).FailedAttempts : -1;
 	{
 		AS::FAccessHolder Holder(Name);
@@ -551,7 +552,7 @@ bool FSpoutAsyncSendStopOwed::RunTest(const FString&)
 	SpoutAsyncSendTestHooks::DelayDrainMs = 300;
 	AS::Upload(Source.Get(), 2);
 	AS::SendNoFlush(Name, Source.Get());
-	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
+	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
 	TestTrue(TEXT("the worker holds access for the long copy"), Held > 0.0);
 	USpoutBPFunctionLibrary::CloseAllStreams();
 	const double Stopped = FPlatformTime::Seconds();
@@ -585,7 +586,7 @@ bool FSpoutAsyncSendResize::RunTest(const FString&)
 	AS::Upload(Large.Get(), 3);
 	SpoutAsyncSendTestHooks::DelayDrainMs = 300;
 	AS::SendNoFlush(Name, Small.Get());
-	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
+	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
 	TestTrue(TEXT("a frame of the old size is draining"), Held > 0.0);
 	AS::SendNoFlush(Name, Large.Get());
 	FSpoutAsyncSendStats S = AS::Stats(Name);
@@ -704,15 +705,15 @@ bool FSpoutAsyncSendFailedSignal::RunTest(const FString&)
 	SpoutAsyncSendTestHooks::DelayDrainMs = DelayMs;
 	AS::Upload(Source.Get(), 2);
 	AS::SendNoFlush(Name, Source.Get());
-	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
+	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
 	TestTrue(TEXT("the worker took access for the copy"), Held > 0.0);
 	if (Held > 0.0)
 	{
 		while (FPlatformTime::Seconds() < Held + 0.15) { FPlatformProcess::SleepNoStats(0.005f); }
-		const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+		const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 		TestTrue(TEXT("with no fence value to prove the copy, access is still held"), E && E->FrameSync.IsAccessHeld());
 		TestFalse(TEXT("and no other holder can take the access mutex"), AS::AccessFree(Name));
-		const double Freed = AS::WaitUntil([&] { const TSharedPtr<FSpoutSharedSender> X = AS::SenderEntry(Name); return X && !X->FrameSync.IsAccessHeld(); }, 5.0);
+		const double Freed = AS::WaitUntil([&] { const TSharedPtr<FSpoutSenderEntry> X = AS::SenderEntry(Name); return X && !X->FrameSync.IsAccessHeld(); }, 5.0);
 		TestTrue(FString::Printf(TEXT("access is given back once the query proved the copy (held %.0f ms; the proof took %d)"), (Freed - Held) * 1000.0, DelayMs),
 			Freed > 0.0 && (Freed - Held) * 1000.0 >= DelayMs - 50.0);
 	}
@@ -746,7 +747,7 @@ bool FSpoutAsyncSendLongCopy::RunTest(const FString&)
 	SpoutAsyncSendTestHooks::DelayDrainMs = DelayMs;
 	AS::Upload(Source.Get(), 2);
 	AS::SendNoFlush(Name, Source.Get());
-	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
+	const double Held = AS::WaitUntil([&] { const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name); return E && E->FrameSync.IsAccessHeld(); }, 2.0);
 	TestTrue(TEXT("the worker holds access for the copy"), Held > 0.0);
 	if (Held > 0.0)
 	{
@@ -803,12 +804,12 @@ bool FSpoutAsyncSendCannotStart::RunTest(const FString&)
 	AS::Upload(Source.Get(), 1);
 	SpoutAsyncSendTestHooks::FailCreations = 1;
 	AS::Send(Name, Source.Get());
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
-	TestTrue(TEXT("the entry uses the synchronous send"), E && E->AsyncSendMode == 0 && E->SlotSend.IsValid() && !AS::Stream(Name).IsValid());
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
+	TestTrue(TEXT("the entry uses the synchronous send"), E && SpoutTest::RenderState(*E).AsyncSendMode == 0 && SpoutTest::RenderState(*E).SlotSend.IsValid() && !AS::Stream(Name).IsValid());
 	TestEqual(TEXT("no stream object is left"), FSpoutAsyncSendStream::GetLiveStreams(), LiveBefore);
 	AS::Upload(Source.Get(), 2);
 	AS::Send(Name, Source.Get());
-	TestTrue(TEXT("and keeps it (no second attempt, no second warning)"), E && E->AsyncSendMode == 0);
+	TestTrue(TEXT("and keeps it (no second attempt, no second warning)"), E && SpoutTest::RenderState(*E).AsyncSendMode == 0);
 	AS::FReceiver R;
 	TestTrue(TEXT("the image arrives exactly"), R.ReceiveExact(Name, Source.Get()));
 	R.Close(Name);
@@ -829,7 +830,7 @@ bool FSpoutAsyncSendTwoSenders::RunTest(const FString&)
 	AS::Upload(SourceB.Get(), 1);
 	AS::Send(A, SourceA.Get());
 	AS::Send(B, SourceB.Get());
-	const TSharedPtr<FSpoutSharedSender> EA = AS::SenderEntry(A);
+	const TSharedPtr<FSpoutSenderEntry> EA = AS::SenderEntry(A);
 	const int64 BaselineA = EA ? int64(EA->FrameSync.GetFailedAcquireCount()) - AS::Stats(A).FailedAttempts : -1;
 	{
 		AS::FAccessHolder Holder(A);
@@ -866,7 +867,7 @@ bool FSpoutAsyncSendJoinedBatch::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	TestTrue(TEXT("the first name, sent alone, is accepted"), AS::Send(First, Source.Get()));
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(First);
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(First);
 	if (!TestTrue(TEXT("and publishes through its asynchronous sender"), E.IsValid() && AS::Stream(First).IsValid()))
 	{
 		AS::CloseSender(First);
@@ -904,7 +905,7 @@ bool FSpoutAsyncSendLoopback::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	AS::Send(Name, Source.Get());
-	const TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	const TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	const int64 FailedBefore = E ? E->FrameSync.GetFailedAcquireCount() : 0;
 	const int64 AttemptsBefore = AS::Stats(Name).FailedAttempts;
 	AS::FReceiver R;
@@ -1249,9 +1250,9 @@ bool FSpoutAsyncSendOutcomeLogRestart::RunTest(const FString&)
 namespace SpoutAsyncSendTests
 {
 	/** The receiver entry of Name (role Receiver), whose FrameSync holds the sender's access during its own copies. */
-	TSharedPtr<FSpoutSharedSender> ReceiverEntry(const FName& Name)
+	TSharedPtr<FSpoutReceiverEntry> ReceiverEntry(const FName& Name)
 	{
-		return FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
+		return FSpoutStreamRegistry::Get().FindReceiver(Name);
 	}
 
 	/** An Async Receive receiver of Name in this process. */
@@ -1292,13 +1293,13 @@ namespace SpoutAsyncSendTests
 		}
 		bool IsAsync(const FName& Name) const
 		{
-			const TSharedPtr<FSpoutSharedSender> E = ReceiverEntry(Name);
-			return USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver).EffectiveReceiveMode == ESpoutReceiveMode::Async && E && E->Async;
+			const TSharedPtr<FSpoutReceiverEntry> E = ReceiverEntry(Name);
+			return USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Receiver).EffectiveReceiveMode == ESpoutReceiveMode::Async && E && SpoutTest::RenderState(*E).Async;
 		}
 		FSpoutAsyncStats Stats(const FName& Name) const
 		{
-			const TSharedPtr<FSpoutSharedSender> E = ReceiverEntry(Name);
-			return E && E->Async ? E->Async->GetStats() : FSpoutAsyncStats();
+			const TSharedPtr<FSpoutReceiverEntry> E = ReceiverEntry(Name);
+			return E && SpoutTest::RenderState(*E).Async ? SpoutTest::RenderState(*E).Async->GetStats() : FSpoutAsyncStats();
 		}
 		void Close(const FName& Name)
 		{
@@ -1316,8 +1317,8 @@ namespace SpoutAsyncSendTests
 	 */
 	int32 SampleHolds(const FName& Name, double Seconds, bool bSender)
 	{
-		const TSharedPtr<FSpoutSharedSender> S = SenderEntry(Name);
-		const TSharedPtr<FSpoutSharedSender> R = ReceiverEntry(Name);
+		const TSharedPtr<FSpoutSenderEntry> S = SenderEntry(Name);
+		const TSharedPtr<FSpoutReceiverEntry> R = ReceiverEntry(Name);
 		if (!S || !R) return 0;
 		auto HeldAround = [](const FSpoutFrameSync& Long, const FSpoutFrameSync& Other)
 		{
@@ -1332,7 +1333,7 @@ namespace SpoutAsyncSendTests
 		while (FPlatformTime::Seconds() < End)
 		{
 			if (HeldAround(S->FrameSync, R->FrameSync) || HeldAround(R->FrameSync, S->FrameSync)) return -1;
-			Held += (bSender ? S : R)->FrameSync.IsAccessHeld() ? 1 : 0;
+			Held += (bSender ? S->FrameSync : R->FrameSync).IsAccessHeld() ? 1 : 0;
 			FPlatformProcess::SleepNoStats(0.0005f);
 		}
 		return Held;
@@ -1440,7 +1441,7 @@ bool FSpoutAsyncSendRestartContended::RunTest(const FString&)
 
 	// 2. Close and reopen while something still holds the old entry (as a render command can): its stream keeps running
 	//    until the entry goes, and the new entry's frames are accounted for, never hidden, until the name is free.
-	TSharedPtr<FSpoutSharedSender> OldEntry = AS::SenderEntry(Name);
+	TSharedPtr<FSpoutSenderEntry> OldEntry = AS::SenderEntry(Name);
 	TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Middle = New;
 	New.Reset();
 	const double ClosedAt = FPlatformTime::Seconds();
@@ -1488,7 +1489,7 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
 	AS::Upload(Source.Get(), 1);
 	AS::Send(Name, Source.Get());
-	TSharedPtr<FSpoutSharedSender> E = AS::SenderEntry(Name);
+	TSharedPtr<FSpoutSenderEntry> E = AS::SenderEntry(Name);
 	if (!TestTrue(TEXT("the name's render-target sender uses the asynchronous sender"), E.IsValid() && AS::Stream(Name).IsValid())) { AS::CloseSender(Name); return false; }
 	constexpr int32 Burst = 50;
 	int32 Refused = 0;
@@ -1504,7 +1505,7 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 	// A name whose sender is synchronous is never refused.
 	SpoutAsyncSendTestHooks::FailCreations = 1;
 	AS::Send(Other, Source.Get());
-	const TSharedPtr<FSpoutSharedSender> O = AS::SenderEntry(Other);
+	const TSharedPtr<FSpoutSenderEntry> O = AS::SenderEntry(Other);
 	bool bOtherRefused = true;
 	if (O)
 	{
@@ -1521,8 +1522,8 @@ bool FSpoutAsyncSendOneSource::RunTest(const FString&)
 		SpoutAsyncSendTestHooks::FailCreations = 1;
 		AS::Upload(Source.Get(), 2);
 		TestTrue(TEXT("the reopened name accepts a synchronous send"), AS::Send(Name, Source.Get()));
-		const TSharedPtr<FSpoutSharedSender> Again = AS::SenderEntry(Name);
-		TestTrue(TEXT("through the synchronous slot send"), Again.IsValid() && Again->SlotSend.IsValid() && !AS::Stream(Name).IsValid());
+		const TSharedPtr<FSpoutSenderEntry> Again = AS::SenderEntry(Name);
+		TestTrue(TEXT("through the synchronous slot send"), Again.IsValid() && SpoutTest::RenderState(*Again).SlotSend.IsValid() && !AS::Stream(Name).IsValid());
 		AS::FReceiver R;
 		TestTrue(TEXT("and its image arrives exactly"), R.ReceiveExact(Name, Source.Get()));
 		R.Close(Name);
@@ -1554,8 +1555,8 @@ bool FSpoutAsyncSendBetaDrain::RunTest(const FString&)
 		B.Call(Name);
 	}
 	TestTrue(TEXT("the last image of a sequence arrives exactly"), B.ReceiveExact(Name, Source.Get()));
-	TSharedPtr<FSpoutSharedSender> S = AS::SenderEntry(Name);
-	TSharedPtr<FSpoutSharedSender> RxE = AS::ReceiverEntry(Name);
+	TSharedPtr<FSpoutSenderEntry> S = AS::SenderEntry(Name);
+	TSharedPtr<FSpoutReceiverEntry> RxE = AS::ReceiverEntry(Name);
 	const int64 PublishedBefore = AS::Stats(Name).Published();
 	const int64 RxMissesBefore = RxE ? int64(RxE->FrameSync.GetFailedAcquireCount()) : 0;
 
@@ -1619,8 +1620,8 @@ bool FSpoutAsyncSendBetaLateCopy::RunTest(const FString&)
 	AS::Send(Name, Source.Get());
 	AS::FBetaReceiver B;
 	if (!TestTrue(TEXT("the first image arrives through Async Receive"), B.ReceiveExact(Name, Source.Get()) && B.IsAsync(Name))) { B.Close(Name); AS::CloseSender(Name); return false; }
-	TSharedPtr<FSpoutSharedSender> S = AS::SenderEntry(Name);
-	TSharedPtr<FSpoutSharedSender> RxE = AS::ReceiverEntry(Name);
+	TSharedPtr<FSpoutSenderEntry> S = AS::SenderEntry(Name);
+	TSharedPtr<FSpoutReceiverEntry> RxE = AS::ReceiverEntry(Name);
 	const int64 Baseline = S ? int64(S->FrameSync.GetFailedAcquireCount()) - AS::Stats(Name).FailedAttempts : -1;
 
 	// 1. The receiver's next copy is not finished before 400 ms; it keeps the sender's access until the copy is proven.

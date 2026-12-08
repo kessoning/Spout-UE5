@@ -5,7 +5,7 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
 #include "SpoutModule.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutSession.h"
 #include "Async/Async.h"
 #include "Misc/FileHelper.h"
@@ -162,7 +162,7 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 		USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
 		USpoutBPFunctionLibrary::CloseSender(Name);
 		FlushRenderingCommands();
-		TestFalse(TEXT("sender stays absent after close"), FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender).IsValid());
+		TestFalse(TEXT("sender stays absent after close"), FSpoutStreamRegistry::Get().FindSender(Name).IsValid());
 	}
 	Path->Set(PreviousPath, ECVF_SetByCode);
 	Path->ClearFlags(ECVF_SetByMask);
@@ -333,7 +333,7 @@ bool FSpoutP0Layouts::RunTest(const FString&)
 	UMaterialInstanceDynamic* Material = nullptr; UTexture2D* Texture = nullptr;
 	USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
 	FlushRenderingCommands();
-	TSharedPtr<FSpoutSharedSender> Receiver = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
+	TSharedPtr<FSpoutReceiverEntry> Receiver = FSpoutStreamRegistry::Get().FindReceiver(Name);
 	TestTrue(TEXT("native size mismatch refused before installation"), Receiver && !Receiver->SharedTexture);
 	Foreign.UpdateSender(Utf8.Get(), 32, 16, Handle, DXGI_FORMAT_R8G8B8A8_UNORM);
 	USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);

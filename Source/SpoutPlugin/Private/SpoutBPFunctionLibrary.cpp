@@ -23,7 +23,7 @@
 #include "SpoutReceiverOwnership.h"
 #include "SpoutSender.h"
 #include "SpoutSenderExtras.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutSession.h"
 #include "SpoutSubsystem.h"
 #include "SpoutTextureUtils.h"
@@ -73,7 +73,7 @@ namespace
 		virtual void ReleaseNativeResources() override
 		{
 			FSpoutSender::ReleaseNativeResources();
-			FSpoutSenderRegistry::Get().Clear();
+			FSpoutStreamRegistry::Get().Clear();
 		}
 
 		virtual void ReleaseManagedObjects() override
@@ -640,7 +640,7 @@ FSpoutStreamStatus USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName SpoutName
 {
 	if (!ensureMsgf(IsInGameThread(), TEXT("Spout API requires the game thread."))) return {};
 	FSpoutStreamStatus Result = FSpoutSession::Get().GetStreamStatus(SpoutName, Type);
-	if (const auto Entry = FSpoutSenderRegistry::Get().Find(SpoutName, Type))
+	if (const auto Entry = FSpoutStreamRegistry::Get().Find(SpoutName, Type))
 	{
 		Entry->FrameSync.GetStatus(Result.FramesSubmitted, Result.AccessMisses);
 		Result.bHasFrame = Result.FramesSubmitted > 0;
@@ -648,14 +648,15 @@ FSpoutStreamStatus USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName SpoutName
 		Result.LastNativeError = Entry->LastNativeError.load();
 		if (Type == ESpoutType::Receiver)
 		{
+			FSpoutReceiverEntry& Receiver = static_cast<FSpoutReceiverEntry&>(*Entry);
 			// The request is the session's (game thread); the effective path is what the render thread last used.
 			// A requested mode is never reported as effective on its own: until the worker runs, it is synchronous.
-			const bool bRequested = Entry->bReceiveModeEstablished && Entry->bAsyncReceiveRequested;
+			const bool bRequested = Receiver.Game().bReceiveModeEstablished && Receiver.Game().bAsyncReceiveRequested;
 			Result.RequestedReceiveMode = bRequested ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
-			Result.EffectiveReceiveMode = Entry->bAsyncReceiveActive.load() ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
-			Result.ReceiveModeNote = bRequested ? Entry->GetAsyncReceiveNote() : FString();
+			Result.EffectiveReceiveMode = Receiver.bAsyncReceiveActive.load() ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
+			Result.ReceiveModeNote = bRequested ? Receiver.GetAsyncReceiveNote() : FString();
 			// Frames delivered by Async Receive count as received copies too (FrameSync counts the synchronous ones).
-			Result.FramesSubmitted += Entry->AsyncDeliveredFrames.load();
+			Result.FramesSubmitted += Receiver.AsyncDeliveredFrames.load();
 			Result.bHasFrame = Result.FramesSubmitted > 0;
 		}
 	}

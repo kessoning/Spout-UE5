@@ -11,7 +11,7 @@
 #include "SpoutD3DContext.h"
 #include "SpoutFrameSync.h"
 #include "SpoutModule.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "Containers/StringConv.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -221,8 +221,8 @@ bool FSpoutRestartPixels::RunTest(const FString&)
 		USpoutBPFunctionLibrary::CloseSender(Name);
 		FlushRenderingCommands();
 		TestNull(TEXT("close clears the caller's texture handle"), Texture);
-		TestFalse(TEXT("sender entry is gone after close"), FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender).IsValid());
-		TestFalse(TEXT("receiver entry is gone after close"), FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver).IsValid());
+		TestFalse(TEXT("sender entry is gone after close"), FSpoutStreamRegistry::Get().FindSender(Name).IsValid());
+		TestFalse(TEXT("receiver entry is gone after close"), FSpoutStreamRegistry::Get().FindReceiver(Name).IsValid());
 		TestEqual(*FString::Printf(TEXT("cycle %d close pooled both backends"), Cycle), NumPooledSpoutSdkFrameSyncBackends(), 2);
 	}
 

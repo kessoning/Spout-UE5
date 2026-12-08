@@ -31,7 +31,7 @@
 #include "SpoutReceiverExtras.h"
 #include "SpoutReceiverOwnership.h"
 #include "SpoutRHIState.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutGpu.h"
 #include "SpoutSession.h"
 #include "SpoutSubsystem.h"
@@ -96,18 +96,18 @@ namespace
 	 * at the frame's size and format, then decoded from into the received texture. Render thread.
 	 * Null when the size is out of limits or the retained-memory budget has no room (logged, throttled).
 	 */
-	FRHITexture* EnsureDecodeSource(FSpoutSharedSender& Receiver, uint32 Width, uint32 Height, EPixelFormat Format, FRHICommandListImmediate& RHICmdList)
+	FRHITexture* EnsureDecodeSource(FSpoutReceiverEntry& Receiver, uint32 Width, uint32 Height, EPixelFormat Format, FRHICommandListImmediate& RHICmdList)
 	{
 		check(IsInRenderingThread());
-		if (Receiver.DecodeSource)
+		if (Receiver.Render().DecodeSource)
 		{
-			const FRHITextureDesc& Desc = Receiver.DecodeSource->GetDesc();
+			const FRHITextureDesc& Desc = Receiver.Render().DecodeSource->GetDesc();
 			if (Desc.Extent.X == static_cast<int32>(Width) && Desc.Extent.Y == static_cast<int32>(Height) && Desc.Format == Format)
 			{
-				return Receiver.DecodeSource.GetReference();
+				return Receiver.Render().DecodeSource.GetReference();
 			}
-			Receiver.DecodeSource.SafeRelease();
-			Receiver.DecodeSourceReservation.Reset();
+			Receiver.Render().DecodeSource.SafeRelease();
+			Receiver.Render().DecodeSourceReservation.Reset();
 		}
 		int64 Bytes = 0;
 		if (!SpoutLimits::FrameBytes(Width, Height, Format, Bytes)) return nullptr;
@@ -126,9 +126,9 @@ namespace
 		FTextureRHIRef Texture = SpoutEngineCompat::CreateTexture(RHICmdList, Desc);
 		if (!Texture) return nullptr;
 		RHICmdList.Transition(FRHITransitionInfo(Texture, ERHIAccess::RTV, ERHIAccess::SRVMask));
-		Receiver.DecodeSource = Texture;
-		Receiver.DecodeSourceReservation = Reservation;
-		return Receiver.DecodeSource.GetReference();
+		Receiver.Render().DecodeSource = Texture;
+		Receiver.Render().DecodeSourceReservation = Reservation;
+		return Receiver.Render().DecodeSource.GetReference();
 	}
 
 	static TAutoConsoleVariable<int32> CVarSpoutGPUReceiver(
@@ -163,7 +163,7 @@ namespace
 		return SenderNames->GetSenderInfo(Utf8Name, OutWidth, OutHeight, OutHandle, OutFormat);
 	}
 
-	bool UpdateSharedReceiverTexture(FSpoutSharedSender& Receiver, unsigned int Width, unsigned int Height, HANDLE SharedHandle, DXGI_FORMAT Format)
+	bool UpdateSharedReceiverTexture(FSpoutReceiverEntry& Receiver, unsigned int Width, unsigned int Height, HANDLE SharedHandle, DXGI_FORMAT Format)
 	{
 		check(IsInRenderingThread());
 		FSpoutScopeLock ReceiverLock(&Receiver.ResourceMutex);
@@ -241,16 +241,16 @@ namespace
 		Receiver.SharedHandle = SharedHandle;
 		// A new sender identity is a new generation: the asynchronous receive of the old one ends
 		// here, its worker stopped, before anything of the new one is installed.
-		Receiver.Async.Reset();
+		Receiver.Render().Async.Reset();
 		// Likewise the shared-slot receive of the old identity: retired with its outstanding GPU work, not dropped.
-		Receiver.SlotReceive.Reset();
+		Receiver.Render().SlotReceive.Reset();
 		// SharedTexture is owned by this receiver; the sender owns the underlying resource.
 		Receiver.SharedTexture = MoveTemp(NewSharedTexture);
 		// Invalidate caches tied to previous geometry/handle.
 		Receiver.StagingTexture.Reset();
 		Receiver.StagingReservation.Reset();
-		Receiver.ReceivedFrame.SafeRelease();
-		Receiver.DestinationDeliveries.Empty();
+		Receiver.Render().ReceivedFrame.SafeRelease();
+		Receiver.Render().DestinationDeliveries.Empty();
 		Receiver.NativeReservation.Reset();
 		Receiver.FrameSync.RequestCurrentFrame();
 
@@ -258,7 +258,7 @@ namespace
 	}
 
 	// CPU path: return shared + staging (creating/resizing the staging texture on demand).
-	bool GetSharedAndStaging(FSpoutSharedSender& Receiver, ComPtr<ID3D11Texture2D>& OutShared, ComPtr<ID3D11Texture2D>& OutStaging, uint32& OutWidth, uint32& OutHeight)
+	bool GetSharedAndStaging(FSpoutReceiverEntry& Receiver, ComPtr<ID3D11Texture2D>& OutShared, ComPtr<ID3D11Texture2D>& OutStaging, uint32& OutWidth, uint32& OutHeight)
 	{
 		FSpoutScopeLock ReceiverLock(&Receiver.ResourceMutex);
 		if (!Receiver.SharedTexture)
@@ -339,22 +339,22 @@ namespace
 
 #if SPOUT_WITH_INSTRUMENT
 	/** Measurement builds: starts one receive row. */
-	void BeginReceiveRecord(SpoutInstrument::FRecord& Rec, FSpoutSharedSender& Receiver, TCHAR Kind)
+	void BeginReceiveRecord(SpoutInstrument::FRecord& Rec, FSpoutReceiverEntry& Receiver, TCHAR Kind)
 	{
 		if (Receiver.InstrumentId < 0) Receiver.InstrumentId = SpoutInstrument::RegisterStream(Receiver.Name, TEXT("R"));
 		Rec.Kind = Kind;
 		Rec.Stream = Receiver.InstrumentId;
 		Rec.FrameRT = GFrameCounterRenderThread;
 		Rec.Pending = Receiver.FrameSync.HasPendingFrame() ? 1 : 0;
-		Rec.ReceivedBefore = Receiver.ReceivedFrameNumber;
+		Rec.ReceivedBefore = Receiver.Render().ReceivedFrameNumber;
 		Rec.TDetect = SpoutInstrument::Now();
 	}
 
 	/** Measurement builds: what the call left for the downstream deliveries, then the row is queued. */
-	void FinishReceiveRecord(SpoutInstrument::FRecord& Rec, const FSpoutSharedSender& Receiver)
+	void FinishReceiveRecord(SpoutInstrument::FRecord& Rec, const FSpoutReceiverEntry& Receiver)
 	{
 		const FSpoutFrameSync::FNotificationStats Stats = Receiver.FrameSync.GetNotificationStats();
-		Rec.ReceivedAfter = Receiver.ReceivedFrameNumber;
+		Rec.ReceivedAfter = Receiver.Render().ReceivedFrameNumber;
 		Rec.FrameRequests = Stats.CurrentFrameRequests;
 		Rec.SyncOpens = Stats.Opens;
 		SpoutInstrument::Push(Rec);
@@ -378,43 +378,43 @@ namespace
 	 * receiver, so a session that asked for Async Receive steps aside meanwhile: no worker is kept, the stream uses
 	 * the CPU path, and the note says why. At 1 again, the next call starts a worker.
 	 */
-	bool ReceiveOnRenderThread_Async(FSpoutSharedSender& Receiver, bool bAsyncRequested, bool bGPUPath, FRHITexture* Destination, EPixelFormat PixelFormat, bool bDecodeSrgb, FRHICommandListImmediate& RHICmdList)
+	bool ReceiveOnRenderThread_Async(FSpoutReceiverEntry& Receiver, bool bAsyncRequested, bool bGPUPath, FRHITexture* Destination, EPixelFormat PixelFormat, bool bDecodeSrgb, FRHICommandListImmediate& RHICmdList)
 	{
 		check(IsInRenderingThread());
 		if (bAsyncRequested && !bGPUPath)
 		{
-			if (!Receiver.bAsyncDeferredToCpuPath)
+			if (!Receiver.Render().bAsyncDeferredToCpuPath)
 			{
-				Receiver.bAsyncDeferredToCpuPath = true;
-				if (Receiver.Async && Receiver.Async->HasFailed())
+				Receiver.Render().bAsyncDeferredToCpuPath = true;
+				if (Receiver.Render().Async && Receiver.Render().Async->HasFailed())
 				{
 					// The worker failed before the setting changed: say so before it is let go below.
 					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': Async Receive stopped (%s); the stream uses the synchronous path."),
-						*Receiver.Name.ToString(), *Receiver.Async->GetFailure());
+						*Receiver.Name.ToString(), *Receiver.Render().Async->GetFailure());
 				}
 				// A refusal or a failure recorded before is looked at again once the setting is back at 1, so that the
 				// note then gives the reason that holds at that time, not this one.
-				Receiver.AsyncRefusedFor = FSpoutAsyncStream::FIdentity();
+				Receiver.Render().AsyncRefusedFor = FSpoutAsyncStream::FIdentity();
 				Receiver.SetAsyncReceiveNote(TEXT("Async Receive is not used while r.Spout.GPUReceiver is 0: the stream uses the CPU readback path."));
 				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': r.Spout.GPUReceiver is 0, so this Async Receive session uses the CPU readback path until it is 1 again."),
 					*Receiver.Name.ToString());
 			}
 			bAsyncRequested = false;
 		}
-		else if (bAsyncRequested && Receiver.bAsyncDeferredToCpuPath)
+		else if (bAsyncRequested && Receiver.Render().bAsyncDeferredToCpuPath)
 		{
 			// Back from the CPU path. The identity is tried again (below): a new worker clears the note, and a refusal
 			// (an unsupported format, an unavailable device) logs and records its own reason.
-			Receiver.bAsyncDeferredToCpuPath = false;
+			Receiver.Render().bAsyncDeferredToCpuPath = false;
 		}
 		if (!bAsyncRequested)
 		{
-			if (Receiver.Async)
+			if (Receiver.Render().Async)
 			{
 				// Reached while r.Spout.GPUReceiver is 0 (above); otherwise not reachable while the mode is fixed per
 				// entry, and kept so that an entry that is not asking can never keep a worker. Back to the synchronous
 				// path, from the current image.
-				Receiver.Async.Reset();
+				Receiver.Render().Async.Reset();
 				Receiver.FrameSync.RequestCurrentFrame();
 			}
 			Receiver.bAsyncReceiveActive.store(false);
@@ -428,22 +428,22 @@ namespace
 			Identity.Height = Receiver.Height;
 			Identity.Format = Receiver.SharedFormat;
 		}
-		if (Receiver.Async && (Receiver.Async->HasFailed() || Receiver.Async->GetIdentity() != Identity || Receiver.Async->DecodesSrgb() != bDecodeSrgb))
+		if (Receiver.Render().Async && (Receiver.Render().Async->HasFailed() || Receiver.Render().Async->GetIdentity() != Identity || Receiver.Render().Async->DecodesSrgb() != bDecodeSrgb))
 		{
-			if (Receiver.Async->HasFailed())
+			if (Receiver.Render().Async->HasFailed())
 			{
 				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': Async Receive stopped (%s); the stream uses the synchronous path."),
-					*Receiver.Name.ToString(), *Receiver.Async->GetFailure());
-				Receiver.SetAsyncReceiveNote(FString::Printf(TEXT("Async Receive stopped: %s"), *Receiver.Async->GetFailure()));
-				Receiver.AsyncRefusedFor = Identity;
+					*Receiver.Name.ToString(), *Receiver.Render().Async->GetFailure());
+				Receiver.SetAsyncReceiveNote(FString::Printf(TEXT("Async Receive stopped: %s"), *Receiver.Render().Async->GetFailure()));
+				Receiver.Render().AsyncRefusedFor = Identity;
 			}
-			Receiver.Async.Reset();
+			Receiver.Render().Async.Reset();
 			Receiver.bAsyncReceiveActive.store(false);
 			Receiver.FrameSync.RequestCurrentFrame();
 		}
-		if (!Receiver.Async)
+		if (!Receiver.Render().Async)
 		{
-			if (Receiver.AsyncRefusedFor == Identity)
+			if (Receiver.Render().AsyncRefusedFor == Identity)
 			{
 				return false; // refused once for this identity: no retry on every frame, the reason is already recorded
 			}
@@ -454,10 +454,10 @@ namespace
 				MeasurementStream = Receiver.InstrumentId;
 			)
 			FString Why;
-			Receiver.Async = FSpoutAsyncStream::Create(Receiver.Name, MeasurementStream, Receiver.FrameSync, Identity, PixelFormat, bDecodeSrgb, Why);
-			if (!Receiver.Async)
+			Receiver.Render().Async = FSpoutAsyncStream::Create(Receiver.Name, MeasurementStream, Receiver.FrameSync, Identity, PixelFormat, bDecodeSrgb, Why);
+			if (!Receiver.Render().Async)
 			{
-				Receiver.AsyncRefusedFor = Identity;
+				Receiver.Render().AsyncRefusedFor = Identity;
 				Receiver.bAsyncReceiveActive.store(false);
 				Receiver.SetAsyncReceiveNote(FString::Printf(TEXT("Async Receive is not available for this sender: %s."), *Why));
 				// Async Receive takes every format the receiver can open, so a format refusal is already reported by the
@@ -476,12 +476,12 @@ namespace
 			}
 			Receiver.SetAsyncReceiveNote(FString());
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': Async Receive started (worker generation %llu)."),
-				*Receiver.Name.ToString(), Receiver.Async->GetGeneration());
+				*Receiver.Name.ToString(), Receiver.Render().Async->GetGeneration());
 		}
 		Receiver.bAsyncReceiveActive.store(true);
-		if (Receiver.Async->ConsumeOnRenderThread(RHICmdList, Destination, Receiver.ReceivedFrameNumber))
+		if (Receiver.Render().Async->ConsumeOnRenderThread(RHICmdList, Destination, Receiver.Render().ReceivedFrameNumber))
 		{
-			++Receiver.ReceivedFrameNumber;
+			++Receiver.Render().ReceivedFrameNumber;
 			Receiver.AsyncDeliveredFrames.fetch_add(1); // the status's count only
 		}
 		return true;
@@ -503,7 +503,7 @@ namespace
 	 * targets from the delivered frame with RHI copies.
 	 */
 	void ReceiveOnRenderThread_SharedSlot(
-		TSharedPtr<FSpoutSharedSender> Receiver,
+		TSharedPtr<FSpoutReceiverEntry> Receiver,
 		TRefCountPtr<FRHITexture> DestTextureRHI,
 		FRHICommandListImmediate& RHICmdList,
 		bool bDecodeSrgb,
@@ -527,31 +527,31 @@ namespace
 			Identity.Height = Receiver->Height;
 			Identity.Format = Receiver->SharedFormat;
 		}
-		if (Receiver->SlotReceive && (Receiver->SlotReceive->GetIdentity() != Identity || Receiver->SlotReceive->IsShaderReadable() != bDecodeSrgb))
+		if (Receiver->Render().SlotReceive && (Receiver->Render().SlotReceive->GetIdentity() != Identity || Receiver->Render().SlotReceive->IsShaderReadable() != bDecodeSrgb))
 		{
 			// Retired with its outstanding work, never dropped.
-			Receiver->SlotReceive.Reset();
+			Receiver->Render().SlotReceive.Reset();
 		}
-		if (!Receiver->SlotReceive)
+		if (!Receiver->Render().SlotReceive)
 		{
-			if (Receiver->SlotReceiveRefusedFor == Identity)
+			if (Receiver->Render().SlotReceiveRefusedFor == Identity)
 			{
 				return;
 			}
 			FString Why;
 			// The slots hold the frame as the sender published it; a decoding session reads them in a shader.
-			Receiver->SlotReceive = FSpoutSlotReceive::Create(Receiver->Name, Identity, StreamPixelFormat, bDecodeSrgb, Why);
-			if (!Receiver->SlotReceive)
+			Receiver->Render().SlotReceive = FSpoutSlotReceive::Create(Receiver->Name, Identity, StreamPixelFormat, bDecodeSrgb, Why);
+			if (!Receiver->Render().SlotReceive)
 			{
-				Receiver->SlotReceiveRefusedFor = Identity;
+				Receiver->Render().SlotReceiveRefusedFor = Identity;
 				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the shared-slot receive could not start for this sender identity (%s). Nothing is received until the sender's size, format or handle changes."),
 					*Receiver->Name.ToString(), *Why);
 				return;
 			}
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': receiving through the shared-slot path (%ux%u, generation %llu)."),
-				*Receiver->Name.ToString(), Identity.Width, Identity.Height, Receiver->SlotReceive->GetGeneration());
+				*Receiver->Name.ToString(), Identity.Width, Identity.Height, Receiver->Render().SlotReceive->GetGeneration());
 		}
-		FSpoutSlotReceive& Slots = *Receiver->SlotReceive;
+		FSpoutSlotReceive& Slots = *Receiver->Render().SlotReceive;
 		if (Slots.HasFailed())
 		{
 			// Stopped for this identity (logged once when it stopped). Its objects are retired when the identity changes.
@@ -629,7 +629,7 @@ namespace
 						SPOUT_INSTRUMENT(if (bInstrument) { Rec.Completed = 1; Rec.Delivered = bDelivered ? 1 : 0; Rec.ReadValue = static_cast<int64>(Slots.GetInstrumentReadValue()); Rec.WrittenValue = static_cast<int64>(WrittenValue); })
 						if (bDelivered)
 						{
-							++Receiver->ReceivedFrameNumber;
+							++Receiver->Render().ReceivedFrameNumber;
 							++Receiver->SlotTransfers;
 						}
 					}
@@ -655,7 +655,7 @@ namespace
 	// RHIUpdateTexture2D straight from the mapped pointer (no intermediate TArray copy),
 	// defer Unmap until after the update returns.
 	void ReceiveOnRenderThread_CPU(
-		TSharedPtr<FSpoutSharedSender> Receiver,
+		TSharedPtr<FSpoutReceiverEntry> Receiver,
 		TRefCountPtr<FRHITexture> DestTextureRHI,
 		FRHICommandListImmediate& RHICmdList,
 		bool& bUploaded)
@@ -789,7 +789,7 @@ namespace
 			SPOUT_INSTRUMENT(if (bInstrument) { Rec.Completed = 1; Rec.Delivered = bDelivered ? 1 : 0; })
 			if (bDelivered)
 			{
-				++Receiver->ReceivedFrameNumber;
+				++Receiver->Render().ReceivedFrameNumber;
 			}
 		}
 		else
@@ -990,10 +990,10 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 		}
 		return Refuse(ESpoutReceiveResult::Busy);
 	}
-	TSharedPtr<FSpoutSharedSender> Receiver;
+	TSharedPtr<FSpoutReceiverEntry> Receiver;
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_ReceiveFindOrAddEntry);
-		Receiver = FSpoutSenderRegistry::Get().FindOrAdd(SpoutName, ESpoutType::Receiver);
+		Receiver = FSpoutStreamRegistry::Get().FindOrAddReceiver(SpoutName);
 	}
 	if (!Receiver || !Receiver->HasValidName()) return Refuse(ESpoutReceiveResult::InvalidName);
 
@@ -1001,9 +1001,9 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	// is refused here, before any reservation, output, material or queued work is touched, so the session and every
 	// other consumer stay exactly as they were. It is neither switched behind them nor reopened, and a conflicting
 	// caller does not win by calling last or more often.
-	if (Receiver->bReceiveModeEstablished && Receiver->bAsyncReceiveRequested != bAsyncReceive)
+	if (Receiver->Game().bReceiveModeEstablished && Receiver->Game().bAsyncReceiveRequested != bAsyncReceive)
 	{
-		if (Receiver->ReceiveModeLogThrottle.ShouldLog())
+		if (Receiver->Game().ReceiveModeLogThrottle.ShouldLog())
 		{
 			UE_LOG(LogSpoutPlugin, Warning,
 				TEXT("Spout receiver '%s': refused a receive asking for %s, because the open receiver for this name uses %s. ")
@@ -1011,7 +1011,7 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 				TEXT("Use the same Async Receive setting for every consumer of the name, or Close Receiver and receive again to change it."),
 				*SpoutName.ToString(),
 				bAsyncReceive ? TEXT("Async Receive") : TEXT("the synchronous receive"),
-				Receiver->bAsyncReceiveRequested ? TEXT("Async Receive") : TEXT("the synchronous receive"));
+				Receiver->Game().bAsyncReceiveRequested ? TEXT("Async Receive") : TEXT("the synchronous receive"));
 		}
 		return Refuse(ESpoutReceiveResult::ModeConflict);
 	}
@@ -1021,11 +1021,11 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	// the session never alternates between a decoded and an undecoded texture. Requests that resolve the same way (Auto
 	// and Linear on a 10-bit sender) are compatible. When the established request cannot be applied to the sender's new
 	// format, the session takes this request's.
-	bool bEstablishColorSpace = !Receiver->bColorSpaceEstablished;
-	if (Receiver->bColorSpaceEstablished && Receiver->EstablishedColorSpace != ColorSpace)
+	bool bEstablishColorSpace = !Receiver->Game().bColorSpaceEstablished;
+	if (Receiver->Game().bColorSpaceEstablished && Receiver->Game().EstablishedColorSpace != ColorSpace)
 	{
 		SpoutFormatPolicy::FReceiveInterpretation Established;
-		if (SpoutFormatPolicy::ResolveReceiverInterpretation(ReceiverFormat, Receiver->EstablishedColorSpace, Established) == SpoutFormatPolicy::EColorSpaceResult::Ok)
+		if (SpoutFormatPolicy::ResolveReceiverInterpretation(ReceiverFormat, Receiver->Game().EstablishedColorSpace, Established) == SpoutFormatPolicy::EColorSpaceResult::Ok)
 		{
 			if (Established != Interpretation)
 			{
@@ -1034,7 +1034,7 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 					UE_LOG(LogSpoutPlugin, Warning,
 						TEXT("Spout receiver '%s': refused a receive asking for Color Space %s, because the open receiver for this name uses %s, which reads %s differently. ")
 						TEXT("Every consumer of one Spout name shares one received texture. Use the same Color Space for every consumer of the name, or Close Receiver and receive again to change it."),
-						*SpoutName.ToString(), SpoutFormatPolicy::ToString(ColorSpace), SpoutFormatPolicy::ToString(Receiver->EstablishedColorSpace),
+						*SpoutName.ToString(), SpoutFormatPolicy::ToString(ColorSpace), SpoutFormatPolicy::ToString(Receiver->Game().EstablishedColorSpace),
 						*SpoutFormatPolicy::DescribeDxgiFormat(static_cast<uint32>(Format)));
 				}
 				return Refuse(ESpoutReceiveResult::ColorConflict);
@@ -1048,14 +1048,14 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 
 	// One session has one alpha option, the one its first accepted receive asked for: every consumer of the name shares
 	// one received texture, whose alpha the option rewrites.
-	if (Receiver->bAlphaEstablished && Receiver->EstablishedAlpha != Alpha)
+	if (Receiver->Game().bAlphaEstablished && Receiver->Game().EstablishedAlpha != Alpha)
 	{
 		if (Receiver->FormatLogThrottle.ShouldLog())
 		{
 			UE_LOG(LogSpoutPlugin, Warning,
 				TEXT("Spout receiver '%s': refused a receive asking for Alpha %s, because the open receiver for this name uses %s. ")
 				TEXT("Every consumer of one Spout name shares one received texture. Use the same Alpha for every consumer of the name, or Close Receiver and receive again to change it."),
-				*SpoutName.ToString(), *UEnum::GetDisplayValueAsText(Alpha).ToString(), *UEnum::GetDisplayValueAsText(Receiver->EstablishedAlpha).ToString());
+				*SpoutName.ToString(), *UEnum::GetDisplayValueAsText(Alpha).ToString(), *UEnum::GetDisplayValueAsText(Receiver->Game().EstablishedAlpha).ToString());
 		}
 		return Refuse(ESpoutReceiveResult::AlphaConflict);
 	}
@@ -1068,22 +1068,22 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	const FName ParamName = TextureParameterName.IsNone() ? FName("SpoutTexture") : TextureParameterName;
 	if ((OutMat || InputMaterial) && !Ownership.HasMaterialBinding(SpoutName, OutMat, ParamName)
 		&& Ownership.NumMaterialBindings(SpoutName) >= SpoutLimits::MaxConsumers()) return Refuse(ESpoutReceiveResult::ConsumerLimit);
-	for (auto It = Receiver->OutputReservations.CreateIterator(); It; ++It)
+	for (auto It = Receiver->Game().OutputReservations.CreateIterator(); It; ++It)
 		if (!It.Key().IsValid()) It.RemoveCurrent();
-	for (auto It = Receiver->OutputTargetUsers.CreateIterator(); It; ++It)
+	for (auto It = Receiver->Game().OutputTargetUsers.CreateIterator(); It; ++It)
 		if (!It.Key().IsValid()) It.RemoveCurrent();
 	TSharedPtr<FSpoutResourceReservation, ESPMode::ThreadSafe> PreviousOutputReservation;
 	if (OptionalOutputRenderTarget && OptionalOutputRenderTarget->GetFormat() == PixelFormat && !OptionalOutputRenderTarget->bAutoGenerateMips)
 	{
 		const TWeakObjectPtr<UObject> Key(OptionalOutputRenderTarget);
-		auto* Existing = Receiver->OutputReservations.Find(Key);
-		if (!Existing && Receiver->OutputReservations.Num() >= SpoutLimits::MaxConsumers()) return Refuse(ESpoutReceiveResult::ConsumerLimit);
+		auto* Existing = Receiver->Game().OutputReservations.Find(Key);
+		if (!Existing && Receiver->Game().OutputReservations.Num() >= SpoutLimits::MaxConsumers()) return Refuse(ESpoutReceiveResult::ConsumerLimit);
 		if (!Existing || (*Existing)->GetBytes() != FrameBytes * 2)
 		{
 			const auto Reservation = FSpoutResourceReservation::TryReserve(FrameBytes * 2);
 			if (!Reservation) return Refuse(ESpoutReceiveResult::ConsumerLimit);
 			if (Existing) PreviousOutputReservation = *Existing;
-			Receiver->OutputReservations.Add(Key, Reservation);
+			Receiver->Game().OutputReservations.Add(Key, Reservation);
 		}
 	}
 	UTexture2D* ReceivedTexture = Ownership.FindTexture(SpoutName);
@@ -1168,10 +1168,10 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	const TWeakObjectPtr<UObject> OutputIdentity(OptionalOutputRenderTarget);
 	// The call is accepted. The first accepted call of this entry fixes the session's receive mode; every command
 	// of the entry then carries the same value, so the render thread never sees the mode change within a session.
-	if (!Receiver->bReceiveModeEstablished)
+	if (!Receiver->Game().bReceiveModeEstablished)
 	{
-		Receiver->bReceiveModeEstablished = true;
-		Receiver->bAsyncReceiveRequested = bAsyncReceive;
+		Receiver->Game().bReceiveModeEstablished = true;
+		Receiver->Game().bAsyncReceiveRequested = bAsyncReceive;
 		if (bAsyncReceive)
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': opened with Async Receive requested. It stays in this mode until Close Receiver."), *SpoutName.ToString());
@@ -1179,26 +1179,26 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 	}
 	if (bEstablishColorSpace)
 	{
-		Receiver->bColorSpaceEstablished = true;
-		Receiver->EstablishedColorSpace = ColorSpace;
+		Receiver->Game().bColorSpaceEstablished = true;
+		Receiver->Game().EstablishedColorSpace = ColorSpace;
 		if (bDecodeSrgb)
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': Color Space sRGB on a 10-bit sender (%s): each frame is decoded into a linear 16-bit float texture."),
 				*SpoutName.ToString(), *SpoutFormatPolicy::DescribeDxgiFormat(static_cast<uint32>(Format)));
 		}
 	}
-	if (!Receiver->bAlphaEstablished)
+	if (!Receiver->Game().bAlphaEstablished)
 	{
-		Receiver->bAlphaEstablished = true;
-		Receiver->EstablishedAlpha = Alpha;
+		Receiver->Game().bAlphaEstablished = true;
+		Receiver->Game().EstablishedAlpha = Alpha;
 		if (Alpha != ESpoutReceiveAlpha::Use)
 		{
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout receiver '%s': Alpha %s; each new frame's alpha is rewritten in the received texture."),
 				*SpoutName.ToString(), *UEnum::GetDisplayValueAsText(Alpha).ToString());
 		}
 	}
-	const ESpoutReceiveAlpha SessionAlpha = Receiver->EstablishedAlpha;
-	const bool bAsyncRequested = Receiver->bAsyncReceiveRequested;
+	const ESpoutReceiveAlpha SessionAlpha = Receiver->Game().EstablishedAlpha;
+	const bool bAsyncRequested = Receiver->Game().bAsyncReceiveRequested;
 	// Accepted: record who uses the session (and the compatible output target), only now, so a refused call never
 	// keeps a session from being released by the placeable actors.
 	{
@@ -1206,13 +1206,13 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 		if (ManagedConsumer)
 		{
 			const FObjectKey ConsumerKey(ManagedConsumer);
-			Receiver->ManagedConsumers.Add(ConsumerKey);
-			if (bOutputUsed) Receiver->OutputTargetUsers.FindOrAdd(OutputIdentity).Managed.Add(ConsumerKey);
+			Receiver->Game().ManagedConsumers.Add(ConsumerKey);
+			if (bOutputUsed) Receiver->Game().OutputTargetUsers.FindOrAdd(OutputIdentity).Managed.Add(ConsumerKey);
 		}
 		else
 		{
-			Receiver->bUnmanagedConsumer = true;
-			if (bOutputUsed) Receiver->OutputTargetUsers.FindOrAdd(OutputIdentity).bUnmanaged = true;
+			Receiver->Game().bUnmanagedConsumer = true;
+			if (bOutputUsed) Receiver->Game().OutputTargetUsers.FindOrAdd(OutputIdentity).bUnmanaged = true;
 		}
 	}
 	FSpoutSession::Get().MarkQueued(Token);
@@ -1246,16 +1246,16 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 			if (!IsCompatible(TargetRHI)) TargetRHI.SafeRelease();
 			if (!TextureRHI) return;
 			// Restore a recreated local resource even if the upstream sender is paused.
-			if (Receiver->ReceivedFrame && Receiver->ReceivedFrame != TextureRHI)
+			if (Receiver->Render().ReceivedFrame && Receiver->Render().ReceivedFrame != TextureRHI)
 			{
-				if (IsCompatible(Receiver->ReceivedFrame))
+				if (IsCompatible(Receiver->Render().ReceivedFrame))
 				{
-					CopyReceivedFrame(RHICmdList, Receiver->ReceivedFrame, TextureRHI);
-					Receiver->ReceivedFrame = TextureRHI;
+					CopyReceivedFrame(RHICmdList, Receiver->Render().ReceivedFrame, TextureRHI);
+					Receiver->Render().ReceivedFrame = TextureRHI;
 				}
-				else Receiver->ReceivedFrame.SafeRelease();
+				else Receiver->Render().ReceivedFrame.SafeRelease();
 			}
-			const uint64 PreviousFrame = Receiver->ReceivedFrameNumber;
+			const uint64 PreviousFrame = Receiver->Render().ReceivedFrameNumber;
 			bool bCpuUploaded = false;
 			// A decoding session (Color Space sRGB on a 10-bit sender): Async Receive and the shared-slot path decode from their
 			// slot in place of its copy; the CPU readback writes the frame into DecodeSource, decoded from below.
@@ -1276,7 +1276,7 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 					ReceiveOnRenderThread_CPU(Receiver, DecodeFrom ? DecodeFrom : TextureRHI.GetReference(), RHICmdList, bCpuUploaded);
 				}
 			}
-			if (DecodeFrom && PreviousFrame != Receiver->ReceivedFrameNumber)
+			if (DecodeFrom && PreviousFrame != Receiver->Render().ReceivedFrameNumber)
 			{
 				const SpoutRHIState::FCopyBracket TextureBracket = SpoutRHIState::GetCopyBracket(SpoutRHIState::EResourceRole::ReceiverTexture);
 				if (!SpoutColorDecode::DecodeSrgbToLinear(RHICmdList, DecodeFrom, ERHIAccess::Unknown, TextureRHI, TextureBracket.EntryBefore, TextureBracket.ExitAfter)
@@ -1285,7 +1285,7 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the sRGB decode pass could not be recorded for this frame."), *Receiver->Name.ToString());
 				}
 			}
-			if (SessionAlpha != ESpoutReceiveAlpha::Use && PreviousFrame != Receiver->ReceivedFrameNumber)
+			if (SessionAlpha != ESpoutReceiveAlpha::Use && PreviousFrame != Receiver->Render().ReceivedFrameNumber)
 			{
 				// Once per new frame, after every path above wrote it and before the output target copies it. Recorded
 				// behind the upload of the CPU readback, so it applies to the uploaded frame.
@@ -1298,20 +1298,20 @@ bool FSpoutReceiver::Receive(const FName SpoutName, UMaterialInterface* InputMat
 					UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout receiver '%s': the alpha pass could not be recorded for this frame."), *Receiver->Name.ToString());
 				}
 			}
-			if (PreviousFrame != Receiver->ReceivedFrameNumber) Receiver->ReceivedFrame = TextureRHI;
-			for (auto It = Receiver->DestinationDeliveries.CreateIterator(); It; ++It)
+			if (PreviousFrame != Receiver->Render().ReceivedFrameNumber) Receiver->Render().ReceivedFrame = TextureRHI;
+			for (auto It = Receiver->Render().DestinationDeliveries.CreateIterator(); It; ++It)
 			{
 				if (!It.Key().IsValid(false, true)) It.RemoveCurrent();
 			}
-			if (TargetRHI && Receiver->ReceivedFrame)
+			if (TargetRHI && Receiver->Render().ReceivedFrame)
 			{
-				auto& Delivery = Receiver->DestinationDeliveries.FindOrAdd(OutputIdentity);
-				if (Delivery.Frame != Receiver->ReceivedFrameNumber || Delivery.Resource != TargetRHI)
+				auto& Delivery = Receiver->Render().DestinationDeliveries.FindOrAdd(OutputIdentity);
+				if (Delivery.Frame != Receiver->Render().ReceivedFrameNumber || Delivery.Resource != TargetRHI)
 				{
 					// A decoded frame was written by the decode pass, not uploaded.
-					CopyReceivedFrame(RHICmdList, Receiver->ReceivedFrame, TargetRHI, bCpuUploaded && !DecodeFrom);
+					CopyReceivedFrame(RHICmdList, Receiver->Render().ReceivedFrame, TargetRHI, bCpuUploaded && !DecodeFrom);
 					Delivery.Resource = TargetRHI;
-					Delivery.Frame = Receiver->ReceivedFrameNumber;
+					Delivery.Frame = Receiver->Render().ReceivedFrameNumber;
 				}
 			}
 		});
@@ -1384,10 +1384,10 @@ void FSpoutReceiver::Close(const FName SpoutName)
 
 	// Registry is keyed by (Name, Type); scope removal to the Receiver entry only, leaving any
 	// Sender entry with the same FName untouched. Dropping the entry releases the opened shared
-	// DX11 texture, staging texture, and shared slots held by FSpoutSharedSender.
-	if (FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Receiver))
+	// DX11 texture, staging texture, and shared slots held by FSpoutReceiverEntry.
+	if (FSpoutStreamRegistry::Get().FindReceiver(SpoutName))
 	{
-		FSpoutSenderRegistry::Get().Remove(SpoutName, ESpoutType::Receiver);
+		FSpoutStreamRegistry::Get().Remove(SpoutName, ESpoutType::Receiver);
 		UE_LOG(LogSpoutPlugin, Log, TEXT("Closed Spout Receiver: %s"), *SpoutName.ToString());
 	}
 }
@@ -1396,22 +1396,22 @@ FSpoutReceiverSessionState FSpoutReceiver::GetSessionState(const FName SpoutName
 {
 	check(IsInGameThread());
 	FSpoutReceiverSessionState Info;
-	if (const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Receiver))
+	if (const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(SpoutName))
 	{
 		// Process-unique identity, assigned on first query; a reopened session is a new entry with a new identity.
 		static uint64 NextSessionId = 0;
-		if (Entry->ConsumerSessionId == 0) Entry->ConsumerSessionId = ++NextSessionId;
-		Info.SessionId = Entry->ConsumerSessionId;
-		Info.bIsManagedConsumer = Consumer && Entry->ManagedConsumers.Contains(FObjectKey(Consumer));
+		if (Entry->Game().ConsumerSessionId == 0) Entry->Game().ConsumerSessionId = ++NextSessionId;
+		Info.SessionId = Entry->Game().ConsumerSessionId;
+		Info.bIsManagedConsumer = Consumer && Entry->Game().ManagedConsumers.Contains(FObjectKey(Consumer));
 		Info.bExists = true;
-		Info.bReceiveModeEstablished = Entry->bReceiveModeEstablished;
-		Info.bAsyncReceive = Entry->bAsyncReceiveRequested;
-		Info.bColorSpaceEstablished = Entry->bColorSpaceEstablished;
-		Info.ColorSpace = Entry->EstablishedColorSpace;
-		Info.bAlphaEstablished = Entry->bAlphaEstablished;
-		Info.Alpha = Entry->EstablishedAlpha;
-		Info.ManagedConsumers = Entry->ManagedConsumers.Num();
-		Info.bUnmanagedConsumer = Entry->bUnmanagedConsumer;
+		Info.bReceiveModeEstablished = Entry->Game().bReceiveModeEstablished;
+		Info.bAsyncReceive = Entry->Game().bAsyncReceiveRequested;
+		Info.bColorSpaceEstablished = Entry->Game().bColorSpaceEstablished;
+		Info.ColorSpace = Entry->Game().EstablishedColorSpace;
+		Info.bAlphaEstablished = Entry->Game().bAlphaEstablished;
+		Info.Alpha = Entry->Game().EstablishedAlpha;
+		Info.ManagedConsumers = Entry->Game().ManagedConsumers.Num();
+		Info.bUnmanagedConsumer = Entry->Game().bUnmanagedConsumer;
 	}
 	return Info;
 }
@@ -1420,10 +1420,10 @@ void FSpoutReceiver::ReleaseManagedOutputTarget(const FName SpoutName, const UOb
 {
 	check(IsInGameThread());
 	if (!Consumer || !OutputTarget) return;
-	const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Receiver);
+	const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(SpoutName);
 	if (!Entry) return;
 	const TWeakObjectPtr<UObject> Key(OutputTarget);
-	FSpoutSharedSender::FOutputTargetUse* Use = Entry->OutputTargetUsers.Find(Key);
+	FSpoutReceiverEntry::FGameState::FOutputTargetUse* Use = Entry->Game().OutputTargetUsers.Find(Key);
 	if (!Use) return;
 	Use->Managed.Remove(FObjectKey(Consumer));
 	if (Use->Managed.Num() > 0 || Use->bUnmanaged)
@@ -1431,12 +1431,12 @@ void FSpoutReceiver::ReleaseManagedOutputTarget(const FName SpoutName, const UOb
 		// Another consumer still copies into this target; its reservation and delivery stay.
 		return;
 	}
-	Entry->OutputTargetUsers.Remove(Key);
-	Entry->OutputReservations.Remove(Key);
+	Entry->Game().OutputTargetUsers.Remove(Key);
+	Entry->Game().OutputReservations.Remove(Key);
 	// The delivery record is render-thread state; drop it in order after any queued receive for this entry.
 	ENQUEUE_RENDER_COMMAND(SpoutReleaseOutputTarget)([Entry, Key](FRHICommandListImmediate&)
 	{
-		Entry->DestinationDeliveries.Remove(Key);
+		Entry->Render().DestinationDeliveries.Remove(Key);
 	});
 }
 
@@ -1451,7 +1451,7 @@ bool FSpoutReceiver::ReleaseManagedConsumer(const FName SpoutName, const UObject
 			Ownership->ReleaseMaterialBinding(SpoutName, Material, TextureParameterName.IsNone() ? FName(TEXT("SpoutTexture")) : TextureParameterName);
 		}
 	}
-	const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Receiver);
+	const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(SpoutName);
 	if (!Entry)
 	{
 		// Already closed (Close Receiver, end of Play) or never opened: nothing else is ours.
@@ -1460,10 +1460,10 @@ bool FSpoutReceiver::ReleaseManagedConsumer(const FName SpoutName, const UObject
 	// 2. This consumer's use of its output target, keeping the reservation for any other user of the same target.
 	ReleaseManagedOutputTarget(SpoutName, Consumer, OutputTarget);
 	// 3. The lease. Idempotent: removing an absent key changes nothing.
-	if (Consumer) Entry->ManagedConsumers.Remove(FObjectKey(Consumer));
+	if (Consumer) Entry->Game().ManagedConsumers.Remove(FObjectKey(Consumer));
 	// 4. Close only a session nobody else uses: no other actor, and no Blueprint/C++ caller ever had a receive accepted
 	//    on it (such a caller owns the close, as documented for Close Receiver).
-	if (Entry->ManagedConsumers.Num() > 0 || Entry->bUnmanagedConsumer)
+	if (Entry->Game().ManagedConsumers.Num() > 0 || Entry->Game().bUnmanagedConsumer)
 	{
 		return false;
 	}

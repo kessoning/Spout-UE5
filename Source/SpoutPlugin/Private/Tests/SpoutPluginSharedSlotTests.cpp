@@ -27,7 +27,8 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
 #include "SpoutNativeDevice.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
 #include "SpoutSlotRules.h"
 #include "Async/Async.h"
@@ -179,8 +180,8 @@ namespace SpoutSharedSlotTests
 
 	uint64 ReceivedNumber(const FName& Name)
 	{
-		const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-		return Entry ? Entry->ReceivedFrameNumber : 0;
+		const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(Name);
+		return Entry ? SpoutTest::RenderState(*Entry).ReceivedFrameNumber : 0;
 	}
 
 	/** Polls the process's retirement list until Released grew by at least Count, or TimeoutSeconds passed. */
@@ -303,8 +304,8 @@ bool FSpoutSlotFormats::RunTest(const FString&)
 				TestEqual(What + TEXT(": the received texture has the source's pixel format"), static_cast<int32>(Texture->GetPixelFormat()), static_cast<int32>(Case.Format));
 				TestTrue(FString::Printf(TEXT("%s: sequence %d arrives exactly, every texel"), *What, Sequence), Got == Sent);
 			}
-			const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
-			const TSharedPtr<FSpoutSharedSender> Receiver = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
+			const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
+			const TSharedPtr<FSpoutReceiverEntry> Receiver = FSpoutStreamRegistry::Get().FindReceiver(Name);
 			TestTrue(What + TEXT(": the sender published through the slot"), Sender && Sender->SlotTransfers.load() >= 3);
 			if (GPUPath)
 			{
@@ -312,7 +313,7 @@ bool FSpoutSlotFormats::RunTest(const FString&)
 			}
 			else
 			{
-				TestTrue(What + TEXT(": the CPU receiver completed every frame"), Receiver && Receiver->ReceivedFrameNumber >= 3);
+				TestTrue(What + TEXT(": the CPU receiver completed every frame"), Receiver && SpoutTest::RenderState(*Receiver).ReceivedFrameNumber >= 3);
 				Microsoft::WRL::ComPtr<ID3D11Device> SharedDevice, StagingDevice;
 				if (Receiver && Receiver->SharedTexture) Receiver->SharedTexture->GetDevice(SharedDevice.GetAddressOf());
 				if (Receiver && Receiver->StagingTexture) Receiver->StagingTexture->GetDevice(StagingDevice.GetAddressOf());
@@ -515,15 +516,15 @@ bool FSpoutSlotReceiveFailures::RunTest(const FString&)
 	SpoutSlotTestHooks::TimeoutReceiveWaits = 1;
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
 	TestEqual(TEXT("the timeout hook was used"), SpoutSlotTestHooks::TimeoutReceiveWaits.load(), 0);
-	TSharedPtr<FSpoutSharedSender> Receiver = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-	if (!TestTrue(TEXT("a receive set exists"), Receiver && Receiver->SlotReceive.IsValid())) return false;
-	TestEqual(TEXT("a timed-out copy delivers nothing"), Receiver->ReceivedFrameNumber, uint64(0));
+	TSharedPtr<FSpoutReceiverEntry> Receiver = FSpoutStreamRegistry::Get().FindReceiver(Name);
+	if (!TestTrue(TEXT("a receive set exists"), Receiver && SpoutTest::RenderState(*Receiver).SlotReceive.IsValid())) return false;
+	TestEqual(TEXT("a timed-out copy delivers nothing"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, uint64(0));
 	TestEqual(TEXT("and its write was given up as a completion timeout"),
-		Receiver->SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)], int64(1));
-	TestEqual(TEXT("and never published"), Receiver->SlotReceive->GetCounters().Published, int64(0));
-	TestTrue(TEXT("its value stays recorded: the timed-out copy is still accounted for"), Receiver->SlotReceive->GetOutstanding().GetNativeRequired() >= 1);
+		SpoutTest::RenderState(*Receiver).SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)], int64(1));
+	TestEqual(TEXT("and never published"), SpoutTest::RenderState(*Receiver).SlotReceive->GetCounters().Published, int64(0));
+	TestTrue(TEXT("its value stays recorded: the timed-out copy is still accounted for"), SpoutTest::RenderState(*Receiver).SlotReceive->GetOutstanding().GetNativeRequired() >= 1);
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
-	TestEqual(TEXT("the next call delivers the pending frame"), Receiver->ReceivedFrameNumber, uint64(1));
+	TestEqual(TEXT("the next call delivers the pending frame"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, uint64(1));
 	TestTrue(TEXT("exactly"), Matches());
 
 	// A failed native signal: the stream stops for this identity; its objects wait for the event-query proof.
@@ -533,11 +534,11 @@ bool FSpoutSlotReceiveFailures::RunTest(const FString&)
 	SpoutSlotTestHooks::FailNativeSignals = 1;
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
 	TestEqual(TEXT("the signal hook was used"), SpoutSlotTestHooks::FailNativeSignals.load(), 0);
-	TestTrue(TEXT("the receive set stopped"), Receiver->SlotReceive.IsValid() && Receiver->SlotReceive->HasFailed());
-	TestEqual(TEXT("nothing was delivered"), Receiver->ReceivedFrameNumber, uint64(1));
-	TestTrue(TEXT("its completion now needs the event query"), Receiver->SlotReceive->GetOutstanding().GetProof() != SpoutSlotRules::EProof::NotNeeded);
+	TestTrue(TEXT("the receive set stopped"), SpoutTest::RenderState(*Receiver).SlotReceive.IsValid() && SpoutTest::RenderState(*Receiver).SlotReceive->HasFailed());
+	TestEqual(TEXT("nothing was delivered"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, uint64(1));
+	TestTrue(TEXT("its completion now needs the event query"), SpoutTest::RenderState(*Receiver).SlotReceive->GetOutstanding().GetProof() != SpoutSlotRules::EProof::NotNeeded);
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
-	TestEqual(TEXT("a stopped set does not transfer"), Receiver->ReceivedFrameNumber, uint64(1));
+	TestEqual(TEXT("a stopped set does not transfer"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, uint64(1));
 
 	// A new sender identity: the stopped set is retired, a new one delivers, and the old one is released after its proof.
 	Source->InitCustomFormat(80, 40, PF_B8G8R8A8, true);
@@ -547,7 +548,7 @@ bool FSpoutSlotReceiveFailures::RunTest(const FString&)
 	{
 		SpoutSharedSlotTests::Receive(Name, Texture, Material);
 	}
-	TestTrue(TEXT("a new identity starts a new set"), Receiver->SlotReceive.IsValid() && !Receiver->SlotReceive->HasFailed());
+	TestTrue(TEXT("a new identity starts a new set"), SpoutTest::RenderState(*Receiver).SlotReceive.IsValid() && !SpoutTest::RenderState(*Receiver).SlotReceive->HasFailed());
 	TestTrue(TEXT("which delivers exactly"), Texture && Texture->GetSizeX() == 80 && Matches());
 	// Two sets were retired since: the stopped receive set and the sender's slot of the old size.
 	TestTrue(TEXT("both, the stopped set included, were released once their proofs reported"), SpoutSharedSlotTests::WaitForReleases(ReleasedBefore, 2, 5.0));
@@ -582,9 +583,9 @@ bool FSpoutSlotSendFailures::RunTest(const FString&)
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
 	SpoutSharedSlotTests::ReadTexture(SpoutSharedSlotTests::SourceTexture(Source.Get()), Expected);
 	TestTrue(TEXT("the first frame arrives"), ReceivedEquals(Expected));
-	TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
-	TestTrue(TEXT("the sender took the synchronous send"), Sender && Sender->AsyncSendMode != 1 && !Sender->AsyncSend.IsValid());
-	if (!TestTrue(TEXT("a send slot exists"), Sender && Sender->SlotSend.IsValid())) return false;
+	TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
+	TestTrue(TEXT("the sender took the synchronous send"), Sender && SpoutTest::RenderState(*Sender).AsyncSendMode != 1 && !Sender->AsyncSend.IsValid());
+	if (!TestTrue(TEXT("a send slot exists"), Sender && SpoutTest::RenderState(*Sender).SlotSend.IsValid())) return false;
 	const int64 PublishedBefore = Sender->SlotTransfers.load();
 
 	// A fill that timed out publishes nothing; the receiver keeps the first frame; the next send publishes.
@@ -609,9 +610,9 @@ bool FSpoutSlotSendFailures::RunTest(const FString&)
 	SpoutSharedSlotTests::Send(Name, Source.Get());
 	TestEqual(TEXT("the signal hook was used"), SpoutSlotTestHooks::FailNativeSignals.load(), 0);
 	TestEqual(TEXT("a failed drain publishes nothing"), Sender->SlotTransfers.load(), PublishedMid);
-	TestTrue(TEXT("the slot stopped"), Sender->SlotSend.IsValid() && Sender->SlotSend->HasFailed());
+	TestTrue(TEXT("the slot stopped"), SpoutTest::RenderState(*Sender).SlotSend.IsValid() && SpoutTest::RenderState(*Sender).SlotSend->HasFailed());
 	TestTrue(TEXT("its proof reported, so the shared texture is not marked unprovable"),
-		Sender->SlotSend->GetOutstanding().GetProof() == SpoutSlotRules::EProof::Proven && !Sender->bSharedTextureWriteUnproven);
+		SpoutTest::RenderState(*Sender).SlotSend->GetOutstanding().GetProof() == SpoutSlotRules::EProof::Proven && !Sender->bSharedTextureWriteUnproven);
 	SpoutSharedSlotTests::Upload(Source.Get(), 5);
 	SpoutSharedSlotTests::Send(Name, Source.Get());
 	TestEqual(TEXT("a stopped slot does not publish"), Sender->SlotTransfers.load(), PublishedMid);
@@ -641,7 +642,7 @@ namespace SpoutSharedSlotTests
 	 * FrameSync (another entry of the same name), with the usual bound, and gives it back at once. 1 when it could take
 	 * it, 0 when it could not.
 	 */
-	TFuture<int32> ProbePeerAccess(TSharedPtr<FSpoutSharedSender> Peer, void* Texture, float DelaySeconds)
+	TFuture<int32> ProbePeerAccess(TSharedPtr<FSpoutStreamEntry> Peer, void* Texture, float DelaySeconds)
 	{
 		return Async(EAsyncExecution::Thread, [Peer, Texture, DelaySeconds]()
 		{
@@ -663,11 +664,11 @@ bool FSpoutSlotReceiveHoldsAccess::RunTest(const FString&)
 	SpoutSharedSlotTests::Upload(Source.Get(), 1);
 	SpoutSharedSlotTests::Send(Name, Source.Get());
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
-	const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
-	const TSharedPtr<FSpoutSharedSender> Receiver = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-	if (!TestTrue(TEXT("a sender with its texture and a receive set exist"), Sender && Sender->SharedTexture && Receiver && Receiver->SlotReceive.IsValid())) return false;
-	const uint64 Before = Receiver->ReceivedFrameNumber;
-	const int64 LateBefore = Receiver->SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)];
+	const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
+	const TSharedPtr<FSpoutReceiverEntry> Receiver = FSpoutStreamRegistry::Get().FindReceiver(Name);
+	if (!TestTrue(TEXT("a sender with its texture and a receive set exist"), Sender && Sender->SharedTexture && Receiver && SpoutTest::RenderState(*Receiver).SlotReceive.IsValid())) return false;
+	const uint64 Before = SpoutTest::RenderState(*Receiver).ReceivedFrameNumber;
+	const int64 LateBefore = SpoutTest::RenderState(*Receiver).SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)];
 
 	// The next receive copy is late (discarded) and its read is not proven finished for 800 ms. The sender, as the peer,
 	// tries to take access 200 ms in: it must be refused, because the read may still be running.
@@ -681,8 +682,8 @@ bool FSpoutSlotReceiveHoldsAccess::RunTest(const FString&)
 	const double Took = FPlatformTime::Seconds() - Started;
 	TestEqual(TEXT("while the late read was not yet proven finished, the peer could not take access"), During.Get(), 0);
 	TestTrue(FString::Printf(TEXT("the receive held access until the read was proven finished (%.3f s, at least 0.8)"), Took), Took >= 0.8);
-	TestEqual(TEXT("the late frame was discarded"), Receiver->ReceivedFrameNumber, Before);
-	TestEqual(TEXT("as a late copy"), Receiver->SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)], LateBefore + 1);
+	TestEqual(TEXT("the late frame was discarded"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, Before);
+	TestEqual(TEXT("as a late copy"), SpoutTest::RenderState(*Receiver).SlotReceive->GetCounters().Abandoned[static_cast<int32>(SpoutAsync::EAbandon::CompletionTimeout)], LateBefore + 1);
 	TestEqual(TEXT("the hooks were used"), SpoutSlotTestHooks::TimeoutReceiveWaits.load() + SpoutSlotTestHooks::DelayNativeCompletionMs.load(), 0);
 	TestEqual(TEXT("once the receive returned, the peer could take access"), SpoutSharedSlotTests::ProbePeerAccess(Sender, Sender->SharedTexture.Get(), 0.0f).Get(), 1);
 
@@ -690,7 +691,7 @@ bool FSpoutSlotReceiveHoldsAccess::RunTest(const FString&)
 	SpoutSharedSlotTests::FSlotPixels Sent, Got;
 	SpoutSharedSlotTests::ReadTexture(SpoutSharedSlotTests::SourceTexture(Source.Get()), Sent);
 	SpoutSharedSlotTests::ReadTexture(SpoutSharedSlotTests::ReceivedTexture(Texture), Got);
-	TestEqual(TEXT("the frame, still pending, is delivered by the next call"), Receiver->ReceivedFrameNumber, Before + 1);
+	TestEqual(TEXT("the frame, still pending, is delivered by the next call"), SpoutTest::RenderState(*Receiver).ReceivedFrameNumber, Before + 1);
 	TestTrue(TEXT("exactly"), Sent.IsVaried() && Got == Sent);
 
 	USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
@@ -713,10 +714,10 @@ bool FSpoutSlotSendHoldsAccess::RunTest(const FString&)
 	SpoutSharedSlotTests::Upload(Source.Get(), 1);
 	SpoutSharedSlotTests::Send(Name, Source.Get());
 	SpoutSharedSlotTests::Receive(Name, Texture, Material);
-	const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
-	const TSharedPtr<FSpoutSharedSender> Receiver = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-	TestTrue(TEXT("the sender took the synchronous send"), Sender && Sender->AsyncSendMode != 1 && !Sender->AsyncSend.IsValid());
-	if (!TestTrue(TEXT("a send slot and a receiver with its opened texture exist"), Sender && Sender->SlotSend.IsValid() && Receiver && Receiver->SharedTexture)) return false;
+	const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
+	const TSharedPtr<FSpoutReceiverEntry> Receiver = FSpoutStreamRegistry::Get().FindReceiver(Name);
+	TestTrue(TEXT("the sender took the synchronous send"), Sender && SpoutTest::RenderState(*Sender).AsyncSendMode != 1 && !Sender->AsyncSend.IsValid());
+	if (!TestTrue(TEXT("a send slot and a receiver with its opened texture exist"), Sender && SpoutTest::RenderState(*Sender).SlotSend.IsValid() && Receiver && Receiver->SharedTexture)) return false;
 	const int64 PublishedBefore = Sender->SlotTransfers.load();
 
 	// The next drain's signal fails, its proof query reports an error twice (not a removal), and the write is not proven
@@ -734,7 +735,7 @@ bool FSpoutSlotSendHoldsAccess::RunTest(const FString&)
 	TestTrue(FString::Printf(TEXT("the send held access until the drain was proven finished (%.3f s, at least 0.8)"), Took), Took >= 0.8);
 	TestEqual(TEXT("both query errors were answered by asking again, not by giving access back"), SpoutSlotTestHooks::FailProofQueries.load(), 0);
 	TestEqual(TEXT("the failed signal hook was used"), SpoutSlotTestHooks::FailNativeSignals.load(), 0);
-	TestTrue(TEXT("the drain was proven finished by its event query"), Sender->SlotSend.IsValid() && Sender->SlotSend->GetOutstanding().GetProof() == SpoutSlotRules::EProof::Proven);
+	TestTrue(TEXT("the drain was proven finished by its event query"), SpoutTest::RenderState(*Sender).SlotSend.IsValid() && SpoutTest::RenderState(*Sender).SlotSend->GetOutstanding().GetProof() == SpoutSlotRules::EProof::Proven);
 	TestFalse(TEXT("so the shared texture is not marked unprovable"), Sender->bSharedTextureWriteUnproven);
 	TestEqual(TEXT("and nothing was announced"), Sender->SlotTransfers.load(), PublishedBefore);
 	TestEqual(TEXT("once the send returned, the peer could take access"), SpoutSharedSlotTests::ProbePeerAccess(Receiver, Receiver->SharedTexture.Get(), 0.0f).Get(), 1);

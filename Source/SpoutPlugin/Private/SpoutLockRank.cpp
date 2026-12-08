@@ -43,6 +43,7 @@ const TCHAR* SpoutLockRank::GetName(ESpoutLockRank Rank)
 	case ESpoutLockRank::DebugCaptureSite: return TEXT("DebugCaptureSite");
 	case ESpoutLockRank::DebugCapture: return TEXT("DebugCapture");
 	case ESpoutLockRank::DebugCaptureId: return TEXT("DebugCaptureId");
+	case ESpoutLockRank::ThreadOwnerReport: return TEXT("ThreadOwnerReport");
 	case ESpoutLockRank::Count: break;
 	}
 	return TEXT("Unknown");

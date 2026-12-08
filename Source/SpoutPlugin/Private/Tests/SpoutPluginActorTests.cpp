@@ -11,7 +11,7 @@
 #include "SpoutReceiverActor.h"
 #include "SpoutReceiverOwnership.h"
 #include "SpoutSenderActor.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -30,14 +30,14 @@
 
 namespace
 {
-	TSharedPtr<FSpoutSharedSender> OpenEntry(FName Name)
+	TSharedPtr<FSpoutReceiverEntry> OpenEntry(FName Name)
 	{
-		return FSpoutSenderRegistry::Get().FindOrAdd(Name, ESpoutType::Receiver);
+		return FSpoutStreamRegistry::Get().FindOrAddReceiver(Name);
 	}
 
 	bool EntryExists(FName Name)
 	{
-		return FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver).IsValid();
+		return FSpoutStreamRegistry::Get().FindReceiver(Name).IsValid();
 	}
 
 	void CloseForTest(FName Name)
@@ -54,9 +54,9 @@ bool FSpoutActorsLeasesShareAndCloseOnLast::RunTest(const FString&)
 {
 	const FName Name(TEXT("SpoutActorsTest_Leases_7c21"));
 	TStrongObjectPtr<UTexture2D> A(NewObject<UTexture2D>()), B(NewObject<UTexture2D>());
-	TSharedPtr<FSpoutSharedSender> Entry = OpenEntry(Name);
-	Entry->ManagedConsumers.Add(FObjectKey(A.Get()));
-	Entry->ManagedConsumers.Add(FObjectKey(B.Get()));
+	TSharedPtr<FSpoutReceiverEntry> Entry = OpenEntry(Name);
+	Entry->Game().ManagedConsumers.Add(FObjectKey(A.Get()));
+	Entry->Game().ManagedConsumers.Add(FObjectKey(B.Get()));
 	TestFalse(TEXT("releasing one of two actors keeps the session"), FSpoutReceiver::ReleaseManagedConsumer(Name, A.Get(), nullptr, NAME_None, nullptr));
 	TestTrue(TEXT("session still open"), EntryExists(Name));
 	TestFalse(TEXT("releasing the same actor again changes nothing"), FSpoutReceiver::ReleaseManagedConsumer(Name, A.Get(), nullptr, NAME_None, nullptr));
@@ -73,9 +73,9 @@ bool FSpoutActorsUnmanagedCallerKeepsSession::RunTest(const FString&)
 {
 	const FName Name(TEXT("SpoutActorsTest_Unmanaged_7c21"));
 	TStrongObjectPtr<UTexture2D> A(NewObject<UTexture2D>());
-	TSharedPtr<FSpoutSharedSender> Entry = OpenEntry(Name);
-	Entry->ManagedConsumers.Add(FObjectKey(A.Get()));
-	Entry->bUnmanagedConsumer = true; // a Blueprint/C++ receive was accepted on this session
+	TSharedPtr<FSpoutReceiverEntry> Entry = OpenEntry(Name);
+	Entry->Game().ManagedConsumers.Add(FObjectKey(A.Get()));
+	Entry->Game().bUnmanagedConsumer = true; // a Blueprint/C++ receive was accepted on this session
 	TestFalse(TEXT("the actor does not close a session a Blueprint caller used"), FSpoutReceiver::ReleaseManagedConsumer(Name, A.Get(), nullptr, NAME_None, nullptr));
 	TestTrue(TEXT("session left for the Blueprint caller's Close Receiver"), EntryExists(Name));
 	CloseForTest(Name);
@@ -102,27 +102,27 @@ bool FSpoutActorsSharedOutputTargetKept::RunTest(const FString&)
 	const FName Name(TEXT("SpoutActorsTest_Output_7c21"));
 	TStrongObjectPtr<UTexture2D> A(NewObject<UTexture2D>()), B(NewObject<UTexture2D>());
 	TStrongObjectPtr<UTextureRenderTarget2D> Target(NewObject<UTextureRenderTarget2D>());
-	TSharedPtr<FSpoutSharedSender> Entry = OpenEntry(Name);
+	TSharedPtr<FSpoutReceiverEntry> Entry = OpenEntry(Name);
 	const TWeakObjectPtr<UObject> Key(Target.Get());
-	Entry->ManagedConsumers.Add(FObjectKey(A.Get()));
-	Entry->ManagedConsumers.Add(FObjectKey(B.Get()));
-	auto& Use = Entry->OutputTargetUsers.FindOrAdd(Key);
+	Entry->Game().ManagedConsumers.Add(FObjectKey(A.Get()));
+	Entry->Game().ManagedConsumers.Add(FObjectKey(B.Get()));
+	auto& Use = Entry->Game().OutputTargetUsers.FindOrAdd(Key);
 	Use.Managed.Add(FObjectKey(A.Get()));
 	Use.Managed.Add(FObjectKey(B.Get()));
-	Entry->OutputReservations.Add(Key, FSpoutResourceReservation::TryReserve(1024));
-	TestTrue(TEXT("reservation made"), Entry->OutputReservations.Contains(Key));
+	Entry->Game().OutputReservations.Add(Key, FSpoutResourceReservation::TryReserve(1024));
+	TestTrue(TEXT("reservation made"), Entry->Game().OutputReservations.Contains(Key));
 
 	FSpoutReceiver::ReleaseManagedOutputTarget(Name, A.Get(), Target.Get());
-	TestTrue(TEXT("another actor still uses the target: its reservation stays"), Entry->OutputReservations.Contains(Key));
+	TestTrue(TEXT("another actor still uses the target: its reservation stays"), Entry->Game().OutputReservations.Contains(Key));
 	FSpoutReceiver::ReleaseManagedOutputTarget(Name, A.Get(), Target.Get());
-	TestTrue(TEXT("repeating the release changes nothing"), Entry->OutputReservations.Contains(Key));
-	Entry->OutputTargetUsers.FindOrAdd(Key).bUnmanaged = true;
+	TestTrue(TEXT("repeating the release changes nothing"), Entry->Game().OutputReservations.Contains(Key));
+	Entry->Game().OutputTargetUsers.FindOrAdd(Key).bUnmanaged = true;
 	FSpoutReceiver::ReleaseManagedOutputTarget(Name, B.Get(), Target.Get());
-	TestTrue(TEXT("a Blueprint caller still uses the target: its reservation stays"), Entry->OutputReservations.Contains(Key));
-	Entry->OutputTargetUsers.FindOrAdd(Key).bUnmanaged = false;
-	Entry->OutputTargetUsers.FindOrAdd(Key).Managed.Add(FObjectKey(B.Get()));
+	TestTrue(TEXT("a Blueprint caller still uses the target: its reservation stays"), Entry->Game().OutputReservations.Contains(Key));
+	Entry->Game().OutputTargetUsers.FindOrAdd(Key).bUnmanaged = false;
+	Entry->Game().OutputTargetUsers.FindOrAdd(Key).Managed.Add(FObjectKey(B.Get()));
 	FSpoutReceiver::ReleaseManagedOutputTarget(Name, B.Get(), Target.Get());
-	TestFalse(TEXT("the last user's release drops the reservation"), Entry->OutputReservations.Contains(Key));
+	TestFalse(TEXT("the last user's release drops the reservation"), Entry->Game().OutputReservations.Contains(Key));
 	TestTrue(TEXT("releasing an output target never closes the session"), EntryExists(Name));
 	CloseForTest(Name);
 	return true;
@@ -133,8 +133,8 @@ bool FSpoutActorsCloseReceiverUnchanged::RunTest(const FString&)
 {
 	const FName Name(TEXT("SpoutActorsTest_Close_7c21"));
 	TStrongObjectPtr<UTexture2D> A(NewObject<UTexture2D>());
-	TSharedPtr<FSpoutSharedSender> Entry = OpenEntry(Name);
-	Entry->ManagedConsumers.Add(FObjectKey(A.Get()));
+	TSharedPtr<FSpoutReceiverEntry> Entry = OpenEntry(Name);
+	Entry->Game().ManagedConsumers.Add(FObjectKey(A.Get()));
 	CloseForTest(Name);
 	TestFalse(TEXT("Close Receiver closes a session actors use, as before"), EntryExists(Name));
 	TestFalse(TEXT("the actor's later release is a harmless no-op"), FSpoutReceiver::ReleaseManagedConsumer(Name, A.Get(), nullptr, NAME_None, nullptr));
@@ -226,8 +226,8 @@ bool FSpoutActorsSessionMembershipAndIdentity::RunTest(const FString&)
 {
 	const FName Name(TEXT("SpoutActorsTest_Identity_7c21"));
 	TStrongObjectPtr<UTexture2D> Holder(NewObject<UTexture2D>()), Refused(NewObject<UTexture2D>());
-	TSharedPtr<FSpoutSharedSender> Entry = OpenEntry(Name);
-	Entry->ManagedConsumers.Add(FObjectKey(Holder.Get()));
+	TSharedPtr<FSpoutReceiverEntry> Entry = OpenEntry(Name);
+	Entry->Game().ManagedConsumers.Add(FObjectKey(Holder.Get()));
 	const FSpoutReceiverSessionState ForHolder = FSpoutReceiver::GetSessionState(Name, Holder.Get());
 	const FSpoutReceiverSessionState ForRefused = FSpoutReceiver::GetSessionState(Name, Refused.Get());
 	TestTrue(TEXT("the leaseholder is a member of the session"), ForHolder.bIsManagedConsumer);

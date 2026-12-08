@@ -17,7 +17,8 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
 #include "SpoutModule.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
 #include "SpoutT1ViewportSequence.h"
 #include "Containers/Ticker.h"
@@ -113,8 +114,8 @@ namespace
 
 		uint64 ReceivedNow() const
 		{
-			const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-			return Entry ? Entry->ReceivedFrameNumber : 0;
+			const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(Name);
+			return Entry ? SpoutTest::RenderState(*Entry).ReceivedFrameNumber : 0;
 		}
 
 		/**

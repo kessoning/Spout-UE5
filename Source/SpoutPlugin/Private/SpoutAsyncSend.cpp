@@ -19,7 +19,7 @@
 #include "SpoutModule.h"
 #include "SpoutNativeDevice.h"
 #include "SpoutNativeWork.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutSharedSlot.h"
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
@@ -424,7 +424,7 @@ namespace
 // Creation and the render thread's side
 // ---------------------------------------------------------------------------------------------
 
-FSpoutAsyncSendStream::FSpoutAsyncSendStream(FSpoutSharedSender& InEntry, FInstaller InInstaller)
+FSpoutAsyncSendStream::FSpoutAsyncSendStream(FSpoutSenderEntry& InEntry, FInstaller InInstaller)
 	: Entry(InEntry)
 	, Installer(MoveTemp(InInstaller))
 	, What(FString::Printf(TEXT("sender '%s'"), *InEntry.Name.ToString()))
@@ -497,7 +497,7 @@ int32 FSpoutAsyncSendStream::GetLiveStreams()
 	return GLiveSendStreams.load();
 }
 
-TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> FSpoutAsyncSendStream::Create(FSpoutSharedSender& Entry, FInstaller Installer, FString& OutWhy)
+TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> FSpoutAsyncSendStream::Create(FSpoutSenderEntry& Entry, FInstaller Installer, FString& OutWhy)
 {
 	check(IsInRenderingThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendCreate);
@@ -1461,7 +1461,7 @@ void FSpoutAsyncSendStream::UnregisterHooks()
 
 bool SpoutGetAsyncSendStats(const FName& Name, FSpoutAsyncSendStats& Out)
 {
-	const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+	const TSharedPtr<FSpoutSenderEntry> Entry = FSpoutStreamRegistry::Get().FindSender(Name);
 	if (!Entry)
 	{
 		return false;

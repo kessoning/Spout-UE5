@@ -41,7 +41,7 @@ namespace SpoutLimits
 	uint32 AccessWaitMs();
 
 	// There is no process-wide switch for the asynchronous receive. Async Receive is chosen per receiver session
-	// (FSpoutReceiver::Receive, bAsyncReceive) and decided once per session; see FSpoutSharedSender.
+	// (FSpoutReceiver::Receive, bAsyncReceive) and decided once per session; see FSpoutReceiverEntry.
 
 	/**
 	 * r.Spout.AsyncReceive.GpuPriority, clamped to -7..7. A diagnostic of Async Receive, 0 by default:

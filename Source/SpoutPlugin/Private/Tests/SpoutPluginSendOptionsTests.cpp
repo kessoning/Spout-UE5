@@ -24,7 +24,8 @@
 #include "SpoutSendConversion.h"
 #include "SpoutSender.h"
 #include "SpoutSenderActor.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "SpoutSettings.h"
 #include "SpoutSyncEvent.h"
 #include "Camera/CameraActor.h"
@@ -303,18 +304,18 @@ bool FSpoutSendOptionsDefaults::RunTest(const FString&)
 	const TArray<FColor> Colors = Pattern(32, 16);
 	Upload(Source.Get(), Pack8(Colors, PF_B8G8R8A8), 4);
 	TestTrue(TEXT("send accepted"), SendWith(Name, Source.Get(), FSpoutSendOptions()));
-	const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+	const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 	TestTrue(TEXT("published as the source, BGRA8"), Sender && Sender->SharedFormat == DXGI_FORMAT_B8G8R8A8_UNORM && Sender->Width == 32 && Sender->Height == 16);
-	TestTrue(TEXT("with no conversion texture"), Sender && !Sender->SendConvertTexture.IsValid());
+	TestTrue(TEXT("with no conversion texture"), Sender && !SpoutTest::RenderState(*Sender).SendConvertTexture.IsValid());
 	{
 		// Options that convert make one; going back to the defaults gives it back.
 		FSpoutSendOptions Opaque;
 		Opaque.Alpha = ESpoutSendAlpha::Opaque;
 		TestTrue(TEXT("send with Alpha Opaque accepted"), SendWith(Name, Source.Get(), Opaque));
-		TestTrue(TEXT("a conversion texture exists"), Sender && Sender->SendConvertTexture.IsValid());
+		TestTrue(TEXT("a conversion texture exists"), Sender && SpoutTest::RenderState(*Sender).SendConvertTexture.IsValid());
 		TestTrue(TEXT("send with the defaults again accepted"), SendWith(Name, Source.Get(), FSpoutSendOptions()));
 		FlushRenderingCommands();
-		TestTrue(TEXT("the conversion texture is released"), Sender && !Sender->SendConvertTexture.IsValid());
+		TestTrue(TEXT("the conversion texture is released"), Sender && !SpoutTest::RenderState(*Sender).SendConvertTexture.IsValid());
 	}
 	UTexture2D* Texture = Receive(Name);
 	const FTexels Got = Read(Texture);
@@ -339,7 +340,7 @@ bool FSpoutSendOptionsAlpha::RunTest(const FString&)
 		FSpoutSendOptions Options;
 		Options.Alpha = Alpha;
 		TestTrue(What + TEXT(": send accepted"), SendWith(Name, Source.Get(), Options));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(What + TEXT(": the source's format is kept"), Sender && Sender->SharedFormat == DXGI_FORMAT_R8G8B8A8_UNORM);
 		UTexture2D* Texture = Receive(Name);
 		const FTexels Got = Read(Texture);
@@ -388,7 +389,7 @@ bool FSpoutSendOptionsColor::RunTest(const FString&)
 		FSpoutSendOptions Options;
 		Options.PublishAs = ESpoutSendFormat::Bgra8;
 		TestTrue(TEXT("16-bit float to 8-bit: send accepted"), SendWith(Name, Source.Get(), Options));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(TEXT("published as BGRA8"), Sender && Sender->SharedFormat == DXGI_FORMAT_B8G8R8A8_UNORM);
 		UTexture2D* Texture = Receive(Name);
 		const FTexels Got = Read(Texture);
@@ -443,7 +444,7 @@ bool FSpoutSendOptionsColor::RunTest(const FString&)
 		FSpoutSendOptions Options;
 		Options.PublishAs = ESpoutSendFormat::Rgba16Float;
 		TestTrue(TEXT("8-bit sRGB to 16-bit float: send accepted"), SendWith(Name, Source.Get(), Options));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(TEXT("published as RGBA16F"), Sender && Sender->SharedFormat == DXGI_FORMAT_R16G16B16A16_FLOAT);
 		UTexture2D* Texture = Receive(Name);
 		const FTexels Got = Read(Texture);
@@ -499,7 +500,7 @@ bool FSpoutSendOptionsSize::RunTest(const FString&)
 		Options.Size = ESpoutSendSize::Percentage;
 		Options.SizePercentage = 50.0f;
 		TestTrue(TEXT("50%: send accepted"), SendWith(Name, Source.Get(), Options));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(TEXT("50%: published at 32x16"), Sender && Sender->Width == 32 && Sender->Height == 16);
 		UTexture2D* Texture = Receive(Name);
 		const FTexels Got = Read(Texture);
@@ -535,7 +536,7 @@ bool FSpoutSendOptionsSize::RunTest(const FString&)
 		Options.Size = ESpoutSendSize::Fixed;
 		Options.FixedSize = Size;
 		TestTrue(TEXT("fixed size: send accepted"), SendWith(Name, Source.Get(), Options));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(FString::Printf(TEXT("published at %dx%d"), Size.X, Size.Y), Sender && Sender->Width == uint32(Size.X) && Sender->Height == uint32(Size.Y));
 		USpoutBPFunctionLibrary::CloseSender(Name);
 		FlushRenderingCommands();
@@ -716,7 +717,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 			Component->TickComponent(1.f / 60.f, LEVELTICK_All, nullptr);
 			FlushRenderingCommands();
 		}
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(TEXT("component: published at 400x200 (the camera's aspect ratio)"), Sender && Sender->Width == 400 && Sender->Height == 200);
 		TestTrue(TEXT("component: as 8-bit"), Sender && Sender->SharedFormat == DXGI_FORMAT_B8G8R8A8_UNORM);
 		TestTrue(TEXT("component: its render target is 16-bit float"), Component->GetCameraRenderTarget() && Component->GetCameraRenderTarget()->GetFormat() == PF_FloatRGBA);
@@ -760,7 +761,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 		FlushRenderingCommands();
 		TestTrue(TEXT("paused: Status says so"), Component->Status.StartsWith(TEXT("Paused")));
 		TestEqual(TEXT("paused: no frame published"), USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Sender).FramesSubmitted, Frames);
-		TestTrue(TEXT("paused: the name stays published"), FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender).IsValid());
+		TestTrue(TEXT("paused: the name stays published"), FSpoutStreamRegistry::Get().FindSender(Name).IsValid());
 		Component->DestroyComponent();
 		FlushRenderingCommands();
 		TestFalse(TEXT("a removed component closes its stream"), USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Sender).bActive);
@@ -796,7 +797,7 @@ bool FSpoutCameraSenders::RunTest(const FString&)
 			Actor->Tick(1.f / 60.f);
 			FlushRenderingCommands();
 		}
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(TEXT("actor: published at 320x200"), Sender && Sender->Width == 320 && Sender->Height == 200);
 		TestTrue(TEXT("actor: as 16-bit float"), Sender && Sender->SharedFormat == DXGI_FORMAT_R16G16B16A16_FLOAT);
 		TestTrue(TEXT("actor: Status says it sends ") + Actor->Status, Actor->Status.StartsWith(TEXT("Sending")));

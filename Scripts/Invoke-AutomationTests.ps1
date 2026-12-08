@@ -421,16 +421,23 @@ foreach ($version in $EngineVersions)
         }
     }
 
-    # Development builds check the plugin's lock order at run time. A report fails the stage even
-    # when no test failed, because the out-of-order acquisition may have happened on a thread
-    # that no test was watching.
+    # Development builds check the plugin's lock order, and which thread touches each stream's
+    # single-thread state, at run time. A report fails the stage even when no test failed, because
+    # it may have come from a thread that no test was watching.
     if (Test-Path -LiteralPath $absLog)
     {
-        $lockOrder = @(Select-String -LiteralPath $absLog -SimpleMatch 'Spout lock order violation' |
-            ForEach-Object { $_.Line.Trim() } | Select-Object -Unique)
-        foreach ($line in $lockOrder)
+        $runtimeChecks = [ordered]@{
+            'Spout lock order violation'       = 'lock order check'
+            'Spout thread ownership violation' = 'thread ownership check'
+        }
+        foreach ($marker in $runtimeChecks.Keys)
         {
-            [void] $problems.Add("lock order check: $line")
+            $reports = @(Select-String -LiteralPath $absLog -SimpleMatch $marker |
+                ForEach-Object { $_.Line.Trim() } | Select-Object -Unique)
+            foreach ($line in $reports)
+            {
+                [void] $problems.Add("$($runtimeChecks[$marker]): $line")
+            }
         }
     }
 

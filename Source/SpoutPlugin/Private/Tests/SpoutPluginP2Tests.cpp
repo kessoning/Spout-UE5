@@ -6,7 +6,7 @@
 #include "SpoutLimits.h"
 #include "SpoutTextureUtils.h"
 #include "SpoutReceiverOwnership.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "HAL/IConsoleManager.h"
 #include "RenderingThread.h"
 #include "UObject/StrongObjectPtr.h"
@@ -92,14 +92,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2FailedDiscovery, "SpoutPlugin.P2.Failed
 bool FSpoutP2FailedDiscovery::RunTest(const FString&)
 {
 	USpoutBPFunctionLibrary::CloseAllStreams();
-	const int32 SessionBefore = FSpoutSession::Get().NumStreams(), RegistryBefore = FSpoutSenderRegistry::Get().Num();
+	const int32 SessionBefore = FSpoutSession::Get().NumStreams(), RegistryBefore = FSpoutStreamRegistry::Get().Num();
 	UTexture2D* Texture = nullptr;
 	for (int32 Index = 0; Index < 2000; ++Index)
 	{
 		const FName Name(*FString::Printf(TEXT("P2_Missing_%u_%d"), FPlatformProcess::GetCurrentProcessId(), Index));
 		if (USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name,nullptr,NAME_None,Texture,nullptr,ESpoutColorSpace::Auto, /*bAsyncReceive: the synchronous receive under test*/ false)) return false;
 	}
-	TestEqual(TEXT("failed discovery leaves no native records"), FSpoutSenderRegistry::Get().Num(), RegistryBefore);
+	TestEqual(TEXT("failed discovery leaves no native records"), FSpoutStreamRegistry::Get().Num(), RegistryBefore);
 	TestEqual(TEXT("failed discovery leaves no session records"), FSpoutSession::Get().NumStreams(), SessionBefore);
 	TestNull(TEXT("failed discovery allocates no output"), Texture);
 	return true;
@@ -108,7 +108,7 @@ bool FSpoutP2FailedDiscovery::RunTest(const FString&)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2RetryPolicy, "SpoutPlugin.P2.NativeFailureRetryPolicy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FSpoutP2RetryPolicy::RunTest(const FString&)
 {
-	FSpoutSharedSender Stream(FName(TEXT("P2_Retry")), ESpoutType::Receiver);
+	FSpoutReceiverEntry Stream(FName(TEXT("P2_Retry")));
 	TestTrue(TEXT("new identity can connect"), Stream.CanRetry(16,16,DXGI_FORMAT_B8G8R8A8_UNORM));
 	Stream.NativeFailure(E_ACCESSDENIED);
 	TestFalse(TEXT("failure prevents an immediate native retry"), Stream.CanRetry(16,16,DXGI_FORMAT_B8G8R8A8_UNORM));

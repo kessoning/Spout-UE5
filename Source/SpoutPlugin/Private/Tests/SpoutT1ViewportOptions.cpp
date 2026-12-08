@@ -19,7 +19,7 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutD3DContext.h"
 #include "SpoutModule.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -147,7 +147,7 @@ namespace
 
 		DXGI_FORMAT PublishedFormat(const FOptionsStream& Stream) const
 		{
-			const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Stream.Name, ESpoutType::Sender);
+			const TSharedPtr<FSpoutSenderEntry> Entry = FSpoutStreamRegistry::Get().FindSender(Stream.Name);
 			return Entry ? Entry->SharedFormat : DXGI_FORMAT_UNKNOWN;
 		}
 
@@ -325,7 +325,7 @@ namespace
 				if (Distinct.Num() < 4096) Distinct.Add(C.ToFColor(false).ToPackedARGB());
 			}
 			const FLinearColor Mean = Count ? Sum / float(Count) : FLinearColor::Black;
-			const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Stream.Name, ESpoutType::Receiver);
+			const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(Stream.Name);
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 result: check=ReceiveStats outcome=%s name='%s' size=%dx%d texels=%d mean=(%.4f, %.4f, %.4f) alpha=[%.4f, %.4f] distinct=%d%s"),
 				Count > 0 ? TEXT("PASS") : TEXT("FAIL"), *Stream.Name.ToString(), Stream.Size.X, Stream.Size.Y, Count, Mean.R, Mean.G, Mean.B,
 				Count ? AlphaMin : 0.0f, Count ? AlphaMax : 0.0f, Distinct.Num(), Distinct.Num() >= 4096 ? TEXT(" or more") : TEXT(""));

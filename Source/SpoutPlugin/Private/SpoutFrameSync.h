@@ -39,7 +39,7 @@
  * released on the same thread; production access scopes run entirely on the render thread.
  * The resource/copy lock order, outermost first, is:
  *
- *      FSpoutSharedSender::ResourceMutex        (one entry's shared texture, handle and slots)
+ *      FSpoutStreamEntry::ResourceMutex         (one entry's shared texture, handle and slots)
  *   -> FSpoutD3DContext::SpoutMutex             (Spout's process-global sender-name list)
  *   -> FSpoutFrameSync::Mutex                   (this object)
  *   -> the Spout named access mutex             (cross-process, bounded wait)

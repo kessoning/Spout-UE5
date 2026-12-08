@@ -144,6 +144,12 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
 - Internal: the version-dependent RHI calls are in one header (`SpoutEngineCompat.h`), and every engine-version check
   uses `UE_VERSION_OLDER_THAN`. The Direct3D 11 device that Async Receive and the asynchronous sender share is its own
   class (`FSpoutNativeDevice`). No behaviour changes.
+- Internal: each stream is now a typed sender or receiver entry (`SpoutStreamRegistry.h`). State that only the game
+  thread or the rendering thread may use is grouped per thread and reached through accessors. In builds with checks
+  (Debug and Development), every plugin lock has a rank, and the plugin logs an error with a call stack when locks are
+  taken out of order or thread-owned state is used from the wrong thread. Test and Shipping builds compile these
+  checks out.
+  No behaviour changes.
 
 ### Deprecated
 These still work and will be removed in a later major version. Each shows a deprecation warning in Blueprints and C++

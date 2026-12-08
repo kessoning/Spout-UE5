@@ -5,7 +5,7 @@
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutReceiver.h"
 #include "SpoutReceiverOwnership.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutD3DContext.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
@@ -159,7 +159,7 @@ bool FSpoutP1Color::RunTest(const FString&)
 		TestTrue(Case + TEXT(": created"), Source.IsValid());
 		if (!Source.IsValid()) continue;
 		P1Upload(Source.Get(), 41); USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
-		auto Entry = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		auto Entry = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(Case + TEXT(": sender registered"), Entry.IsValid());
 		// Every 8-bit source is shared as the plain _UNORM format, whatever its gamma: SpoutGL
 		// receivers refuse _UNORM_SRGB. The bytes carry the colour intent, the format does not.

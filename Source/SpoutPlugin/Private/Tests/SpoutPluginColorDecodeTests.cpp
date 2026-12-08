@@ -19,7 +19,8 @@
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
 #include "SpoutBPFunctionLibrary.h"
 #include "SpoutColorDecode.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "Engine/Engine.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -279,7 +280,7 @@ bool FSpoutDecodeExact::RunTest(const FString&)
 		TStrongObjectPtr<UTextureRenderTarget2D> Source(NewTarget(Width, Height, PF_A2B10G10R10));
 		Upload(Source.Get());
 		TestTrue(What + TEXT(": send accepted"), Send(Name, Source.Get()));
-		const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender);
+		const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(What + TEXT(": published as R10G10B10A2_UNORM"), Sender && Sender->SharedFormat == DXGI_FORMAT_R10G10B10A2_UNORM);
 
 		// SpoutReceiver: the plugin's material, the texture and a 16-bit float output target.
@@ -500,10 +501,10 @@ bool FSpoutDecodeLifecycle::RunTest(const FString&)
 		FlushRenderingCommands();
 		Upload(Source.Get());
 		TestTrue(What + TEXT(": the sender starts again"), Send(Name, Source.Get()));
-		const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
-		const uint64 Before = Entry ? Entry->ReceivedFrameNumber : 0;
+		const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(Name);
+		const uint64 Before = Entry ? SpoutTest::RenderState(*Entry).ReceivedFrameNumber : 0;
 		TestTrue(What + TEXT(": receive after the restart accepted"), ReceiveWithInput(Name, nullptr, Texture, Material, nullptr, ESpoutColorSpace::SRGB));
-		TestTrue(What + TEXT(": a new frame was delivered"), Entry && Entry->ReceivedFrameNumber > Before);
+		TestTrue(What + TEXT(": a new frame was delivered"), Entry && SpoutTest::RenderState(*Entry).ReceivedFrameNumber > Before);
 		if (Texture) TestEqual(What + TEXT(": decoded after the restart ") + First, DecodeMisses(Read(Texture), First), 0);
 
 		// The receiver closes and opens again.

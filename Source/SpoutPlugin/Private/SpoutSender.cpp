@@ -19,7 +19,7 @@
 #include "SpoutFrameSync.h"
 #include "SpoutLogThrottle.h"
 #include "SpoutRHIState.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutModule.h"
 #include "SpoutSendConversion.h"
 #include "SpoutSendConvert.h"
@@ -71,9 +71,9 @@
 
 using Microsoft::WRL::ComPtr;
 
-bool SpoutAsyncSendRefusesSynchronousSend(FSpoutSharedSender& Entry)
+bool SpoutAsyncSendRefusesSynchronousSend(FSpoutSenderEntry& Entry)
 {
-	if (Entry.AsyncSendMode != 1)
+	if (Entry.Render().AsyncSendMode != 1)
 	{
 		return false;
 	}
@@ -171,7 +171,7 @@ namespace
 		return false;
 	}
 
-	bool EnsureSharedSenderTexture(FSpoutSharedSender& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context);
+	bool EnsureSharedSenderTexture(FSpoutSenderEntry& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context);
 
 	/** Game thread: the frame-rate cap of each name that has one (FSpoutSendOptions::MaxFrameRate). */
 	TMap<FName, FSpoutFramePacer>& FramePacers()
@@ -215,11 +215,11 @@ namespace
 		{
 			ENQUEUE_RENDER_COMMAND(SpoutReleaseSendConvert)([SpoutName](FRHICommandListImmediate&)
 			{
-				if (const TSharedPtr<FSpoutSharedSender> Entry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Sender))
+				if (const TSharedPtr<FSpoutSenderEntry> Entry = FSpoutStreamRegistry::Get().FindSender(SpoutName))
 				{
-					Entry->SendConvertTexture.SafeRelease();
-					Entry->SendConvertReservation.Reset();
-					Entry->SendConvertLogged.Reset();
+					Entry->Render().SendConvertTexture.SafeRelease();
+					Entry->Render().SendConvertReservation.Reset();
+					Entry->Render().SendConvertLogged.Reset();
 				}
 			});
 		}
@@ -246,8 +246,8 @@ namespace
 		{
 			return Source;
 		}
-		TSharedPtr<FSpoutSharedSender> Entry;
-		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Entry = FSpoutSenderRegistry::Get().FindOrAdd(Token.Name, ESpoutType::Sender); }) || !Entry)
+		TSharedPtr<FSpoutSenderEntry> Entry;
+		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Entry = FSpoutStreamRegistry::Get().FindOrAddSender(Token.Name); }) || !Entry)
 		{
 			return nullptr;
 		}
@@ -261,12 +261,12 @@ namespace
 			}
 			return nullptr;
 		}
-		FTextureRHIRef& Output = Entry->SendConvertTexture;
+		FTextureRHIRef& Output = Entry->Render().SendConvertTexture;
 		if (!Output.IsValid() || Output->GetDesc().Extent != Plan.OutputSize || Output->GetDesc().Format != Plan.OutputFormat)
 		{
 			// Released with its last use already recorded: the RHI keeps a texture alive until the GPU is done with it.
 			Output.SafeRelease();
-			Entry->SendConvertReservation.Reset();
+			Entry->Render().SendConvertReservation.Reset();
 			int64 Bytes = 0;
 			if (!SpoutLimits::FrameBytes(Plan.OutputSize.X, Plan.OutputSize.Y, Plan.OutputFormat, Bytes))
 			{
@@ -295,12 +295,12 @@ namespace
 			{
 				return nullptr;
 			}
-			Entry->SendConvertReservation = Reservation;
+			Entry->Render().SendConvertReservation = Reservation;
 		}
 		const FString Description = SpoutSendConversion::Describe(Plan);
-		if (Entry->SendConvertLogged != Description)
+		if (Entry->Render().SendConvertLogged != Description)
 		{
-			Entry->SendConvertLogged = Description;
+			Entry->Render().SendConvertLogged = Description;
 			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout sender '%s': publishing %s (output options)."), *Token.Name.ToString(), *Description);
 		}
 		if (!SpoutSendConvert::Convert(RHICmdList, Source, SourceBefore, Output, ERHIAccess::Unknown, ERHIAccess::SRVMask, Plan.Params))
@@ -324,7 +324,7 @@ namespace
 	/** One resolved publication target: the entry that owns the protocol state, and its texture. */
 	struct FSpoutSendDestination
 	{
-		TSharedPtr<FSpoutSharedSender> Entry;
+		TSharedPtr<FSpoutSenderEntry> Entry;
 		// TRefCountPtr, not ComPtr: ComPtr overloads operator& to return a ComPtrRef, which breaks
 		// UE container internals that take the address of an element (a hard compile error on UE 5.3).
 		TRefCountPtr<ID3D11Texture2D> SharedTexture;
@@ -394,11 +394,11 @@ namespace
 		FSpoutSlotSend::FIdentity* RefusedFor)
 	{
 		FSpoutGpuRetirement::Get().Poll();
-		FSpoutSharedSender& First = *Destinations[0].Entry;
+		FSpoutSenderEntry& First = *Destinations[0].Entry;
 		if (!SlotHolder || !RefusedFor)
 		{
-			SlotHolder = &First.SlotSend;
-			RefusedFor = &First.SlotSendRefusedFor;
+			SlotHolder = &First.Render().SlotSend;
+			RefusedFor = &First.Render().SlotSendRefusedFor;
 		}
 		FSpoutSlotSend::FIdentity Identity;
 		Identity.Width = static_cast<uint32>(SourceRHI->GetDesc().Extent.X);
@@ -543,7 +543,7 @@ namespace
 	 * one is installed under ExecuteIfCurrent, exactly as the render thread installs it for the synchronous send, so a
 	 * close or a session stop prevents it.
 	 */
-	bool InstallForAsyncSend(FSpoutSharedSender& Sender, const FSpoutStreamToken& Token, const FSpoutAsyncSendStream::FIdentity& Identity, TRefCountPtr<ID3D11Texture2D>& OutTexture)
+	bool InstallForAsyncSend(FSpoutSenderEntry& Sender, const FSpoutStreamToken& Token, const FSpoutAsyncSendStream::FIdentity& Identity, TRefCountPtr<ID3D11Texture2D>& OutTexture)
 	{
 		OutTexture = nullptr;
 		{
@@ -581,16 +581,16 @@ namespace
 	bool SendThroughAsyncStream(const FSpoutStreamToken& Token, const FTextureRHIRef& SourceRHI, FRHICommandListImmediate& RHICmdList, DXGI_FORMAT SharedFormat,
 		const SpoutRHIState::FCopyBracket& Bracket, const FSpoutSendOrigin& Origin)
 	{
-		TSharedPtr<FSpoutSharedSender> Sender;
-		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Sender = FSpoutSenderRegistry::Get().FindOrAdd(Token.Name, ESpoutType::Sender); }) || !Sender)
+		TSharedPtr<FSpoutSenderEntry> Sender;
+		if (!FSpoutSession::Get().ExecuteIfCurrent(Token, [&]() { Sender = FSpoutStreamRegistry::Get().FindOrAddSender(Token.Name); }) || !Sender)
 		{
 			return true;
 		}
-		if (Sender->AsyncSendMode < 0)
+		if (Sender->Render().AsyncSendMode < 0)
 		{
-			Sender->AsyncSendMode = 1;
+			Sender->Render().AsyncSendMode = 1;
 		}
-		if (Sender->AsyncSendMode == 0)
+		if (Sender->Render().AsyncSendMode == 0)
 		{
 			return false;
 		}
@@ -603,7 +603,7 @@ namespace
 			Stream = FSpoutAsyncSendStream::Create(*Sender, &InstallForAsyncSend, Why);
 			if (!Stream)
 			{
-				Sender->AsyncSendMode = 0;
+				Sender->Render().AsyncSendMode = 0;
 				UE_LOG(LogSpoutPlugin, Warning, TEXT("Spout sender '%s': the asynchronous send could not start (%s); this sender uses the synchronous send until it is closed."),
 					*Sender->Name.ToString(), *Why);
 				return false;
@@ -629,8 +629,8 @@ namespace
 		bool bAsync = false;
 		FSpoutSession::Get().ExecuteIfCurrent(Token, [&]()
 		{
-			const TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().Find(Token.Name, ESpoutType::Sender);
-			bAsync = Sender && Sender->AsyncSendMode == 1;
+			const TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindSender(Token.Name);
+			bAsync = Sender && Sender->Render().AsyncSendMode == 1;
 		});
 		return bAsync;
 	}
@@ -793,7 +793,7 @@ namespace
 			Session.ExecuteIfCurrent(Token, [&]()
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SendResolveDestination);
-				TSharedPtr<FSpoutSharedSender> Sender = FSpoutSenderRegistry::Get().FindOrAdd(Token.Name, ESpoutType::Sender);
+				TSharedPtr<FSpoutSenderEntry> Sender = FSpoutStreamRegistry::Get().FindOrAddSender(Token.Name);
 				if (!Sender)
 				{
 					return;
@@ -1590,7 +1590,7 @@ namespace
 	 * (which is a comparison and nothing more once Active) on every call, so an attempt that failed
 	 * on an earlier frame is retried on this one.
 	 */
-	bool EnsureSharedSenderTexture(FSpoutSharedSender& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context)
+	bool EnsureSharedSenderTexture(FSpoutSenderEntry& Sender, uint32 Width, uint32 Height, DXGI_FORMAT Format, FSpoutD3DContext& Context)
 	{
 		// Sender state can be accessed on the render thread and by BP calls.
 		FSpoutScopeLock SenderLock(&Sender.ResourceMutex);
@@ -2003,10 +2003,10 @@ void FSpoutSender::Close(FName SpoutName)
 
 	// Registry is keyed by (Name, Type); Close must scope to the Sender entry only,
 	// leaving any Receiver entry with the same FName untouched.
-	const bool bHadEntry = FSpoutSenderRegistry::Get().Find(SpoutName, ESpoutType::Sender).IsValid();
+	const bool bHadEntry = FSpoutStreamRegistry::Get().FindSender(SpoutName).IsValid();
 	if (bHadEntry)
 	{
-		FSpoutSenderRegistry::Get().Remove(SpoutName, ESpoutType::Sender);
+		FSpoutStreamRegistry::Get().Remove(SpoutName, ESpoutType::Sender);
 	}
 
 	if (bHadEntry || bWasPending)

@@ -14,7 +14,7 @@
 #include "UObject/UObjectIterator.h"
 #include "SpoutD3DContext.h"
 #include "SpoutSdkSafety.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
 #include "SpoutValidation.h"
 
 namespace SpoutActorSupport
@@ -39,7 +39,7 @@ namespace SpoutActorSupport
 	{
 		check(IsInGameThread());
 		if (Name.IsNone()) return false;
-		if (FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Sender)) return true;
+		if (FSpoutStreamRegistry::Get().FindSender(Name)) return true;
 		return USpoutBPFunctionLibrary::GetSpoutStreamStatus(Name, ESpoutType::Sender).bActive;
 	}
 

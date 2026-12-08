@@ -31,7 +31,8 @@
 #include "SpoutLimits.h"
 #include "SpoutNativeDevice.h"
 #include "SpoutReceiver.h"
-#include "SpoutSenderRegistry.h"
+#include "SpoutStreamRegistry.h"
+#include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -211,16 +212,16 @@ namespace SpoutAsyncBetaTests
 		return bAccepted;
 	}
 
-	TSharedPtr<FSpoutSharedSender> Entry(const FName& Name)
+	TSharedPtr<FSpoutReceiverEntry> Entry(const FName& Name)
 	{
-		return FSpoutSenderRegistry::Get().Find(Name, ESpoutType::Receiver);
+		return FSpoutStreamRegistry::Get().FindReceiver(Name);
 	}
 
 	/** The generation of the name's worker object, or 0 while it has none. Read after a flush: nothing changes it then. */
 	uint64 WorkerGeneration(const FName& Name)
 	{
-		const TSharedPtr<FSpoutSharedSender> E = Entry(Name);
-		return E && E->Async ? E->Async->GetGeneration() : 0;
+		const TSharedPtr<FSpoutReceiverEntry> E = Entry(Name);
+		return E && SpoutTest::RenderState(*E).Async ? SpoutTest::RenderState(*E).Async->GetGeneration() : 0;
 	}
 
 	/**
@@ -356,8 +357,8 @@ bool FSpoutAsyncBetaDefault::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("%s, synchronous: no note"), Case.What), S.ReceiveModeNote.IsEmpty());
 		TestEqual(FString::Printf(TEXT("%s, synchronous: no worker object for this name"), Case.What), AB::WorkerGeneration(Name), uint64(0));
 		TestEqual(FString::Printf(TEXT("%s, synchronous: and none in the process"), Case.What), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore);
-		const TSharedPtr<FSpoutSharedSender> E = AB::Entry(Name);
-		TestTrue(FString::Printf(TEXT("%s: delivered through the synchronous shared slots"), Case.What), E && E->SlotReceive.IsValid() && E->SlotTransfers.load() >= 3);
+		const TSharedPtr<FSpoutReceiverEntry> E = AB::Entry(Name);
+		TestTrue(FString::Printf(TEXT("%s: delivered through the synchronous shared slots"), Case.What), E && SpoutTest::RenderState(*E).SlotReceive.IsValid() && E->SlotTransfers.load() >= 3);
 		AB::Close(Name, C);
 
 		// Switching at run time: after Close Receiver, a receive that leaves the argument out opens Async Receive.
@@ -496,8 +497,8 @@ bool FSpoutAsyncBetaNames::RunTest(const FString&)
 	TestTrue(TEXT("A has a worker object"), GenerationA != 0);
 	TestEqual(TEXT("B has none"), AB::WorkerGeneration(B), uint64(0));
 	TestEqual(TEXT("exactly one worker in the process"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
-	TSharedPtr<FSpoutSharedSender> EntryB = AB::Entry(B);
-	const uint64 SlotGenerationB = EntryB && EntryB->SlotReceive ? EntryB->SlotReceive->GetGeneration() : 0;
+	TSharedPtr<FSpoutReceiverEntry> EntryB = AB::Entry(B);
+	const uint64 SlotGenerationB = EntryB && SpoutTest::RenderState(*EntryB).SlotReceive ? SpoutTest::RenderState(*EntryB).SlotReceive->GetGeneration() : 0;
 	TestTrue(TEXT("B delivers through its synchronous slots"), SlotGenerationB != 0);
 
 	// Closing A changes nothing of B.
@@ -507,7 +508,7 @@ bool FSpoutAsyncBetaNames::RunTest(const FString&)
 	AB::Upload(SourceB.Get(), 77); AB::Send(B, SourceB.Get());
 	TestTrue(TEXT("B still arrives exactly after A closed"), AB::ReceiveExact(B, ConsumerB, SourceB.Get()));
 	TestTrue(TEXT("B's session is the same object"), AB::Entry(B) == EntryB);
-	TestEqual(TEXT("B's slots were not replaced"), EntryB && EntryB->SlotReceive ? EntryB->SlotReceive->GetGeneration() : 0, SlotGenerationB);
+	TestEqual(TEXT("B's slots were not replaced"), EntryB && SpoutTest::RenderState(*EntryB).SlotReceive ? SpoutTest::RenderState(*EntryB).SlotReceive->GetGeneration() : 0, SlotGenerationB);
 	TestTrue(TEXT("B is still synchronous"), AB::Status(B).EffectiveReceiveMode == ESpoutReceiveMode::Synchronous);
 
 	// A reopens in the other mode: a new session, synchronous, no worker.
@@ -711,7 +712,7 @@ bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
 	TestTrue(TEXT("64x32: arrives exactly"), AB::ReceiveExact(Name, C, Small.Get()));
 	const uint64 First = AB::WorkerGeneration(Name);
 	TestTrue(TEXT("64x32: a worker runs"), First != 0);
-	const uint64 DeliveredFirst = AB::Entry(Name) ? AB::Entry(Name)->ReceivedFrameNumber : 0;
+	const uint64 DeliveredFirst = AB::Entry(Name) ? SpoutTest::RenderState(*AB::Entry(Name)).ReceivedFrameNumber : 0;
 
 	// The sender drops out: receives are refused while it is gone, and the session keeps its mode.
 	USpoutBPFunctionLibrary::CloseSender(Name);
@@ -729,7 +730,7 @@ bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
 	TestTrue(TEXT("96x48: a new worker generation"), Second != 0 && Second != First);
 	TestTrue(TEXT("96x48: still asynchronous"), AB::Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async);
 	TestEqual(TEXT("96x48: one worker in the process, the old one is gone"), FSpoutAsyncStream::GetLiveStreams(), WorkersBefore + 1);
-	TestTrue(TEXT("the delivery count only grew"), AB::Entry(Name) && AB::Entry(Name)->ReceivedFrameNumber > DeliveredFirst);
+	TestTrue(TEXT("the delivery count only grew"), AB::Entry(Name) && SpoutTest::RenderState(*AB::Entry(Name)).ReceivedFrameNumber > DeliveredFirst);
 	for (int32 Sequence = 3; Sequence <= 5; ++Sequence)
 	{
 		AB::Upload(Large.Get(), Sequence); AB::Send(Name, Large.Get());
@@ -789,14 +790,14 @@ namespace SpoutAsyncBetaTests
 	/** Whether the name's asynchronous worker holds the sender's access (the plugin's own record). */
 	bool WorkerHoldsAccess(const FName& Name)
 	{
-		const TSharedPtr<FSpoutSharedSender> E = Entry(Name);
+		const TSharedPtr<FSpoutReceiverEntry> E = Entry(Name);
 		return E && E->FrameSync.IsAccessHeld();
 	}
 
 	FSpoutAsyncStats WorkerStats(const FName& Name)
 	{
-		const TSharedPtr<FSpoutSharedSender> E = Entry(Name);
-		return E && E->Async ? E->Async->GetStats() : FSpoutAsyncStats();
+		const TSharedPtr<FSpoutReceiverEntry> E = Entry(Name);
+		return E && SpoutTest::RenderState(*E).Async ? SpoutTest::RenderState(*E).Async->GetStats() : FSpoutAsyncStats();
 	}
 
 	/** Waits until the retirement list released at least Count more sets than Before (polling it), or the timeout. */
@@ -812,7 +813,7 @@ namespace SpoutAsyncBetaTests
 		Send(Name, Source);
 		const bool bArrived = ReceiveExact(Name, C, Source);
 		Test.TestTrue(TEXT("the first image arrives"), bArrived);
-		const bool bAsync = Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async && Entry(Name) && Entry(Name)->Async;
+		const bool bAsync = Status(Name).EffectiveReceiveMode == ESpoutReceiveMode::Async && Entry(Name) && SpoutTest::RenderState(*Entry(Name)).Async;
 		Test.TestTrue(TEXT("through Async Receive"), bAsync);
 		return bArrived && bAsync;
 	}
@@ -958,7 +959,7 @@ bool FSpoutAsyncBetaFailedSignal::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("access is given back once the query proved the copy (held %.0f ms; the proof took %d)"), (Freed - Held) * 1000.0, DelayMs),
 			Freed > 0.0 && (Freed - Held) * 1000.0 >= DelayMs - 50.0);
 	}
-	TestTrue(TEXT("the stream failed"), AB::WaitUntil([&] { return AB::Entry(Name) && (!AB::Entry(Name)->Async || AB::Entry(Name)->Async->HasFailed()); }, 2.0) > 0.0);
+	TestTrue(TEXT("the stream failed"), AB::WaitUntil([&] { return AB::Entry(Name) && (!SpoutTest::RenderState(*AB::Entry(Name)).Async || SpoutTest::RenderState(*AB::Entry(Name)).Async->HasFailed()); }, 2.0) > 0.0);
 	TestTrue(TEXT("a failed signal turns the asynchronous path off for the process, as before"), FSpoutNativeDevice::Get().IsDisabled());
 	TestTrue(TEXT("the image still arrives exactly, through the synchronous fallback"), AB::ReceiveExact(Name, C, Source.Get()));
 	const FSpoutStreamStatus S = AB::Status(Name);
@@ -1120,7 +1121,7 @@ bool FSpoutAsyncBetaReceiverBudget::RunTest(const FString&)
 	FlushRenderingCommands();
 	const int64 Before = SpoutLimits::RetainedBytes();
 	const bool bArrived = AB::ReceiveExact(Name, C, Source.Get());
-	if (!TestTrue(TEXT("the image arrives through Async Receive"), bArrived && AB::Entry(Name) && AB::Entry(Name)->Async))
+	if (!TestTrue(TEXT("the image arrives through Async Receive"), bArrived && AB::Entry(Name) && SpoutTest::RenderState(*AB::Entry(Name)).Async))
 	{
 		AB::CloseBoth(Name, C);
 		return false;
