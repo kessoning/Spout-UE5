@@ -33,13 +33,13 @@
         -All           everything
 
 .EXAMPLE
-    .\Scripts\Invoke-TrackD.ps1
+    .\Scripts\Invoke-Validation.ps1
 
 .EXAMPLE
-    .\Scripts\Invoke-TrackD.ps1 -FullMatrix
+    .\Scripts\Invoke-Validation.ps1 -FullMatrix
 
 .EXAMPLE
-    .\Scripts\Invoke-TrackD.ps1 -All -RunId release-check
+    .\Scripts\Invoke-Validation.ps1 -All -RunId release-check
 #>
 [CmdletBinding()]
 param(
@@ -76,12 +76,12 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$EnginePaths = Expand-TrackDList $EnginePaths
+$EnginePaths = Expand-SpoutList $EnginePaths
 
 if ($All)
 {
@@ -90,21 +90,21 @@ if ($All)
     $CleanSource = $true
 }
 
-$declaredEngines = Get-TrackDDeclaredEngineVersions
+$declaredEngines = Get-SpoutDeclaredEngineVersions
 $boundaryEngines = @($declaredEngines | Select-Object -First 1) + @($declaredEngines | Select-Object -Last 1)
 
-$context = New-TrackDRunContext -RepoRoot $RepoRoot -RunId $RunId -ArtifactsRoot $ArtifactsRoot
+$context = New-SpoutRunContext -RepoRoot $RepoRoot -RunId $RunId -ArtifactsRoot $ArtifactsRoot
 if ([string]::IsNullOrWhiteSpace($ReleaseOutputRoot))
 {
     $ReleaseOutputRoot = Join-Path $WorkRoot ('rel\{0}' -f $context.RunId)
 }
 
-$pluginVersion = Get-TrackDPluginVersion $RepoRoot
+$pluginVersion = Get-SpoutPluginVersion $RepoRoot
 
-Write-TrackDSection "Track D pipeline - SpoutPlugin $pluginVersion"
-Write-TrackDStep "Run id     : $($context.RunId)"
-Write-TrackDStep "Evidence   : $($context.RunRoot)"
-Write-TrackDStep "Mode       : $(if ($All) { 'All' } elseif ($FullMatrix) { 'FullMatrix' } elseif ($BoundaryOnly) { 'BoundaryOnly' } else { 'Fast' })"
+Write-SpoutSection "Validation pipeline - SpoutPlugin $pluginVersion"
+Write-SpoutStep "Run id     : $($context.RunId)"
+Write-SpoutStep "Evidence   : $($context.RunRoot)"
+Write-SpoutStep "Mode       : $(if ($All) { 'All' } elseif ($FullMatrix) { 'FullMatrix' } elseif ($BoundaryOnly) { 'BoundaryOnly' } else { 'Fast' })"
 
 $stages = New-Object System.Collections.ArrayList
 
@@ -130,7 +130,7 @@ function Invoke-Stage
 
     if ($Skip)
     {
-        Write-TrackDWarn "SKIPPED $Name - $SkipReason"
+        Write-SpoutWarn "SKIPPED $Name - $SkipReason"
         [void] $stages.Add([ordered] @{
             Name = $Name; Status = 'Skipped'; Reason = $SkipReason
             ExitCode = $null; DurationSeconds = $null; LogPath = $null
@@ -138,23 +138,23 @@ function Invoke-Stage
         return $true
     }
 
-    Write-TrackDSection "Stage: $Name"
+    Write-SpoutSection "Stage: $Name"
 
     # Stages run back to back, and the one that just finished may still be releasing the
     # machine-global UnrealBuildTool log and mutex - an editor shutting down after the automation
     # suite is enough. A build started inside that window dies before it reads its own arguments,
     # which is how a healthy matrix produces a wall of instant failures. Wait it out first; never
     # kill anything to make room.
-    $settled = Wait-TrackDBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
+    $settled = Wait-SpoutBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
     if ($settled -gt 0)
     {
-        Write-TrackDStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
+        Write-SpoutStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
     }
 
     $logPath = Join-Path $context.RunRoot ("stage-{0}.log" -f ($Name -replace '[^A-Za-z0-9]', '-'))
 
     $psArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath) + $Arguments
-    $result = Invoke-TrackDProcess -FilePath 'pwsh' -ArgumentList $psArgs `
+    $result = Invoke-SpoutProcess -FilePath 'pwsh' -ArgumentList $psArgs `
         -StdOutPath $logPath -TimeoutSeconds $TimeoutSeconds -WorkingDirectory $RepoRoot
 
     # Echo the stage's own output so a single console log tells the whole story.
@@ -175,7 +175,7 @@ function Invoke-Stage
         CommandLine     = $result.CommandLine
     })
 
-    if ($passed) { Write-TrackDGood "$Name passed" } else { Write-TrackDBad "$Name FAILED" }
+    if ($passed) { Write-SpoutGood "$Name passed" } else { Write-SpoutBad "$Name FAILED" }
     return $passed
 }
 
@@ -183,24 +183,24 @@ function Invoke-Stage
 # Stage 1 - script self-test and manifest schema
 # =================================================================================================
 
-Write-TrackDSection 'Stage: Self-test'
+Write-SpoutSection 'Stage: Self-test'
 
 $selfTestProblems = New-Object System.Collections.ArrayList
 
 # Every script the pipeline dispatches to must exist and parse. A syntax error found here costs a
 # second; found at stage 5 it costs an hour of packaging first.
 $pipelineScripts = @(
-    'TrackD.psm1',
-    'TrackD.Identity.ps1',
-    'Test-TrackDIdentity.ps1',
-    'Test-TrackDDelivery.ps1',
+    'SpoutValidation.psm1',
+    'SpoutValidation.Identity.ps1',
+    'Test-ValidationIdentity.ps1',
+    'Test-ValidationDelivery.ps1',
     'Merge-PackagedHostManifests.ps1',
     'Invoke-AutomationTests.ps1',
     'Invoke-PackagedHostMatrix.ps1',
     'Invoke-PerformanceBaselines.ps1',
     'Validate-Documentation.ps1',
     'New-CleanSourceCopy.ps1',
-    'Invoke-TrackD.ps1'
+    'Invoke-Validation.ps1'
 )
 foreach ($script in $pipelineScripts)
 {
@@ -258,7 +258,7 @@ else
     # The rules that decide what counts as a release input, proved on a synthetic tree before an
     # hour of packaging depends on them. Offline and deterministic: it asserts on the rules, not on
     # whatever happens to be sitting in the working folder today.
-    foreach ($filterProblem in (Test-TrackDReleaseSourceFiltering -ManifestPath $sourceManifestPath))
+    foreach ($filterProblem in (Test-SpoutReleaseSourceFiltering -ManifestPath $sourceManifestPath))
     {
         [void] $selfTestProblems.Add("release-source filtering: $filterProblem")
     }
@@ -267,14 +267,14 @@ else
 # The classifiers that decide whether a failed build was the machine's fault or the plugin's. A
 # classifier that silently answers "no" to everything looks exactly like a working one until a real
 # conflict arrives, so both the positive and negative cases are proved here on recorded log text.
-foreach ($contentionProblem in (Test-TrackDBuildContentionClassifier))
+foreach ($contentionProblem in (Test-SpoutBuildContentionClassifier))
 {
     [void] $selfTestProblems.Add("build contention: $contentionProblem")
 }
 
 # build.ps1 and build.bat are release inputs; their absence is a release failure, not a warning.
 try {
-    $identityTest = Invoke-TrackDProcess -FilePath 'pwsh' -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'Test-TrackDIdentity.ps1'),'-EvidenceRoot',(Join-Path $context.Manifests 'identity-selftest')) -StdOutPath (Join-Path $context.Manifests 'identity-selftest.log') -TimeoutSeconds 60 -WorkingDirectory $RepoRoot
+    $identityTest = Invoke-SpoutProcess -FilePath 'pwsh' -ArgumentList @('-NoProfile','-File',(Join-Path $PSScriptRoot 'Test-ValidationIdentity.ps1'),'-EvidenceRoot',(Join-Path $context.Manifests 'identity-selftest')) -StdOutPath (Join-Path $context.Manifests 'identity-selftest.log') -TimeoutSeconds 60 -WorkingDirectory $RepoRoot
     if ($identityTest.ExitCode -ne 0 -or $identityTest.TimedOut) { [void] $selfTestProblems.Add('evidence identity regression checks failed') }
 } catch { [void] $selfTestProblems.Add("evidence identity regression checks: $($_.Exception.Message)") }
 
@@ -287,7 +287,7 @@ foreach ($required in @('build.ps1', 'build.bat', 'SpoutPlugin.uplugin', 'LICENS
 }
 
 # The host test project must be present, or stages 5 and 6 have nothing to package.
-$hostProject = Join-Path $RepoRoot ('Tests\{0}\{0}.uproject' -f (Get-TrackDHostProjectName))
+$hostProject = Join-Path $RepoRoot ('Tests\{0}\{0}.uproject' -f (Get-SpoutHostProjectName))
 if (-not (Test-Path -LiteralPath $hostProject -PathType Leaf))
 {
     [void] $selfTestProblems.Add("host test project missing: $hostProject")
@@ -298,9 +298,9 @@ if (-not (Test-Path -LiteralPath $hostProject -PathType Leaf))
 $schemaProbePath = Join-Path $context.Manifests 'self-test-schema-probe.json'
 try
 {
-    Write-TrackDJson -InputObject ([ordered] @{ Schema = 'spoutplugin-trackd-selftest/1'; Value = 1 }) -Path $schemaProbePath
+    Write-SpoutJson -InputObject ([ordered] @{ Schema = 'spoutplugin-selftest/1'; Value = 1 }) -Path $schemaProbePath
     $roundTrip = Get-Content -LiteralPath $schemaProbePath -Raw | ConvertFrom-Json
-    if ($roundTrip.Schema -ne 'spoutplugin-trackd-selftest/1')
+    if ($roundTrip.Schema -ne 'spoutplugin-selftest/1')
     {
         [void] $selfTestProblems.Add('manifest round trip did not preserve the schema field')
     }
@@ -310,8 +310,8 @@ catch
     [void] $selfTestProblems.Add("manifest writer failed: $($_.Exception.Message)")
 }
 
-foreach ($problem in $selfTestProblems) { Write-TrackDBad $problem }
-if ($selfTestProblems.Count -eq 0) { Write-TrackDGood "self-test passed ($($pipelineScripts.Count) scripts parsed, manifest schema valid, release-source filtering proved)" }
+foreach ($problem in $selfTestProblems) { Write-SpoutBad $problem }
+if ($selfTestProblems.Count -eq 0) { Write-SpoutGood "self-test passed ($($pipelineScripts.Count) scripts parsed, manifest schema valid, release-source filtering proved)" }
 
 [void] $stages.Add([ordered] @{
     Name = 'Self-test'
@@ -373,9 +373,9 @@ if ($EnginePaths.Count) { $buildPluginArgs += @('-EnginePaths', ($EnginePaths -j
 
 if ($runPackaging)
 {
-    Write-TrackDSection 'Stage: BuildPlugin matrix'
+    Write-SpoutSection 'Stage: BuildPlugin matrix'
     $buildPluginLog = Join-Path $context.BuildLogs 'buildplugin-matrix.log'
-    $buildPluginResult = Invoke-TrackDProcess -FilePath 'pwsh' -ArgumentList $buildPluginArgs `
+    $buildPluginResult = Invoke-SpoutProcess -FilePath 'pwsh' -ArgumentList $buildPluginArgs `
         -StdOutPath $buildPluginLog -TimeoutSeconds 21600 -WorkingDirectory $RepoRoot
 
     if (Test-Path -LiteralPath $buildPluginLog -PathType Leaf)
@@ -398,11 +398,11 @@ if ($runPackaging)
                 Path      = $_.FullName
                 Name      = $_.Name
                 SizeBytes = $_.Length
-                Sha256    = Get-TrackDSha256 $_.FullName
+                Sha256    = Get-SpoutSha256 $_.FullName
             }
         })
-    Write-TrackDJson -InputObject ([ordered] @{
-        Schema       = 'spoutplugin-trackd-archive-hashes/1'
+    Write-SpoutJson -InputObject ([ordered] @{
+        Schema       = 'spoutplugin-archive-hashes/1'
         GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
         OutputRoot   = $ReleaseOutputRoot
         Archives     = $archiveHashes
@@ -420,8 +420,8 @@ if ($runPackaging)
         ArchiveCount = $archiveHashes.Count
     })
 
-    if ($buildPluginPassed) { Write-TrackDGood "BuildPlugin matrix passed ($($archiveHashes.Count) archive(s))" }
-    else { Write-TrackDBad 'BuildPlugin matrix FAILED' }
+    if ($buildPluginPassed) { Write-SpoutGood "BuildPlugin matrix passed ($($archiveHashes.Count) archive(s))" }
+    else { Write-SpoutBad 'BuildPlugin matrix FAILED' }
 }
 else
 {
@@ -492,18 +492,18 @@ $failedStages = @($stages | Where-Object { $_.Status -eq 'Failed' })
 $skippedStages = @($stages | Where-Object { $_.Status -eq 'Skipped' })
 
 $aggregate = [ordered] @{
-    Schema        = 'spoutplugin-trackd-run/1'
+    Schema        = 'spoutplugin-run/1'
     GeneratedUtc  = (Get-Date).ToUniversalTime().ToString('o')
     RunId         = $context.RunId
     RepoRoot      = $RepoRoot
     EvidenceRoot  = $context.RunRoot
-    PluginName    = Get-TrackDPluginName
+    PluginName    = Get-SpoutPluginName
     PluginVersion = $pluginVersion
     Mode          = if ($All) { 'All' } elseif ($FullMatrix) { 'FullMatrix' } elseif ($BoundaryOnly) { 'BoundaryOnly' } else { 'Fast' }
     DeclaredEngines = $declaredEngines
     EnginesExercised = $packagingEngines
-    Git           = Get-TrackDGitInfo $RepoRoot
-    Host          = Get-TrackDHostSummary
+    Git           = Get-SpoutGitInfo $RepoRoot
+    Host          = Get-SpoutHostSummary
     ReleaseOutputRoot = $ReleaseOutputRoot
     Stages        = $stages.ToArray()
     FailedStages  = @($failedStages | ForEach-Object { $_.Name })
@@ -511,10 +511,10 @@ $aggregate = [ordered] @{
     Success       = ($failedStages.Count -eq 0)
 }
 
-$aggregatePath = Join-Path $context.Manifests 'trackd-run.json'
-Write-TrackDJson -InputObject $aggregate -Path $aggregatePath
+$aggregatePath = Join-Path $context.Manifests 'validation-run.json'
+Write-SpoutJson -InputObject $aggregate -Path $aggregatePath
 
-Write-TrackDSection 'Track D summary'
+Write-SpoutSection 'Validation summary'
 foreach ($stage in $stages)
 {
     $colour = switch ($stage.Status)
@@ -538,19 +538,19 @@ if ($failedStages.Count -eq 0)
     if ($skippedStages.Count -gt 0)
     {
         # Never a bare success banner when something was not run.
-        Write-Host "TRACK D STAGES PASSED - $($skippedStages.Count) stage(s) were NOT run: $(($skippedStages | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor Green
+        Write-Host "VALIDATION STAGES PASSED - $($skippedStages.Count) stage(s) were NOT run: $(($skippedStages | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor Green
     }
     else
     {
-        Write-Host 'TRACK D - EVERY STAGE PASSED' -ForegroundColor Green
+        Write-Host 'VALIDATION - EVERY STAGE PASSED' -ForegroundColor Green
     }
     Write-Host ('=' * 78) -ForegroundColor Green
 }
 else
 {
     Write-Host ('=' * 78) -ForegroundColor Red
-    Write-Host "TRACK D FAILED - $($failedStages.Count) stage(s): $(($failedStages | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor Red
+    Write-Host "VALIDATION FAILED - $($failedStages.Count) stage(s): $(($failedStages | ForEach-Object { $_.Name }) -join ', ')" -ForegroundColor Red
     Write-Host ('=' * 78) -ForegroundColor Red
 }
 
-exit (Get-TrackDExitCode -FailureCount $failedStages.Count)
+exit (Get-SpoutExitCode -FailureCount $failedStages.Count)

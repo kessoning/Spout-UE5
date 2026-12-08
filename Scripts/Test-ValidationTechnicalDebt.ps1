@@ -5,8 +5,8 @@
 param([string]$EvidenceRoot = (Join-Path (Split-Path $PSScriptRoot) 'Artifacts/TechnicalDebt/validator-tests'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
-$run = New-TrackDEvidenceRun -Parent $EvidenceRoot -Label regression
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
+$run = New-SpoutEvidenceRun -Parent $EvidenceRoot -Label regression
 $checks = [Collections.Generic.List[string]]::new()
 function Assert-Case([string]$Name, [bool]$Condition) {
     if (-not $Condition) { throw "FAILED: $Name" }
@@ -18,30 +18,30 @@ New-Item -ItemType Directory -Path "$engine/Engine/Build/BatchFiles","$engine/En
 Set-Content "$engine/Engine/Build/BatchFiles/RunUAT.bat" '@exit /b 0'
 Set-Content "$engine/Engine/Build/Build.version" '{"MajorVersion":5,"MinorVersion":8,"PatchVersion":2,"Changelist":12345,"CompatibleChangelist":12000,"BranchName":"fixture"}'
 Set-Content "$engine/Engine/Binaries/Win64/UnrealEditor.modules" '{"BuildId":"editor-module-id","Modules":{}}'
-$facts = Get-TrackDEngineFacts -Version 5.8 -EnginePath $engine
+$facts = Get-SpoutEngineFacts -Version 5.8 -EnginePath $engine
 Assert-Case 'Installed engine ID comes from module manifest' ($facts.BuildId -eq 'editor-module-id' -and $facts.BuildIdSource -eq 'Engine/Binaries/Win64/UnrealEditor.modules')
 Assert-Case 'Engine version and changelist remain distinct from module ID' ($facts.BuildVersion -eq '5.8.2' -and $facts.BuildVersionData.Changelist -eq 12345 -and $facts.BuildVersionData.CompatibleChangelist -eq 12000)
-Assert-Case 'Engine metadata hashes identify the bytes read' ($facts.BuildVersionSHA256 -eq (Get-TrackDSha256 "$engine/Engine/Build/Build.version") -and $facts.EditorModulesSHA256 -eq (Get-TrackDSha256 "$engine/Engine/Binaries/Win64/UnrealEditor.modules"))
+Assert-Case 'Engine metadata hashes identify the bytes read' ($facts.BuildVersionSHA256 -eq (Get-SpoutSha256 "$engine/Engine/Build/Build.version") -and $facts.EditorModulesSHA256 -eq (Get-SpoutSha256 "$engine/Engine/Binaries/Win64/UnrealEditor.modules"))
 Set-Content "$engine/Engine/Build/Build.version" '{"MajorVersion":5,"MinorVersion":8,"PatchVersion":2,"BuildId":"legacy-id"}'
-Assert-Case 'Module compatibility ID takes precedence over legacy field' ((Get-TrackDEngineFacts -Version 5.8 -EnginePath $engine).BuildId -eq 'editor-module-id')
+Assert-Case 'Module compatibility ID takes precedence over legacy field' ((Get-SpoutEngineFacts -Version 5.8 -EnginePath $engine).BuildId -eq 'editor-module-id')
 Set-Content "$engine/Engine/Binaries/Win64/UnrealEditor.modules" 'invalid JSON'
-$facts = Get-TrackDEngineFacts -Version 5.8 -EnginePath $engine
+$facts = Get-SpoutEngineFacts -Version 5.8 -EnginePath $engine
 Assert-Case 'Unreadable module metadata is visible and retains legacy fallback' ($facts.BuildId -eq 'legacy-id' -and $facts.MetadataWarnings.Count -eq 1 -and $facts.EditorModulesSHA256)
 Set-Content "$engine/Engine/Build/Build.version" 'invalid JSON'
-$facts = Get-TrackDEngineFacts -Version 5.8 -EnginePath $engine
+$facts = Get-SpoutEngineFacts -Version 5.8 -EnginePath $engine
 Assert-Case 'Invalid metadata is not silently treated as an identified engine' ($null -eq $facts.BuildId -and $null -eq $facts.BuildVersion -and $facts.MetadataWarnings.Count -eq 2)
-$facts = Get-TrackDEngineFacts -Version 5.8 -EnginePath (Join-Path $run.Directory 'missing')
+$facts = Get-SpoutEngineFacts -Version 5.8 -EnginePath (Join-Path $run.Directory 'missing')
 Assert-Case 'Absent engine facts remain unavailable' (-not $facts.Found -and $null -eq $facts.BuildId -and $null -eq $facts.BuildVersionSHA256)
 [IO.File]::WriteAllText("$engine/Engine/Build/Build.version", '{"MajorVersion":5,"MinorVersion":8,"PatchVersion":2}', [Text.UTF8Encoding]::new($true))
-Assert-Case 'UTF-8 BOM is accepted without changing byte hash' ((Get-TrackDEngineFacts -Version 5.8 -EnginePath $engine).BuildVersion -eq '5.8.2')
+Assert-Case 'UTF-8 BOM is accepted without changing byte hash' ((Get-SpoutEngineFacts -Version 5.8 -EnginePath $engine).BuildVersion -eq '5.8.2')
 $mismatch = ''
-try { Get-TrackDEngineFacts -Version 5.3 -EnginePath $engine | Out-Null } catch { $mismatch=$_.Exception.Message }
+try { Get-SpoutEngineFacts -Version 5.3 -EnginePath $engine | Out-Null } catch { $mismatch=$_.Exception.Message }
 Assert-Case 'Mislabelled engine override is refused' ($mismatch -match 'Engine version mismatch: requested UE 5.3' -and $mismatch -match 'UE 5.8.2')
 
 # Exercise the actual release entry point with a fake UAT that must never run.
 Set-Content "$engine/Engine/Build/BatchFiles/RunUAT.bat" '@echo unexpected> "%~dp0unexpected-build.txt"'
 $repoRoot = Split-Path $PSScriptRoot
-$releaseProbe = Invoke-TrackDProcess -FilePath (Get-Process -Id $PID).Path -ArgumentList @(
+$releaseProbe = Invoke-SpoutProcess -FilePath (Get-Process -Id $PID).Path -ArgumentList @(
     '-NoProfile','-File',(Join-Path $repoRoot 'build.ps1'),'-Partial','-EngineVersions','5.3',
     '-EnginePaths',"5.3=$engine",'-OutputRoot',(Join-Path $run.Directory 'release-probe')) `
     -StdOutPath (Join-Path $run.Directory 'release-probe.log') -TimeoutSeconds 60 -WorkingDirectory $repoRoot
@@ -58,7 +58,7 @@ $fixture = @{
 function Test-MeasurementCase([string]$Name, [scriptblock]$Mutate, [bool]$Pass, [string]$Reason = '') {
     $sample = $fixture | ConvertTo-Json -Depth 8 | ConvertFrom-Json
     & $Mutate $sample
-    $verdict = Test-TrackDPerformanceResult -Result $sample -Scenario receiver1080p -RunId fixture-run -Seconds 60
+    $verdict = Test-SpoutPerformanceResult -Result $sample -Scenario receiver1080p -RunId fixture-run -Seconds 60
     Assert-Case $Name ($verdict.Passed -eq $Pass -and ($Pass -or ($verdict.Problems -join '; ') -match $Reason))
 }
 Test-MeasurementCase 'Full-rate current evidence passes' {} $true
@@ -93,7 +93,7 @@ foreach ($scenario in @('baseline','noplugin','idlereceiver','multistream')) {
         idlereceiver { $sample.delivery.expected=60;$sample.delivery.observed=60;$sample.maxNoProgressSeconds=1.2 }
         multistream { $sample.delivery.expected=14400;$sample.delivery.observed=14400;$sample.configuration.streamCount=4 }
     }
-    Assert-Case "$scenario contract accepted" (Test-TrackDPerformanceResult $sample $scenario fixture-run 60).Passed
+    Assert-Case "$scenario contract accepted" (Test-SpoutPerformanceResult $sample $scenario fixture-run 60).Passed
 }
-Write-TrackDJson @{Passed=$true;Checks=@($checks.ToArray())} (Join-Path $run.Directory 'results.json')
+Write-SpoutJson @{Passed=$true;Checks=@($checks.ToArray())} (Join-Path $run.Directory 'results.json')
 Write-Output "Passed $($checks.Count) technical-debt regression checks. Evidence: $($run.Directory)"

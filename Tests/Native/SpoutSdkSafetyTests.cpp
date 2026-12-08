@@ -108,7 +108,7 @@ int main(int Argc, char** Argv)
 		TerminateProcess(GetCurrentProcess(), 0);
 		return 24;
 	}
-	const std::string Prefix = "SpoutP0_" + std::to_string(GetCurrentProcessId()) + "_";
+	const std::string Prefix = "SpoutTransfer_" + std::to_string(GetCurrentProcessId()) + "_";
 	ComPtr<ID3D11Device> Device;
 	ComPtr<ID3D11DeviceContext> Context;
 	Check(SUCCEEDED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0,

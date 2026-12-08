@@ -2530,7 +2530,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	SPOUT_TEST_FLAGS)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutFrameSyncOpenFailureTest,
-	"SpoutPlugin.P0.MutexCreationFailureClosesAccessAndCanRetry", SPOUT_TEST_FLAGS)
+	"SpoutPlugin.Transfer.MutexCreationFailureClosesAccessAndCanRetry", SPOUT_TEST_FLAGS)
 bool FSpoutFrameSyncOpenFailureTest::RunTest(const FString& Parameters)
 {
 	using namespace SpoutPluginTests;
@@ -2538,7 +2538,7 @@ bool FSpoutFrameSyncOpenFailureTest::RunTest(const FString& Parameters)
 	FFakeFrameSyncBackend* Fake = Owned.Get();
 	Fake->bFailCreateMutex = true;
 	FSpoutFrameSync Sync(MoveTemp(Owned));
-	TestFalse(TEXT("failed mutex creation refuses open"), Sync.Open("SpoutP0_CreateFailure"));
+	TestFalse(TEXT("failed mutex creation refuses open"), Sync.Open("SpoutTransfer_CreateFailure"));
 	TestFalse(TEXT("failed open does not become ready"), Sync.IsOpen());
 	{
 		FSpoutTextureAccessScope Access(Sync, FakeSharedTexture);
@@ -2547,7 +2547,7 @@ bool FSpoutFrameSyncOpenFailureTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("closed access does not consult permissive backend"), Fake->CheckCalls, 0);
 	TestEqual(TEXT("frame counting not enabled after failed mutex creation"), Fake->EnableCountCalls, 0);
 	Fake->bFailCreateMutex = false;
-	TestTrue(TEXT("later open retries successfully"), Sync.Open("SpoutP0_CreateFailure"));
+	TestTrue(TEXT("later open retries successfully"), Sync.Open("SpoutTransfer_CreateFailure"));
 	{
 		FSpoutTextureAccessScope Access(Sync, FakeSharedTexture);
 		TestTrue(TEXT("successful retry permits access"), Access.IsAcquired());

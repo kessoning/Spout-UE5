@@ -15,18 +15,18 @@ REM Set SPOUT_BUILD_NO_PAUSE=1 to skip the interactive pause.
 REM
 REM Two entry points behind one launcher:
 REM
-REM   build.bat -TrackD [...]   -> Scripts\Invoke-TrackD.ps1, the validation pipeline
+REM   build.bat -Validation [...]   -> Scripts\Invoke-Validation.ps1, the validation pipeline
 REM   build.bat <anything else> -> build.ps1, the release build
 REM
 REM Usage:
 REM   build.bat -FullMatrix -OutputRoot "E:\Patreon\UEPLUGINS\SpoutBuild"
 REM   build.bat -Partial -EngineVersions 5.3,5.8 -OutputRoot "D:\staging"
-REM   build.bat -TrackD
-REM   build.bat -TrackD -BoundaryOnly
-REM   build.bat -TrackD -FullMatrix
-REM   build.bat -TrackD -Performance
-REM   build.bat -TrackD -CleanSource
-REM   build.bat -TrackD -All
+REM   build.bat -Validation
+REM   build.bat -Validation -BoundaryOnly
+REM   build.bat -Validation -FullMatrix
+REM   build.bat -Validation -Performance
+REM   build.bat -Validation -CleanSource
+REM   build.bat -Validation -All
 REM ============================================================================
 
 setlocal
@@ -39,12 +39,12 @@ if "%~1"=="" (
     echo   build.bat -Partial -EngineVersions 5.3,5.8 -OutputRoot "D:\staging"
     echo.
     echo Validation:
-    echo   build.bat -TrackD                  fast: docs + automation on the engine floors
-    echo   build.bat -TrackD -BoundaryOnly    adds UE 5.3 and 5.8 packaged hosts
-    echo   build.bat -TrackD -FullMatrix      the whole declared engine matrix
-    echo   build.bat -TrackD -Performance     adds the performance baselines
-    echo   build.bat -TrackD -CleanSource     adds clean-source-copy reproducibility
-    echo   build.bat -TrackD -All             everything
+    echo   build.bat -Validation                  fast: docs + automation on the engine floors
+    echo   build.bat -Validation -BoundaryOnly    adds UE 5.3 and 5.8 packaged hosts
+    echo   build.bat -Validation -FullMatrix      the whole declared engine matrix
+    echo   build.bat -Validation -Performance     adds the performance baselines
+    echo   build.bat -Validation -CleanSource     adds clean-source-copy reproducibility
+    echo   build.bat -Validation -All             everything
     echo.
     echo build.ps1 refuses to run without an explicit -FullMatrix or -Partial mode
     echo and an -OutputRoot, so a partial release cannot be produced by accident.
@@ -52,17 +52,17 @@ if "%~1"=="" (
     exit /b 2
 )
 
-REM Route -TrackD to the validation pipeline, with the flag consumed so the remaining arguments are
+REM Route -Validation to the validation pipeline, with the flag consumed so the remaining arguments are
 REM forwarded verbatim.
 REM
 REM The arguments are re-collected one at a time rather than forwarded with %*: SHIFT does not
-REM affect %*, so "%*" would still contain the -TrackD this block just consumed. The loop also
+REM affect %*, so "%*" would still contain the -Validation this block just consumed. The loop also
 REM preserves each argument's original quoting, which matters for -OutputRoot paths with spaces.
 set "SPOUT_TARGET=%~dp0build.ps1"
 set "SPOUT_ARGS="
 
-if /I not "%~1"=="-TrackD" goto :collect
-set "SPOUT_TARGET=%~dp0Scripts\Invoke-TrackD.ps1"
+if /I not "%~1"=="-Validation" goto :collect
+set "SPOUT_TARGET=%~dp0Scripts\Invoke-Validation.ps1"
 shift
 
 :collect

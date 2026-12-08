@@ -16,7 +16,7 @@
 
       1. Nothing reports success it did not observe. Helpers return structured results with an
          explicit status; callers decide, and every script funnels its exit code through
-         Get-TrackDExitCode so a skipped or missing row can never be printed as a pass.
+         Get-SpoutExitCode so a skipped or missing row can never be printed as a pass.
 
       2. Nothing depends on an optional PowerShell module. Get-FileHash and Compress-Archive live in
          modules that a mismatched PSModulePath can make unresolvable - which is exactly what happens
@@ -36,15 +36,15 @@ $script:DeclaredEngineVersions = @('5.3', '5.4', '5.5', '5.6', '5.7', '5.8', '5.
 $script:PluginName = 'SpoutPlugin'
 $script:HostProjectName = 'SpoutHostTest'
 
-function Get-TrackDDeclaredEngineVersions
+function Get-SpoutDeclaredEngineVersions
 {
     return $script:DeclaredEngineVersions
 }
 
-function Get-TrackDPluginName      { return $script:PluginName }
-function Get-TrackDHostProjectName { return $script:HostProjectName }
+function Get-SpoutPluginName      { return $script:PluginName }
+function Get-SpoutHostProjectName { return $script:HostProjectName }
 
-function Expand-TrackDList
+function Expand-SpoutList
 {
     <#
     .SYNOPSIS
@@ -79,7 +79,7 @@ function Expand-TrackDList
 # Console output
 # ---------------------------------------------------------------------------------------------
 
-function Write-TrackDSection
+function Write-SpoutSection
 {
     param([Parameter(Mandatory)][string] $Text)
     Write-Host ''
@@ -88,16 +88,16 @@ function Write-TrackDSection
     Write-Host ('=' * 78) -ForegroundColor Cyan
 }
 
-function Write-TrackDStep { param([string] $Text) Write-Host "  $Text" }
-function Write-TrackDGood { param([string] $Text) Write-Host "  [ok]   $Text" -ForegroundColor Green }
-function Write-TrackDBad  { param([string] $Text) Write-Host "  [FAIL] $Text" -ForegroundColor Red }
-function Write-TrackDWarn { param([string] $Text) Write-Host "  [warn] $Text" -ForegroundColor Yellow }
+function Write-SpoutStep { param([string] $Text) Write-Host "  $Text" }
+function Write-SpoutGood { param([string] $Text) Write-Host "  [ok]   $Text" -ForegroundColor Green }
+function Write-SpoutBad  { param([string] $Text) Write-Host "  [FAIL] $Text" -ForegroundColor Red }
+function Write-SpoutWarn { param([string] $Text) Write-Host "  [warn] $Text" -ForegroundColor Yellow }
 
 # ---------------------------------------------------------------------------------------------
 # Hashing and file identity
 # ---------------------------------------------------------------------------------------------
 
-function Get-TrackDSha256
+function Get-SpoutSha256
 {
     <#
     .SYNOPSIS
@@ -126,7 +126,7 @@ function Get-TrackDSha256
     }
 }
 
-function Get-TrackDFileFacts
+function Get-SpoutFileFacts
 {
     <#
     .SYNOPSIS
@@ -139,7 +139,7 @@ function Get-TrackDFileFacts
         Path      = $Path
         Exists    = $exists
         SizeBytes = if ($exists) { (Get-Item -LiteralPath $Path).Length } else { $null }
-        Sha256    = if ($exists) { Get-TrackDSha256 $Path } else { $null }
+        Sha256    = if ($exists) { Get-SpoutSha256 $Path } else { $null }
     }
 }
 
@@ -147,7 +147,7 @@ function Get-TrackDFileFacts
 # Repository facts
 # ---------------------------------------------------------------------------------------------
 
-function Get-TrackDPluginVersion
+function Get-SpoutPluginVersion
 {
     <#
     .SYNOPSIS
@@ -169,7 +169,7 @@ function Get-TrackDPluginVersion
     return [string] $descriptor.VersionName
 }
 
-function Get-TrackDGitInfo
+function Get-SpoutGitInfo
 {
     <#
     .SYNOPSIS
@@ -213,7 +213,7 @@ function Get-TrackDGitInfo
     return $info
 }
 
-function Get-TrackDTrackedFiles
+function Get-SpoutTrackedFiles
 {
     <#
     .SYNOPSIS
@@ -221,7 +221,7 @@ function Get-TrackDTrackedFiles
     #>
     param([Parameter(Mandatory)][string] $RepoRoot)
 
-    # Comma operator throughout, for the same reason as Expand-TrackDList: an empty result must
+    # Comma operator throughout, for the same reason as Expand-SpoutList: an empty result must
     # reach the caller as an empty array, not as $null.
     $git = Get-Command git -ErrorAction SilentlyContinue
     if (-not $git) { return ,([string[]] @()) }
@@ -232,7 +232,7 @@ function Get-TrackDTrackedFiles
     return ,([string[]] @($tracked | Where-Object { $_ } | ForEach-Object { $_.Replace('\', '/') }))
 }
 
-function Get-TrackDHostSummary
+function Get-SpoutHostSummary
 {
     <#
     .SYNOPSIS
@@ -293,7 +293,7 @@ function Get-TrackDHostSummary
 # Engines
 # ---------------------------------------------------------------------------------------------
 
-function Resolve-TrackDEnginePath
+function Resolve-SpoutEnginePath
 {
     <#
     .SYNOPSIS
@@ -313,7 +313,7 @@ function Resolve-TrackDEnginePath
     return (Join-Path $EngineRoot "UE_$Version")
 }
 
-function Get-TrackDEngineFacts
+function Get-SpoutEngineFacts
 {
     <#
     .SYNOPSIS
@@ -390,7 +390,7 @@ function Get-TrackDEngineFacts
     return $facts
 }
 
-function Test-TrackDUnrealBuildToolBusy
+function Test-SpoutUnrealBuildToolBusy
 {
     <#
     .SYNOPSIS
@@ -421,7 +421,7 @@ function Test-TrackDUnrealBuildToolBusy
     return $false
 }
 
-function Get-TrackDBuildToolStatePaths
+function Get-SpoutBuildToolStatePaths
 {
     <#
     .SYNOPSIS
@@ -459,7 +459,7 @@ function Get-TrackDBuildToolStatePaths
     return ,([string[]] $paths.ToArray())
 }
 
-function Test-TrackDBuildToolStateBusy
+function Test-SpoutBuildToolStateBusy
 {
     <#
     .SYNOPSIS
@@ -479,7 +479,7 @@ function Test-TrackDBuildToolStateBusy
     #>
     param([string[]] $Path)
 
-    if (-not $PSBoundParameters.ContainsKey('Path')) { $Path = Get-TrackDBuildToolStatePaths }
+    if (-not $PSBoundParameters.ContainsKey('Path')) { $Path = Get-SpoutBuildToolStatePaths }
 
     foreach ($candidate in $Path)
     {
@@ -505,7 +505,7 @@ function Test-TrackDBuildToolStateBusy
     return $false
 }
 
-function Wait-TrackDBuildToolIdle
+function Wait-SpoutBuildToolIdle
 {
     <#
     .SYNOPSIS
@@ -529,14 +529,14 @@ function Wait-TrackDBuildToolIdle
     $waited = 0
     while ($waited -lt $TimeoutSeconds)
     {
-        if (-not (Test-TrackDUnrealBuildToolBusy) -and -not (Test-TrackDBuildToolStateBusy)) { break }
+        if (-not (Test-SpoutUnrealBuildToolBusy) -and -not (Test-SpoutBuildToolStateBusy)) { break }
         Start-Sleep -Seconds $PollSeconds
         $waited += $PollSeconds
     }
     return $waited
 }
 
-function Test-TrackDLogForBuildMutex
+function Test-SpoutLogForBuildMutex
 {
     <#
     .SYNOPSIS
@@ -548,7 +548,7 @@ function Test-TrackDLogForBuildMutex
 
         Without -waitmutex it says so plainly: "A conflicting instance of UnrealBuildTool is already
         running". With -waitmutex it never gets that far - it dies first on the shared log rotation
-        described in Test-TrackDBuildToolLogBusy, as an unhandled IOException with no mention of a
+        described in Test-SpoutBuildToolLogBusy, as an unhandled IOException with no mention of a
         mutex anywhere in the text. Matching only the first phrasing would classify every build that
         passes -waitmutex, which is every build in the automation stage, as a genuine failure and
         never retry it.
@@ -586,7 +586,7 @@ function Test-TrackDLogForBuildMutex
             $text -match 'DynamicCompilation\.CompileAssembly')
 }
 
-function Test-TrackDLogForResourceExhaustion
+function Test-SpoutLogForResourceExhaustion
 {
     <#
     .SYNOPSIS
@@ -622,7 +622,7 @@ function Test-TrackDLogForResourceExhaustion
             $text -match 'out of heap space')
 }
 
-function Test-TrackDLogForZenStoreFailure
+function Test-SpoutLogForZenStoreFailure
 {
     <#
     .SYNOPSIS
@@ -659,14 +659,14 @@ function Test-TrackDLogForZenStoreFailure
 # Evidence tree
 # ---------------------------------------------------------------------------------------------
 
-function New-TrackDRunContext
+function New-SpoutRunContext
 {
     <#
     .SYNOPSIS
         Creates the evidence directory tree for one validation run and returns its layout.
 
     .DESCRIPTION
-        Everything a run produces lands under Artifacts/TrackD/<runId>/, outside anything the plugin
+        Everything a run produces lands under Artifacts/Validation/<runId>/, outside anything the plugin
         release ZIP is built from. The release archive validator asserts none of it leaked in.
     #>
     param(
@@ -681,7 +681,7 @@ function New-TrackDRunContext
     }
     if ([string]::IsNullOrWhiteSpace($ArtifactsRoot))
     {
-        $ArtifactsRoot = Join-Path $RepoRoot 'Artifacts\TrackD'
+        $ArtifactsRoot = Join-Path $RepoRoot 'Artifacts\Validation'
     }
 
     $runRoot = Join-Path $ArtifactsRoot $RunId
@@ -719,7 +719,7 @@ function New-TrackDRunContext
     return $context
 }
 
-function Write-TrackDJson
+function Write-SpoutJson
 {
     <#
     .SYNOPSIS
@@ -744,7 +744,7 @@ function Write-TrackDJson
 # Process execution
 # ---------------------------------------------------------------------------------------------
 
-function Invoke-TrackDProcess
+function Invoke-SpoutProcess
 {
     <#
     .SYNOPSIS
@@ -800,7 +800,7 @@ function Invoke-TrackDProcess
     $process = New-Object System.Diagnostics.Process
     $process.StartInfo = $psi
 
-    if (-not ('TrackDProcessOutput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'TrackD.ProcessOutput.cs') }
+    if (-not ('SpoutValidationProcessOutput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'SpoutValidation.ProcessOutput.cs') }
     $cancellation = [Threading.CancellationTokenSource]::new()
     $terminationErrors = @()
     $outputDrainTimedOut = $false
@@ -815,8 +815,8 @@ function Invoke-TrackDProcess
     {
         [void] $process.Start()
         $processId = $process.Id
-        $outputTask = [TrackDProcessOutput]::Drain($process.StandardOutput, [IO.Path]::GetFullPath($StdOutPath), $cancellation.Token)
-        $errorTask = [TrackDProcessOutput]::Drain($process.StandardError, [IO.Path]::GetFullPath($StdErrPath), $cancellation.Token)
+        $outputTask = [SpoutValidationProcessOutput]::Drain($process.StandardOutput, [IO.Path]::GetFullPath($StdOutPath), $cancellation.Token)
+        $errorTask = [SpoutValidationProcessOutput]::Drain($process.StandardError, [IO.Path]::GetFullPath($StdErrPath), $cancellation.Token)
 
         if (-not $process.WaitForExit($TimeoutSeconds * 1000))
         {
@@ -873,7 +873,7 @@ function Invoke-TrackDProcess
 # Staging copies
 # ---------------------------------------------------------------------------------------------
 
-function Copy-TrackDTree
+function Copy-SpoutTree
 {
     <#
     .SYNOPSIS
@@ -894,7 +894,7 @@ function Copy-TrackDTree
 
     if (-not (Test-Path -LiteralPath $Source -PathType Container))
     {
-        throw "Copy-TrackDTree source does not exist: $Source"
+        throw "Copy-SpoutTree source does not exist: $Source"
     }
 
     if (-not (Test-Path -LiteralPath $Destination))
@@ -936,7 +936,7 @@ function Copy-TrackDTree
     return $copied
 }
 
-function New-TrackDHostStaging
+function New-SpoutHostStaging
 {
     <#
     .SYNOPSIS
@@ -980,7 +980,7 @@ function New-TrackDHostStaging
         throw "Host test project not found at $hostSource"
     }
 
-    [void] (Copy-TrackDTree -Source $hostSource -Destination $StagingProjectDir)
+    [void] (Copy-SpoutTree -Source $hostSource -Destination $StagingProjectDir)
 
     # Fab adaptation test harness (2026-11-10, test-only; never shipped): with SPOUT_ENGINE_LEVEL_PLUGIN=1 the host gets no
     # project copy of the plugin, so it resolves SpoutPlugin from the engine (Engine/Plugins/Fab/SpoutPlugin, installed
@@ -995,10 +995,10 @@ function New-TrackDHostStaging
     $pluginDest = Join-Path $StagingProjectDir ('Plugins\{0}' -f $script:PluginName)
     New-Item -ItemType Directory -Path $pluginDest -Force | Out-Null
 	if ($PreservePluginBuildOutput) {
-		[void](Copy-TrackDTree -Source $PluginSourceRoot -Destination $pluginDest -ExcludeDirectories @())
+		[void](Copy-SpoutTree -Source $PluginSourceRoot -Destination $pluginDest -ExcludeDirectories @())
 		foreach ($file in Get-ChildItem -LiteralPath $PluginSourceRoot -Recurse -File) {
 			$relative = [IO.Path]::GetRelativePath($PluginSourceRoot,$file.FullName)
-			if ((Get-TrackDSha256 $file.FullName) -ne (Get-TrackDSha256 (Join-Path $pluginDest $relative))) { throw "Archive installation differs: $relative" }
+			if ((Get-SpoutSha256 $file.FullName) -ne (Get-SpoutSha256 (Join-Path $pluginDest $relative))) { throw "Archive installation differs: $relative" }
 		}
 		return [ordered]@{ProjectDir=$StagingProjectDir;ProjectFile=(Join-Path $StagingProjectDir "$($script:HostProjectName).uproject");PluginDir=$pluginDest;PluginSourceRoot=$PluginSourceRoot;MissingItems=@();ExactArchiveInstallation=$true}
 	}
@@ -1023,7 +1023,7 @@ function New-TrackDHostStaging
         $sourcePath = Join-Path $PluginSourceRoot $item
         if (Test-Path -LiteralPath $sourcePath -PathType Container)
         {
-            [void] (Copy-TrackDTree -Source $sourcePath -Destination (Join-Path $pluginDest $item))
+            [void] (Copy-SpoutTree -Source $sourcePath -Destination (Join-Path $pluginDest $item))
         }
     }
 
@@ -1039,7 +1039,7 @@ function New-TrackDHostStaging
 
         if (Test-Path -LiteralPath $sourcePath -PathType Container)
         {
-            [void] (Copy-TrackDTree -Source $sourcePath -Destination (Join-Path $pluginDest $item))
+            [void] (Copy-SpoutTree -Source $sourcePath -Destination (Join-Path $pluginDest $item))
         }
         else
         {
@@ -1064,7 +1064,7 @@ function New-TrackDHostStaging
 # Smoke-test evidence
 # ---------------------------------------------------------------------------------------------
 
-function Read-TrackDSmokeResult
+function Read-SpoutSmokeResult
 {
     <#
     .SYNOPSIS
@@ -1195,7 +1195,7 @@ function Read-TrackDSmokeResult
     return $verdict
 }
 
-function Test-TrackDViewportEvidence
+function Test-SpoutViewportEvidence
 {
     <#
     .SYNOPSIS
@@ -1432,7 +1432,7 @@ $script:ReleaseExcludedSegments = @('Binaries', 'Intermediate', 'Saved', 'Derive
 
 $script:PathMatcherCache = @{}
 
-function Get-TrackDExcludedPathSegments
+function Get-SpoutExcludedPathSegments
 {
     <#
     .SYNOPSIS
@@ -1446,7 +1446,7 @@ function Get-TrackDExcludedPathSegments
     return ,([string[]] $script:ReleaseExcludedSegments)
 }
 
-function ConvertTo-TrackDPathRegex
+function ConvertTo-SpoutPathRegex
 {
     <#
     .SYNOPSIS
@@ -1510,7 +1510,7 @@ function ConvertTo-TrackDPathRegex
     return $builder.ToString()
 }
 
-function Test-TrackDPathMatchesPattern
+function Test-SpoutPathMatchesPattern
 {
     <#
     .SYNOPSIS
@@ -1532,13 +1532,13 @@ function Test-TrackDPathMatchesPattern
         $options = [System.Text.RegularExpressions.RegexOptions]::IgnoreCase -bor
                    [System.Text.RegularExpressions.RegexOptions]::CultureInvariant
         $script:PathMatcherCache[$Pattern] =
-            [System.Text.RegularExpressions.Regex]::new((ConvertTo-TrackDPathRegex $Pattern), $options)
+            [System.Text.RegularExpressions.Regex]::new((ConvertTo-SpoutPathRegex $Pattern), $options)
     }
 
     return $script:PathMatcherCache[$Pattern].IsMatch($Path.Replace('\', '/'))
 }
 
-function Get-TrackDPathExclusion
+function Get-SpoutPathExclusion
 {
     <#
     .SYNOPSIS
@@ -1556,7 +1556,7 @@ function Get-TrackDPathExclusion
         [string[]] $Segments
     )
 
-    if (-not $PSBoundParameters.ContainsKey('Segments')) { $Segments = Get-TrackDExcludedPathSegments }
+    if (-not $PSBoundParameters.ContainsKey('Segments')) { $Segments = Get-SpoutExcludedPathSegments }
 
     $normalised = $Path.Replace('\', '/')
 
@@ -1577,7 +1577,7 @@ function Get-TrackDPathExclusion
         $pattern = [string] $exclusion.Path
         if ([string]::IsNullOrWhiteSpace($pattern)) { continue }
 
-        if (Test-TrackDPathMatchesPattern -Path $normalised -Pattern $pattern)
+        if (Test-SpoutPathMatchesPattern -Path $normalised -Pattern $pattern)
         {
             $reason = if ($exclusion.Contains('Reason')) { [string] $exclusion.Reason } else { 'declared as an excluded input' }
             return [ordered] @{ Pattern = $pattern; Reason = $reason }
@@ -1587,7 +1587,7 @@ function Get-TrackDPathExclusion
     return $null
 }
 
-function Expand-TrackDDeclaredPattern
+function Expand-SpoutDeclaredPattern
 {
     <#
     .SYNOPSIS
@@ -1629,7 +1629,7 @@ function Expand-TrackDDeclaredPattern
     return ,([string[]] $results.ToArray())
 }
 
-function Get-TrackDIgnoredPaths
+function Get-SpoutIgnoredPaths
 {
     <#
     .SYNOPSIS
@@ -1666,7 +1666,7 @@ function Get-TrackDIgnoredPaths
     return ,([string[]] @($ignored | Where-Object { $_ } | ForEach-Object { $_.Replace('\', '/') }))
 }
 
-function Get-TrackDDeclaredReleaseInputs
+function Get-SpoutDeclaredReleaseInputs
 {
     <#
     .SYNOPSIS
@@ -1691,7 +1691,7 @@ function Get-TrackDDeclaredReleaseInputs
 
     if (-not $PSBoundParameters.ContainsKey('TrackedFiles'))
     {
-        $TrackedFiles = Get-TrackDTrackedFiles $RepoRoot
+        $TrackedFiles = Get-SpoutTrackedFiles $RepoRoot
     }
 
     # Case-insensitive, because Windows paths are. Populated by Add rather than by the collection
@@ -1717,9 +1717,9 @@ function Get-TrackDDeclaredReleaseInputs
             $kept = 0
             $excludedHere = 0
 
-            foreach ($relative in (Expand-TrackDDeclaredPattern -RepoRoot $RepoRoot -Pattern $entry.Path))
+            foreach ($relative in (Expand-SpoutDeclaredPattern -RepoRoot $RepoRoot -Pattern $entry.Path))
             {
-                $exclusion = Get-TrackDPathExclusion -Path $relative -Exclusions $exclusions
+                $exclusion = Get-SpoutPathExclusion -Path $relative -Exclusions $exclusions
                 if ($exclusion)
                 {
                     ++$excludedHere
@@ -1744,7 +1744,7 @@ function Get-TrackDDeclaredReleaseInputs
                         Category   = if ($entry.Contains('Category')) { $entry.Category } else { $null }
                         Pattern    = $entry.Path
                         SizeBytes  = (Get-Item -LiteralPath $absolute).Length
-                        Sha256     = if ($SkipHash) { $null } else { Get-TrackDSha256 $absolute }
+                        Sha256     = if ($SkipHash) { $null } else { Get-SpoutSha256 $absolute }
                         GitTracked = $trackedSet.Contains($relative)
                     })
                 }
@@ -1777,7 +1777,7 @@ function Get-TrackDDeclaredReleaseInputs
     }
 }
 
-function New-TrackDCleanCopy
+function New-SpoutCleanCopy
 {
     <#
     .SYNOPSIS
@@ -1808,7 +1808,7 @@ function New-TrackDCleanCopy
     return (Resolve-Path -LiteralPath $Destination).Path
 }
 
-function Get-TrackDCleanCopyLeaks
+function Get-SpoutCleanCopyLeaks
 {
     <#
     .SYNOPSIS
@@ -1831,7 +1831,7 @@ function Get-TrackDCleanCopyLeaks
     foreach ($file in (Get-ChildItem -LiteralPath $rootPath -Recurse -File -Force -ErrorAction SilentlyContinue))
     {
         $relative = $file.FullName.Substring($rootPath.Length).TrimStart('\').Replace('\', '/')
-        $exclusion = Get-TrackDPathExclusion -Path $relative -Exclusions $Exclusions
+        $exclusion = Get-SpoutPathExclusion -Path $relative -Exclusions $Exclusions
         if ($exclusion)
         {
             [void] $leaks.Add([ordered] @{ Path = $relative; Pattern = $exclusion.Pattern; Reason = $exclusion.Reason })
@@ -1845,7 +1845,7 @@ function Get-TrackDCleanCopyLeaks
 # Release-source self-test
 # ---------------------------------------------------------------------------------------------
 
-function Test-TrackDReleaseSourceFiltering
+function Test-SpoutReleaseSourceFiltering
 {
     <#
     .SYNOPSIS
@@ -1870,7 +1870,7 @@ function Test-TrackDReleaseSourceFiltering
     #>
     param(
         [string] $ManifestPath = (Join-Path $PSScriptRoot 'ReleaseSources.psd1'),
-        [string] $WorkRoot = (Join-Path ([System.IO.Path]::GetTempPath()) 'spoutplugin-trackd-selftest')
+        [string] $WorkRoot = (Join-Path ([System.IO.Path]::GetTempPath()) 'spoutplugin-selftest')
     )
 
     $problems = New-Object System.Collections.ArrayList
@@ -1895,7 +1895,7 @@ function Test-TrackDReleaseSourceFiltering
         @{ Pattern = '**/.claude/settings.local.json'; Path = 'Docs/spout_web/.claude/settings.local.json';   Expect = $true }
         @{ Pattern = '**/.claude/settings.local.json'; Path = 'Docs/spout_web/.claude/settings.json';         Expect = $false }
         @{ Pattern = '**/.claude/settings.local.json'; Path = 'Docs/spout_web/CLAUDE.md';                     Expect = $false }
-        @{ Pattern = 'Artifacts/...';                  Path = 'Artifacts/TrackD/run/report.json';             Expect = $true }
+        @{ Pattern = 'Artifacts/...';                  Path = 'Artifacts/Validation/run/report.json';             Expect = $true }
         @{ Pattern = 'Artifacts/...';                  Path = 'ArtifactsExtra/report.json';                   Expect = $false }
         @{ Pattern = 'TRACK_A_*.md';                   Path = 'TRACK_A_DEVIATIONS.md';                        Expect = $true }
         @{ Pattern = 'TRACK_A_*.md';                   Path = 'Docs/TRACK_A_DEVIATIONS.md';                   Expect = $false }
@@ -1903,7 +1903,7 @@ function Test-TrackDReleaseSourceFiltering
     )
     foreach ($case in $matcherCases)
     {
-        $actual = Test-TrackDPathMatchesPattern -Path $case.Path -Pattern $case.Pattern
+        $actual = Test-SpoutPathMatchesPattern -Path $case.Path -Pattern $case.Pattern
         if ($actual -ne $case.Expect)
         {
             [void] $problems.Add("pattern '$($case.Pattern)' vs '$($case.Path)': expected $($case.Expect), got $actual")
@@ -1930,7 +1930,7 @@ function Test-TrackDReleaseSourceFiltering
             'Docs/2026-06-05-Manual.pdf'
             'Docs/spout_web/.claude/settings.local.json'
             'Source/Intermediate/Build/stale.obj'
-            'Artifacts/TrackD/run/report.json'
+            'Artifacts/Validation/run/report.json'
         )
 
         foreach ($relative in ($included + $excludedFixtures))
@@ -1949,7 +1949,7 @@ function Test-TrackDReleaseSourceFiltering
         }
 
         # Case A: everything that SHOULD be an input is tracked, and nothing else exists in git.
-        $inputs = Get-TrackDDeclaredReleaseInputs -RepoRoot $root -Manifest $syntheticManifest `
+        $inputs = Get-SpoutDeclaredReleaseInputs -RepoRoot $root -Manifest $syntheticManifest `
             -TrackedFiles ([string[]] $included) -SkipHash
 
         $declaredPaths = @($inputs.Files | ForEach-Object { $_.Path })
@@ -1984,7 +1984,7 @@ function Test-TrackDReleaseSourceFiltering
             }
         }
 
-        foreach ($path in @('Source/Intermediate/Build/stale.obj', 'Artifacts/TrackD/run/report.json'))
+        foreach ($path in @('Source/Intermediate/Build/stale.obj', 'Artifacts/Validation/run/report.json'))
         {
             if ($declaredPaths -contains $path)
             {
@@ -2006,7 +2006,7 @@ function Test-TrackDReleaseSourceFiltering
         }
 
         # --- the copy contains what the count contains, and nothing else ------------------------
-        [void] (New-TrackDCleanCopy -RepoRoot $root -Files $inputs.Files -Destination $copy)
+        [void] (New-SpoutCleanCopy -RepoRoot $root -Files $inputs.Files -Destination $copy)
 
         foreach ($path in $mustBeFiltered.Keys)
         {
@@ -2023,7 +2023,7 @@ function Test-TrackDReleaseSourceFiltering
             }
         }
 
-        $leaks = Get-TrackDCleanCopyLeaks -Root $copy -Exclusions $exclusions
+        $leaks = Get-SpoutCleanCopyLeaks -Root $copy -Exclusions $exclusions
         if ($leaks.Count -ne 0)
         {
             [void] $problems.Add("the clean copy leaked $($leaks.Count) excluded file(s): $(@($leaks | ForEach-Object { $_.Path }) -join ', ')")
@@ -2031,7 +2031,7 @@ function Test-TrackDReleaseSourceFiltering
 
         # --- Case B: a genuinely required input that is untracked must still fail ---------------
         $withoutSource = @($included | Where-Object { $_ -ne 'Source/Runtime.cpp' })
-        $regression = Get-TrackDDeclaredReleaseInputs -RepoRoot $root -Manifest $syntheticManifest `
+        $regression = Get-SpoutDeclaredReleaseInputs -RepoRoot $root -Manifest $syntheticManifest `
             -TrackedFiles ([string[]] $withoutSource) -SkipHash
 
         $regressionUntracked = @($regression.UntrackedFiles | ForEach-Object { $_.Path })
@@ -2052,7 +2052,7 @@ function Test-TrackDReleaseSourceFiltering
     return ,([string[]] $problems.ToArray())
 }
 
-function Test-TrackDBuildContentionClassifier
+function Test-SpoutBuildContentionClassifier
 {
     <#
     .SYNOPSIS
@@ -2133,7 +2133,7 @@ AutomationTool exiting with ExitCode=6 (6)
            Expect = $false }
     )
 
-    $probeRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'spoutplugin-trackd-logprobe'
+    $probeRoot = Join-Path ([System.IO.Path]::GetTempPath()) 'spoutplugin-logprobe'
 
     try
     {
@@ -2147,7 +2147,7 @@ AutomationTool exiting with ExitCode=6 (6)
             ++$index
             Set-Content -LiteralPath $probe -Value $case.Text -Encoding UTF8
 
-            $actual = Test-TrackDLogForBuildMutex $probe
+            $actual = Test-SpoutLogForBuildMutex $probe
             if ($actual -ne $case.Expect)
             {
                 [void] $problems.Add("build contention '$($case.Name)': expected $($case.Expect), got $actual")
@@ -2160,15 +2160,15 @@ AutomationTool exiting with ExitCode=6 (6)
         # recognise its own class and reject the other two.
         $pchProbe = Join-Path $probeRoot 'pch.log'
         Set-Content -LiteralPath $pchProbe -Value 'c1xx: fatal error C1076: compiler limit: internal heap limit reached' -Encoding UTF8
-        if (-not (Test-TrackDLogForResourceExhaustion $pchProbe))
+        if (-not (Test-SpoutLogForResourceExhaustion $pchProbe))
         {
             [void] $problems.Add('resource-exhaustion classifier no longer recognises C1076')
         }
-        if (Test-TrackDLogForBuildMutex $pchProbe)
+        if (Test-SpoutLogForBuildMutex $pchProbe)
         {
             [void] $problems.Add('resource exhaustion was misclassified as build-tool contention')
         }
-        if (Test-TrackDLogForZenStoreFailure $pchProbe)
+        if (Test-SpoutLogForZenStoreFailure $pchProbe)
         {
             [void] $problems.Add('resource exhaustion was misclassified as a Zen Store failure')
         }
@@ -2182,15 +2182,15 @@ LogWindows: Error: Fatal error: [File:D:\build\++UE5\Sync\Engine\Source\Develope
 Took 38.26s to run UnrealPak.exe, ExitCode=3
 AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
 '@
-        if (-not (Test-TrackDLogForZenStoreFailure $zenProbe))
+        if (-not (Test-SpoutLogForZenStoreFailure $zenProbe))
         {
             [void] $problems.Add('Zen Store classifier does not recognise a captured Zen connection failure')
         }
-        if (Test-TrackDLogForBuildMutex $zenProbe)
+        if (Test-SpoutLogForBuildMutex $zenProbe)
         {
             [void] $problems.Add('a Zen Store failure was misclassified as build-tool contention')
         }
-        if (Test-TrackDLogForResourceExhaustion $zenProbe)
+        if (Test-SpoutLogForResourceExhaustion $zenProbe)
         {
             [void] $problems.Add('a Zen Store failure was misclassified as resource exhaustion')
         }
@@ -2198,7 +2198,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
         # An ordinary pak failure must still fail the row on its first attempt.
         $pakProbe = Join-Path $probeRoot 'pak.log'
         Set-Content -LiteralPath $pakProbe -Value 'UnrealPak: Error: Failed to open file for writing. ExitCode=3' -Encoding UTF8
-        if (Test-TrackDLogForZenStoreFailure $pakProbe)
+        if (Test-SpoutLogForZenStoreFailure $pakProbe)
         {
             [void] $problems.Add('an ordinary pak failure was misclassified as a Zen Store failure')
         }
@@ -2207,7 +2207,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
         # timeout before every single build.
         $freeProbe = Join-Path $probeRoot 'free.log'
         Set-Content -LiteralPath $freeProbe -Value 'not held by anyone' -Encoding UTF8
-        if (Test-TrackDBuildToolStateBusy -Path $freeProbe)
+        if (Test-SpoutBuildToolStateBusy -Path $freeProbe)
         {
             [void] $problems.Add('an unlocked log file was reported as busy')
         }
@@ -2220,7 +2220,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
             [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read)
         try
         {
-            if (-not (Test-TrackDBuildToolStateBusy -Path $heldProbe))
+            if (-not (Test-SpoutBuildToolStateBusy -Path $heldProbe))
             {
                 [void] $problems.Add('a locked log file was reported as free')
             }
@@ -2232,7 +2232,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
 
         # A path that does not exist yet is not contention either: on a machine that has never run
         # UBT there is no log to rotate.
-        if (Test-TrackDBuildToolStateBusy -Path (Join-Path $probeRoot 'no-such-file.log'))
+        if (Test-SpoutBuildToolStateBusy -Path (Join-Path $probeRoot 'no-such-file.log'))
         {
             [void] $problems.Add('a missing log file was reported as busy')
         }
@@ -2245,7 +2245,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
             [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::Read)
         try
         {
-            if (-not (Test-TrackDBuildToolStateBusy -Path $setProbe))
+            if (-not (Test-SpoutBuildToolStateBusy -Path $setProbe))
             {
                 [void] $problems.Add('a locked file later in the probe set was not detected')
             }
@@ -2256,7 +2256,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
         }
 
         # The real path set must at least name the UBT log, or the settle probes nothing.
-        $statePaths = Get-TrackDBuildToolStatePaths
+        $statePaths = Get-SpoutBuildToolStatePaths
         if (-not (@($statePaths) -match 'UnrealBuildTool'))
         {
             [void] $problems.Add('the shared build-tool state path set does not include the UnrealBuildTool log')
@@ -2278,7 +2278,7 @@ AutomationTool exiting with ExitCode=3 (Error_UnknownCommand)
 # Exit codes
 # ---------------------------------------------------------------------------------------------
 
-function Get-TrackDExitCode
+function Get-SpoutExitCode
 {
     <#
     .SYNOPSIS
@@ -2297,62 +2297,62 @@ function Get-TrackDExitCode
     return 0
 }
 
-. (Join-Path $PSScriptRoot 'TrackD.Identity.ps1')
-. (Join-Path $PSScriptRoot 'TrackD.Performance.ps1')
+. (Join-Path $PSScriptRoot 'SpoutValidation.Identity.ps1')
+. (Join-Path $PSScriptRoot 'SpoutValidation.Performance.ps1')
 
 Export-ModuleMember -Function @(
-    'Test-TrackDPerformanceResult',
-    'Expand-TrackDArchiveCandidate',
-    'Build-TrackDControlHost',
-    'Build-TrackDNativeTools',
-    'Get-TrackDSourceIdentity',
-    'New-TrackDEvidenceRun',
-    'New-TrackDLaunchIdentity',
-    'Get-TrackDIdentityArguments',
-    'Test-TrackDLaunchIdentity',
-    'New-TrackDArtifactIdentity',
-    'Read-TrackDArtifactIdentity',
-    'Get-TrackDDeclaredEngineVersions',
-    'Get-TrackDPluginName',
-    'Get-TrackDHostProjectName',
-    'Expand-TrackDList',
-    'Write-TrackDSection',
-    'Write-TrackDStep',
-    'Write-TrackDGood',
-    'Write-TrackDBad',
-    'Write-TrackDWarn',
-    'Get-TrackDSha256',
-    'Get-TrackDFileFacts',
-    'Get-TrackDPluginVersion',
-    'Get-TrackDGitInfo',
-    'Get-TrackDTrackedFiles',
-    'Get-TrackDHostSummary',
-    'Resolve-TrackDEnginePath',
-    'Get-TrackDEngineFacts',
-    'Test-TrackDUnrealBuildToolBusy',
-    'Get-TrackDBuildToolStatePaths',
-    'Test-TrackDBuildToolStateBusy',
-    'Wait-TrackDBuildToolIdle',
-    'Test-TrackDLogForBuildMutex',
-    'Test-TrackDLogForResourceExhaustion',
-    'Test-TrackDLogForZenStoreFailure',
-    'New-TrackDRunContext',
-    'Write-TrackDJson',
-    'Invoke-TrackDProcess',
-    'Copy-TrackDTree',
-    'New-TrackDHostStaging',
-    'Read-TrackDSmokeResult',
-    'Test-TrackDViewportEvidence',
-    'Get-TrackDExcludedPathSegments',
-    'ConvertTo-TrackDPathRegex',
-    'Test-TrackDPathMatchesPattern',
-    'Get-TrackDPathExclusion',
-    'Expand-TrackDDeclaredPattern',
-    'Get-TrackDIgnoredPaths',
-    'Get-TrackDDeclaredReleaseInputs',
-    'New-TrackDCleanCopy',
-    'Get-TrackDCleanCopyLeaks',
-    'Test-TrackDReleaseSourceFiltering',
-    'Test-TrackDBuildContentionClassifier',
-    'Get-TrackDExitCode'
+    'Test-SpoutPerformanceResult',
+    'Expand-SpoutArchiveCandidate',
+    'Build-SpoutControlHost',
+    'Build-SpoutNativeTools',
+    'Get-SpoutSourceIdentity',
+    'New-SpoutEvidenceRun',
+    'New-SpoutLaunchIdentity',
+    'Get-SpoutIdentityArguments',
+    'Test-SpoutLaunchIdentity',
+    'New-SpoutArtifactIdentity',
+    'Read-SpoutArtifactIdentity',
+    'Get-SpoutDeclaredEngineVersions',
+    'Get-SpoutPluginName',
+    'Get-SpoutHostProjectName',
+    'Expand-SpoutList',
+    'Write-SpoutSection',
+    'Write-SpoutStep',
+    'Write-SpoutGood',
+    'Write-SpoutBad',
+    'Write-SpoutWarn',
+    'Get-SpoutSha256',
+    'Get-SpoutFileFacts',
+    'Get-SpoutPluginVersion',
+    'Get-SpoutGitInfo',
+    'Get-SpoutTrackedFiles',
+    'Get-SpoutHostSummary',
+    'Resolve-SpoutEnginePath',
+    'Get-SpoutEngineFacts',
+    'Test-SpoutUnrealBuildToolBusy',
+    'Get-SpoutBuildToolStatePaths',
+    'Test-SpoutBuildToolStateBusy',
+    'Wait-SpoutBuildToolIdle',
+    'Test-SpoutLogForBuildMutex',
+    'Test-SpoutLogForResourceExhaustion',
+    'Test-SpoutLogForZenStoreFailure',
+    'New-SpoutRunContext',
+    'Write-SpoutJson',
+    'Invoke-SpoutProcess',
+    'Copy-SpoutTree',
+    'New-SpoutHostStaging',
+    'Read-SpoutSmokeResult',
+    'Test-SpoutViewportEvidence',
+    'Get-SpoutExcludedPathSegments',
+    'ConvertTo-SpoutPathRegex',
+    'Test-SpoutPathMatchesPattern',
+    'Get-SpoutPathExclusion',
+    'Expand-SpoutDeclaredPattern',
+    'Get-SpoutIgnoredPaths',
+    'Get-SpoutDeclaredReleaseInputs',
+    'New-SpoutCleanCopy',
+    'Get-SpoutCleanCopyLeaks',
+    'Test-SpoutReleaseSourceFiltering',
+    'Test-SpoutBuildContentionClassifier',
+    'Get-SpoutExitCode'
 )

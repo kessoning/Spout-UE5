@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Giovanni Muzio (Kesson)
 // SPDX-License-Identifier: MIT
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
-#include "SpoutAsyncBetaAssetCommandlet.h"
-#include "SpoutAsyncBetaAssetToolShared.h"
+#include "SpoutAsyncReceiveAssetCommandlet.h"
+#include "SpoutAsyncReceiveAssetToolShared.h"
 #include "Dom/JsonObject.h"
 #include "SpoutBPFunctionLibrary.h"
 #include "Engine/BlueprintGeneratedClass.h"
@@ -28,7 +28,7 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
-USpoutAsyncBetaAssetCommandlet::USpoutAsyncBetaAssetCommandlet()
+USpoutAsyncReceiveAssetCommandlet::USpoutAsyncReceiveAssetCommandlet()
 {
 	IsClient = false;
 	IsServer = false;
@@ -36,7 +36,7 @@ USpoutAsyncBetaAssetCommandlet::USpoutAsyncBetaAssetCommandlet()
 	LogToConsole = true;
 }
 
-namespace SpoutAsyncBetaAsset
+namespace SpoutAsyncReceiveAsset
 {
 	static TSharedRef<FJsonObject> DescribeVariables(UBlueprint* BP)
 	{
@@ -434,10 +434,10 @@ namespace SpoutAsyncBetaAsset
 	}
 }
 
-int32 USpoutAsyncBetaAssetCommandlet::Main(const FString& Params)
+int32 USpoutAsyncReceiveAssetCommandlet::Main(const FString& Params)
 {
-	using namespace SpoutAsyncBetaAsset;
-	FString Mode, OutPath, MapPath, AssetPath, Label = TEXT("AsyncBetaReceiver");
+	using namespace SpoutAsyncReceiveAsset;
+	FString Mode, OutPath, MapPath, AssetPath, Label = TEXT("AsyncReceiver");
 	FParse::Value(*Params, TEXT("Mode="), Mode);
 	FParse::Value(*Params, TEXT("Label="), Label);
 	const bool bAsyncInstance = FParse::Param(*Params, TEXT("AsyncOn"));
@@ -507,6 +507,6 @@ int32 USpoutAsyncBetaAssetCommandlet::Main(const FString& Params)
 	const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&Text);
 	FJsonSerializer::Serialize(J, Writer);
 	if (!OutPath.IsEmpty()) FFileHelper::SaveStringToFile(Text, *OutPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-	UE_LOG(LogTemp, Display, TEXT("SpoutAsyncBetaAsset %s: %s"), *Mode, bOk ? TEXT("ok") : TEXT("FAILED"));
+	UE_LOG(LogTemp, Display, TEXT("SpoutAsyncReceiveAsset %s: %s"), *Mode, bOk ? TEXT("ok") : TEXT("FAILED"));
 	return bOk ? 0 : 1;
 }

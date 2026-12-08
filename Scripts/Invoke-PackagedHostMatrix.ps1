@@ -33,7 +33,7 @@
     the same machine-readable evidence as a Development one.
 
 .EXAMPLE
-    .\Scripts\Invoke-PackagedHostMatrix.ps1 -EngineVersions 5.3,5.8 -Configurations Development,Shipping -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\Invoke-PackagedHostMatrix.ps1 -EngineVersions 5.3,5.8 -Configurations Development,Shipping -EvidenceRoot .\Artifacts\Validation\run
 #>
 [CmdletBinding()]
 param(
@@ -100,31 +100,31 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$invocation = New-TrackDEvidenceRun -Parent $EvidenceRoot -Label 'packaged'
+$invocation = New-SpoutEvidenceRun -Parent $EvidenceRoot -Label 'packaged'
 $archiveCandidate = $null
 $pluginSourceRoot = $RepoRoot
 if ($PluginArchive) {
-    $versions = @(Expand-TrackDList $EngineVersions)
+    $versions = @(Expand-SpoutList $EngineVersions)
     if ($versions.Count -ne 1) { throw 'An archive qualification must name exactly one engine version' }
-    $archiveCandidate = Expand-TrackDArchiveCandidate -ArchivePath $PluginArchive -DestinationParent $WorkRoot -EvidenceRoot $invocation.Directory
+    $archiveCandidate = Expand-SpoutArchiveCandidate -ArchivePath $PluginArchive -DestinationParent $WorkRoot -EvidenceRoot $invocation.Directory
     if ($archiveCandidate.BuildIdentity.Engine.Version -ne $versions[0]) { throw 'Candidate archive belongs to a different engine' }
     $pluginSourceRoot = $archiveCandidate.PluginRoot
-    if ((Get-TrackDSha256 (Join-Path $pluginSourceRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll')) -ne (Get-TrackDSha256 (Join-Path $RepoRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll'))) { throw 'Native peer SDK differs from the candidate SDK' }
+    if ((Get-SpoutSha256 (Join-Path $pluginSourceRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll')) -ne (Get-SpoutSha256 (Join-Path $RepoRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll'))) { throw 'Native peer SDK differs from the candidate SDK' }
 }
-$runInputs = Get-TrackDSourceIdentity -Root $pluginSourceRoot
-$nativeTools = Build-TrackDNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
+$runInputs = Get-SpoutSourceIdentity -Root $pluginSourceRoot
+$nativeTools = Build-SpoutNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
 
-$EngineVersions = Expand-TrackDList $EngineVersions
-$Configurations = Expand-TrackDList $Configurations
+$EngineVersions = Expand-SpoutList $EngineVersions
+$Configurations = Expand-SpoutList $Configurations
 # Shipping compiles out command-line ini overrides and console commands, so such extra arguments reach Development rows only.
 $extraOverridesShipping = (@($ExtraLaunchArguments | Where-Object { $_ -match '^-(ini:|ExecCmds)' }).Count -gt 0) -and ($Configurations -contains 'Shipping')
 if ($extraOverridesShipping) { Write-Warning 'ExtraLaunchArguments with -ini: or -ExecCmds take no effect in Shipping rows (compiled out); they apply to Development rows only' }
-$EnginePaths = Expand-TrackDList $EnginePaths
+$EnginePaths = Expand-SpoutList $EnginePaths
 
 # A degenerate list like "-EngineVersions ','" or "-Configurations ','" survives the mandatory
 # check, expands to nothing, and the row loop never runs - the matrix would then print
@@ -174,12 +174,12 @@ foreach ($dir in @($packagedHostsEvidence, $smokeEvidence, $lifecycleEvidence, $
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
-$pluginName = Get-TrackDPluginName
-$hostProjectName = Get-TrackDHostProjectName
-$pluginVersion = Get-TrackDPluginVersion $RepoRoot
+$pluginName = Get-SpoutPluginName
+$hostProjectName = Get-SpoutHostProjectName
+$pluginVersion = Get-SpoutPluginVersion $RepoRoot
 
 $repoSpoutDll = Join-Path $RepoRoot 'Source\ThirdParty\Spout\lib\amd64\Spout.dll'
-$repoSpoutDllHash = Get-TrackDSha256 $repoSpoutDll
+$repoSpoutDllHash = Get-SpoutSha256 $repoSpoutDll
 if (-not $repoSpoutDllHash)
 {
     throw "The repository Spout.dll is missing at $repoSpoutDll; there is nothing to compare packaged copies against."
@@ -252,23 +252,23 @@ function Find-PackagedExecutable
     return ($candidates | Sort-Object Length -Descending | Select-Object -First 1).FullName
 }
 
-Write-TrackDSection "Packaged-host matrix - plugin $pluginVersion"
-Write-TrackDStep "Repository     : $RepoRoot"
-Write-TrackDStep "Evidence       : $EvidenceRoot"
-Write-TrackDStep "Engines        : $($EngineVersions -join ', ')"
-Write-TrackDStep "Configurations : $($Configurations -join ', ')"
-Write-TrackDStep "Launch repeats : $LaunchRepeats"
-Write-TrackDStep "Repo Spout.dll : $repoSpoutDllHash"
+Write-SpoutSection "Packaged-host matrix - plugin $pluginVersion"
+Write-SpoutStep "Repository     : $RepoRoot"
+Write-SpoutStep "Evidence       : $EvidenceRoot"
+Write-SpoutStep "Engines        : $($EngineVersions -join ', ')"
+Write-SpoutStep "Configurations : $($Configurations -join ', ')"
+Write-SpoutStep "Launch repeats : $LaunchRepeats"
+Write-SpoutStep "Repo Spout.dll : $repoSpoutDllHash"
 
 foreach ($version in $EngineVersions)
 {
-    $enginePath = Resolve-TrackDEnginePath -Version $version -EngineRoot $EngineRoot -ExplicitMap $explicitMap
-    $engine = Get-TrackDEngineFacts -Version $version -EnginePath $enginePath
+    $enginePath = Resolve-SpoutEnginePath -Version $version -EngineRoot $EngineRoot -ExplicitMap $explicitMap
+    $engine = Get-SpoutEngineFacts -Version $version -EnginePath $enginePath
 
     foreach ($configuration in $Configurations)
     {
         $rowLabel = "UE $version / $configuration"
-        Write-TrackDSection $rowLabel
+        Write-SpoutSection $rowLabel
 
         $shortVersion = $version.Replace('.', '')
         $shortConfig = if ($configuration -eq 'Shipping') { 's' } else { 'd' }
@@ -285,7 +285,7 @@ foreach ($version in $EngineVersions)
             ArchiveCandidate    = $archiveCandidate
             SourceIdentity      = $runInputs
             NativeTools         = $nativeTools
-            Schema              = 'spoutplugin-trackd-packaged-host-row/1'
+            Schema              = 'spoutplugin-packaged-host-row/1'
             RowKey              = $rowKey
             EngineVersion       = $version
             EnginePath          = $enginePath
@@ -334,7 +334,7 @@ foreach ($version in $EngineVersions)
             param($Row, $Problems, $Label, $ManifestPath)
             $Row.Problems = $Problems.ToArray()
             $Row.Status = if ($Problems.Count -eq 0) { 'Passed' } else { 'Failed' }
-            Write-TrackDJson -InputObject $Row -Path $ManifestPath
+            Write-SpoutJson -InputObject $Row -Path $ManifestPath
             return $Row.Status
         }
 
@@ -344,14 +344,14 @@ foreach ($version in $EngineVersions)
             [void] (Complete-Row -Row $row -Problems $problems -Label $rowLabel -ManifestPath $rowManifestPath)
             [void] $rows.Add($row)
             [void] $failures.Add("$rowLabel : engine not installed")
-            Write-TrackDBad "engine not installed at $enginePath"
+            Write-SpoutBad "engine not installed at $enginePath"
             continue
         }
 
         # --- Stage ------------------------------------------------------------------------------
-        Write-TrackDStep "Staging project : $stagingDir"
-        $staging = New-TrackDHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -PluginSourceRoot $pluginSourceRoot -PreservePluginBuildOutput:([bool]$PluginArchive) -Force
-        $row['HostSourceIdentity'] = Get-TrackDSourceIdentity -Root $staging.ProjectDir -Kind Host
+        Write-SpoutStep "Staging project : $stagingDir"
+        $staging = New-SpoutHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -PluginSourceRoot $pluginSourceRoot -PreservePluginBuildOutput:([bool]$PluginArchive) -Force
+        $row['HostSourceIdentity'] = Get-SpoutSourceIdentity -Root $staging.ProjectDir -Kind Host
         if ($staging.MissingItems.Count -gt 0)
         {
             [void] $problems.Add("plugin staging is missing: $($staging.MissingItems -join ', ')")
@@ -388,7 +388,7 @@ foreach ($version in $EngineVersions)
         )
 
         $row.UatCommand = ('"{0}" {1}' -f $engine.RunUAT, ($uatArgs -join ' '))
-        Write-TrackDStep "Running BuildCookRun ($configuration)"
+        Write-SpoutStep "Running BuildCookRun ($configuration)"
 
         $uatResult = $null
         while ($true)
@@ -396,14 +396,14 @@ foreach ($version in $EngineVersions)
             # Settle before packaging. Rows run back to back, and an unrelated Unreal build may also be
             # running on the machine; either way, a row started while another process holds
             # UnrealBuildTool's machine-global state fails almost at once, having compiled nothing.
-            $settled = Wait-TrackDBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
+            $settled = Wait-SpoutBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
             if ($settled -gt 0)
             {
                 $row.BuildToolWaitSeconds += $settled
-                Write-TrackDStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
+                Write-SpoutStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
             }
 
-            $uatResult = Invoke-TrackDProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs `
+            $uatResult = Invoke-SpoutProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs `
                 -StdOutPath $uatLog -TimeoutSeconds $PackageTimeoutSeconds -WorkingDirectory $WorkRoot
 
             if ($uatResult.ExitCode -eq 0) { break }
@@ -411,32 +411,32 @@ foreach ($version in $EngineVersions)
             # Two environmental conditions are retried, and only these two. Both are properties of
             # the machine rather than of the plugin, and both are counted separately in the manifest
             # so an environmental retry is never mistaken for a flaky build.
-            if ((Test-TrackDLogForBuildMutex $uatLog) -and $row.MutexRetries -lt $MutexRetries)
+            if ((Test-SpoutLogForBuildMutex $uatLog) -and $row.MutexRetries -lt $MutexRetries)
             {
                 $row.MutexRetries++
-                Write-TrackDWarn "UnrealBuildTool contention; waiting for the other build to finish"
-                [void] (Wait-TrackDBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds -PollSeconds 10)
+                Write-SpoutWarn "UnrealBuildTool contention; waiting for the other build to finish"
+                [void] (Wait-SpoutBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds -PollSeconds 10)
                 continue
             }
 
-            if ((Test-TrackDLogForResourceExhaustion $uatLog) -and $row.ResourceRetries -lt $ResourceRetries)
+            if ((Test-SpoutLogForResourceExhaustion $uatLog) -and $row.ResourceRetries -lt $ResourceRetries)
             {
                 # MSVC could not get virtual memory for a PCH. Waiting lets whatever else on this
                 # machine was holding memory release it; the same source compiles cleanly once it
                 # has. Nothing is killed to make room.
                 $row.ResourceRetries++
-                Write-TrackDWarn "the compiler ran out of memory (C3859/C1076); waiting before retrying"
+                Write-SpoutWarn "the compiler ran out of memory (C3859/C1076); waiting before retrying"
                 Start-Sleep -Seconds 60
                 continue
             }
 
-            if ((Test-TrackDLogForZenStoreFailure $uatLog) -and $row.ZenRetries -lt $ZenRetries)
+            if ((Test-SpoutLogForZenStoreFailure $uatLog) -and $row.ZenRetries -lt $ZenRetries)
             {
                 # UnrealPak could not reach the Zen Store service. It is machine-global and started
                 # on demand, so it is briefly absent while restarting; waiting lets it come back.
                 # Never started or stopped here - that would be managing another process's service.
                 $row.ZenRetries++
-                Write-TrackDWarn "the Zen Store service was unreachable; waiting before retrying"
+                Write-SpoutWarn "the Zen Store service was unreachable; waiting before retrying"
                 Start-Sleep -Seconds 60
                 continue
             }
@@ -464,18 +464,18 @@ foreach ($version in $EngineVersions)
         }
         if ($uatResult.ExitCode -ne 0)
         {
-            $classification = if (Test-TrackDLogForResourceExhaustion $uatLog) { ' (host ran out of compiler memory)' }
-                elseif (Test-TrackDLogForBuildMutex $uatLog) { ' (UnrealBuildTool mutex conflict)' }
+            $classification = if (Test-SpoutLogForResourceExhaustion $uatLog) { ' (host ran out of compiler memory)' }
+                elseif (Test-SpoutLogForBuildMutex $uatLog) { ' (UnrealBuildTool mutex conflict)' }
                 else { '' }
 
             [void] $problems.Add("BuildCookRun failed with exit code $($uatResult.ExitCode)$classification; see $uatLog")
             [void] (Complete-Row -Row $row -Problems $problems -Label $rowLabel -ManifestPath $rowManifestPath)
             [void] $rows.Add($row)
             [void] $failures.Add("$rowLabel : BuildCookRun failed (exit $($uatResult.ExitCode))$classification")
-            Write-TrackDBad "BuildCookRun failed (exit $($uatResult.ExitCode))$classification"
+            Write-SpoutBad "BuildCookRun failed (exit $($uatResult.ExitCode))$classification"
             continue
         }
-        Write-TrackDGood "BuildCookRun exit 0 ($($uatResult.DurationSeconds)s)"
+        Write-SpoutGood "BuildCookRun exit 0 ($($uatResult.DurationSeconds)s)"
 
         # --- Inspect the packaged layout --------------------------------------------------------
         $executablePath = Find-PackagedExecutable -ArchiveDir $archiveDir -ProjectName $hostProjectName
@@ -487,10 +487,10 @@ foreach ($version in $EngineVersions)
         }
         else
         {
-            $row.ExecutableSha256 = Get-TrackDSha256 $executablePath
-            if ((Get-TrackDSourceIdentity -Root $staging.PluginDir).Digest -ne $runInputs.Digest) { throw 'Staged source identity changed during packaging' }
-            $row['BuildIdentity'] = New-TrackDArtifactIdentity -Artifact $executablePath -SourceIdentity $runInputs -Engine $engine -Configuration $configuration -Git (Get-TrackDGitInfo $RepoRoot) -HostSourceIdentity $row.HostSourceIdentity -CompanionRoot $archiveDir
-            Write-TrackDGood "executable: $executablePath"
+            $row.ExecutableSha256 = Get-SpoutSha256 $executablePath
+            if ((Get-SpoutSourceIdentity -Root $staging.PluginDir).Digest -ne $runInputs.Digest) { throw 'Staged source identity changed during packaging' }
+            $row['BuildIdentity'] = New-SpoutArtifactIdentity -Artifact $executablePath -SourceIdentity $runInputs -Engine $engine -Configuration $configuration -Git (Get-SpoutGitInfo $RepoRoot) -HostSourceIdentity $row.HostSourceIdentity -CompanionRoot $archiveDir
+            Write-SpoutGood "executable: $executablePath"
         }
 
         $stagedProjectRoot = Join-Path $archiveDir ('Windows\{0}' -f $hostProjectName)
@@ -543,7 +543,7 @@ foreach ($version in $EngineVersions)
         }
         else
         {
-            Write-TrackDGood "plugin descriptor staged ($descriptorEntry)"
+            Write-SpoutGood "plugin descriptor staged ($descriptorEntry)"
         }
 
         # The runtime DLL must be staged as a NonUFS file: it is loaded by the OS loader, which
@@ -557,7 +557,7 @@ foreach ($version in $EngineVersions)
         }
         else
         {
-            Write-TrackDGood "Spout.dll staged as a NonUFS file"
+            Write-SpoutGood "Spout.dll staged as a NonUFS file"
         }
 
         # Cooked maps: proof the smoke sequence has somewhere to travel to.
@@ -584,7 +584,7 @@ foreach ($version in $EngineVersions)
         else
         {
             $row.ActualSpoutDllPath = $expectedDll
-            $row.SpoutDllSha256 = Get-TrackDSha256 $expectedDll
+            $row.SpoutDllSha256 = Get-SpoutSha256 $expectedDll
             $row.SpoutDllSizeBytes = (Get-Item -LiteralPath $expectedDll).Length
             $row.SpoutDllMatchesRepository = ($row.SpoutDllSha256 -eq $repoSpoutDllHash)
 
@@ -594,7 +594,7 @@ foreach ($version in $EngineVersions)
             }
             else
             {
-                Write-TrackDGood "Spout.dll staged at the expected path (sha256 $($row.SpoutDllSha256))"
+                Write-SpoutGood "Spout.dll staged at the expected path (sha256 $($row.SpoutDllSha256))"
             }
         }
 
@@ -602,7 +602,7 @@ foreach ($version in $EngineVersions)
         # either, and which one it picked would depend on search order rather than on staging.
         $allDlls = @(Get-ChildItem -LiteralPath $archiveDir -Filter 'Spout.dll' -File -Recurse -ErrorAction SilentlyContinue)
         $duplicates = @($allDlls | Where-Object { $_.FullName -ne $expectedDll } | ForEach-Object {
-            [ordered] @{ Path = $_.FullName; Sha256 = (Get-TrackDSha256 $_.FullName) }
+            [ordered] @{ Path = $_.FullName; Sha256 = (Get-SpoutSha256 $_.FullName) }
         })
         $row.DuplicateSpoutDlls = $duplicates
         if ($duplicates.Count -gt 0)
@@ -614,7 +614,7 @@ foreach ($version in $EngineVersions)
         }
         else
         {
-            Write-TrackDGood "exactly one Spout.dll in the package"
+            Write-SpoutGood "exactly one Spout.dll in the package"
         }
 
         # --- Launch -----------------------------------------------------------------------------
@@ -650,16 +650,16 @@ foreach ($version in $EngineVersions)
                     "-abslog=$absLog"
                 )
 
-                Write-TrackDStep "Launch $attempt/$LaunchRepeats"
-                $identity = New-TrackDLaunchIdentity -Directory $launchEvidence -ArtifactIdentity $row.BuildIdentity -Executable $executablePath
-                $launchArgs += Get-TrackDIdentityArguments $identity
+                Write-SpoutStep "Launch $attempt/$LaunchRepeats"
+                $identity = New-SpoutLaunchIdentity -Directory $launchEvidence -ArtifactIdentity $row.BuildIdentity -Executable $executablePath
+                $launchArgs += Get-SpoutIdentityArguments $identity
                 $launchArgs += "-SpoutNativePeer=$($nativeTools.Executable)"
                 if ($ExtraLaunchArguments.Count -gt 0) { $launchArgs += $ExtraLaunchArguments }
-                $launchResult = Invoke-TrackDProcess -FilePath $executablePath -ArgumentList $launchArgs `
+                $launchResult = Invoke-SpoutProcess -FilePath $executablePath -ArgumentList $launchArgs `
                     -StdOutPath $hostLog -TimeoutSeconds $LaunchTimeoutSeconds `
                     -WorkingDirectory (Split-Path -Parent $executablePath)
 
-                $verdict = Read-TrackDSmokeResult -ResultDir $launchEvidence `
+                $verdict = Read-SpoutSmokeResult -ResultDir $launchEvidence `
                     -RequiredMarkers $RequiredSmokeMarkers -ProcessResult $launchResult
 
                 # The decisive check: the path the host says the loader resolved must be the path
@@ -679,7 +679,7 @@ foreach ($version in $EngineVersions)
                 }
 
                 $launchProblems = @($verdict.Problems)
-                $identityCheck = Test-TrackDLaunchIdentity $identity $launchResult
+                $identityCheck = Test-SpoutLaunchIdentity $identity $launchResult
                 $launchProblems += $identityCheck.Problems
                 if (-not $reportedDllPath)
                 {
@@ -692,7 +692,7 @@ foreach ($version in $EngineVersions)
 
                 # GameViewport evidence: the markers prove the scenario ran; the field
                 # validation proves what it observed. A missing required field fails the launch.
-                $viewportCheck = Test-TrackDViewportEvidence -EngineVersion $version -HostFields $verdict.HostFields
+                $viewportCheck = Test-SpoutViewportEvidence -EngineVersion $version -HostFields $verdict.HostFields
                 $launchProblems += @($viewportCheck.Problems)
 
                 $launchRecord = [ordered] @{
@@ -721,13 +721,13 @@ foreach ($version in $EngineVersions)
 
                 if ($launchRecord.Passed)
                 {
-                    Write-TrackDGood "launch $attempt passed (exit 0, all markers, DLL path verified, viewport evidence complete)"
+                    Write-SpoutGood "launch $attempt passed (exit 0, all markers, DLL path verified, viewport evidence complete)"
                 }
                 else
                 {
                     foreach ($problem in $launchProblems)
                     {
-                        Write-TrackDBad "launch $attempt : $problem"
+                        Write-SpoutBad "launch $attempt : $problem"
                         [void] $problems.Add("launch $attempt : $problem")
                     }
                 }
@@ -748,7 +748,7 @@ foreach ($version in $EngineVersions)
         }
         else
         {
-            Write-TrackDGood "$rowLabel PASSED"
+            Write-SpoutGood "$rowLabel PASSED"
         }
 
         # Free the packaged tree unless asked to keep it. Evidence lives in the evidence directory;
@@ -791,21 +791,21 @@ foreach ($row in $rows)
     })
 }
 
-Write-TrackDJson -InputObject ([ordered] @{
-    Schema       = 'spoutplugin-trackd-dll-matrix/1'
+Write-SpoutJson -InputObject ([ordered] @{
+    Schema       = 'spoutplugin-dll-matrix/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
-    RepositorySpoutDll = Get-TrackDFileFacts $repoSpoutDll
+    RepositorySpoutDll = Get-SpoutFileFacts $repoSpoutDll
     Rows         = $dllMatrix.ToArray()
 }) -Path (Join-Path $hashEvidence 'dll-staging-matrix.json')
 
 $manifest = [ordered] @{
-    Schema         = 'spoutplugin-trackd-packaged-host-matrix/1'
+    Schema         = 'spoutplugin-packaged-host-matrix/1'
     GeneratedUtc   = (Get-Date).ToUniversalTime().ToString('o')
     RepoRoot       = $RepoRoot
     PluginName     = $pluginName
     PluginVersion  = $pluginVersion
-    Git            = Get-TrackDGitInfo $RepoRoot
-    Host           = Get-TrackDHostSummary
+    Git            = Get-SpoutGitInfo $RepoRoot
+    Host           = Get-SpoutHostSummary
     RequestedEngines = $EngineVersions
     Configurations = $Configurations
     LaunchRepeats  = $LaunchRepeats
@@ -819,7 +819,7 @@ $manifest = [ordered] @{
 }
 
 $manifestPath = Join-Path $manifestEvidence 'packaged-host-matrix.json'
-Write-TrackDJson -InputObject $manifest -Path $manifestPath
+Write-SpoutJson -InputObject $manifest -Path $manifestPath
 
 # The lifecycle evidence is a projection of the same rows, kept separately because lifecycle and
 # level travel are tracked as their own required outcome.
@@ -847,8 +847,8 @@ foreach ($row in $rows)
         })
     }
 }
-Write-TrackDJson -InputObject ([ordered] @{
-    Schema       = 'spoutplugin-trackd-lifecycle/1'
+Write-SpoutJson -InputObject ([ordered] @{
+    Schema       = 'spoutplugin-lifecycle/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
     Rows         = $lifecycleRows.ToArray()
 }) -Path (Join-Path $lifecycleEvidence 'lifecycle-results.json')
@@ -869,4 +869,4 @@ else
 }
 Write-Host "Manifest: $manifestPath" -ForegroundColor Cyan
 
-exit (Get-TrackDExitCode -FailureCount $failures.Count)
+exit (Get-SpoutExitCode -FailureCount $failures.Count)

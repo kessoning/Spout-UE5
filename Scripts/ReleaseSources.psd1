@@ -44,7 +44,7 @@
         @{ Path = 'CHANGELOG.md';                Category = 'docs';       Note = 'Technical source of truth for what changed; validated for version agreement.' }
         @{ Path = 'build.ps1';                   Category = 'release';    Note = 'AUD-010. The release script itself is a release input.' }
         @{ Path = 'build.bat';                   Category = 'release';    Note = 'AUD-010. Propagates the PowerShell exit code to the caller.' }
-        @{ Path = 'Scripts/...';                 Category = 'release';    Note = 'Track D validation pipeline, including this manifest.' }
+        @{ Path = 'Scripts/...';                 Category = 'release';    Note = 'Release validation pipeline, including this manifest.' }
     )
 
     # Needed to VALIDATE a release rather than to produce one. A clean copy without these can still

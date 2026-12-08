@@ -84,9 +84,9 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   Ignore and Invert rewrite the alpha of each new received frame in place with a blend-only pass, before the output
   render target copy. The actor's Applied Settings names the Alpha in effect when it is not Use; changing it reopens
   the actor's session (shown again within a frame or two, also from a paused sender).
-- `Spout.T1.ViewportOptions` (test builds, -game only): the viewport sources with options against their plain stream.
-  `Spout.T1.ConvertTiming` (test builds): GPU time of the pass and of a plain copy at 1080p and 4K.
-  `Spout.T1.ReceiveStats` (test builds): receives a named sender after a wait and logs its size and pixel statistics.
+- `Spout.Test.ViewportOptions` (test builds, -game only): the viewport sources with options against their plain stream.
+  `Spout.Test.ConvertTiming` (test builds): GPU time of the pass and of a plain copy at 1080p and 4K.
+  `Spout.Test.ReceiveStats` (test builds): receives a named sender after a wait and logs its size and pixel statistics.
 
 - **Media Framework:** a new `SpoutMedia` runtime module (Win64) with two assets, created from the Content Browser's
   Media category. See `Docs/MEDIA_FRAMEWORK.md`.
@@ -150,6 +150,11 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   taken out of order or thread-owned state is used from the wrong thread. Test and Shipping builds compile these
   checks out.
   No behaviour changes.
+- Repository tooling: the validation pipeline is `build.bat -Validation` (was `build.bat -TrackD`), run by
+  `Scripts/Invoke-Validation.ps1` with its module `Scripts/SpoutValidation.psm1`. Automation tests are grouped by
+  what they check: `SpoutPlugin.Transfer`, `Integration`, `Limits`, `Examples`, `Runtime`, `Lifecycle` and
+  `AsyncReceive` replace the former `P0`, `P1`, `P2`, `TrackD`, `AsyncBeta` and `Async` groups. The development
+  console checks are `Spout.Test.*` (were `Spout.T1.*`). None of these ship in the plugin archive.
 
 ### Deprecated
 These still work and will be removed in a later major version. Each shows a deprecation warning in Blueprints and C++
@@ -182,10 +187,10 @@ naming its replacement.
   UE 5.8 with them.
 - BuildPlugin of the shipped files on UE 5.6-5.9, unity and with `-StrictIncludes` (no unity, no PCH): no plugin
   warning. With the editor icons, UE 5.8 again (both ways): no plugin warning.
-- `Spout.T1.Viewport` (the exact viewport check, with a resize) and `Spout.T1.ViewportOptions` passed on UE 5.8:
+- `Spout.Test.Viewport` (the exact viewport check, with a resize) and `Spout.Test.ViewportOptions` passed on UE 5.8:
   the flipped 8-bit opaque stream equals the plain one within 8-bit rounding, the 50% stream has half the size, and
   the whole window as 16-bit float is within 0.00048 of the exact decode, alpha inverted.
-- The pass's GPU time (`Spout.T1.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to 41 µs at 4K
+- The pass's GPU time (`Spout.Test.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to 41 µs at 4K
   into 8-bit, against 11 and 36 µs for a plain copy.
 - UE 5.3, 5.4 and 5.5 (installed later): 214 of 214 on each, built with the compilers Fab's build farm uses for them
   (MSVC 14.34 for UE 5.3, 14.38 for UE 5.4 and 5.5); no plugin warning. UE 5.3 and 5.4 do not compile with MSVC 14.40

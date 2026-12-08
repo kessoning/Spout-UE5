@@ -1,17 +1,17 @@
 // Copyright (c) 2026 Giovanni Muzio (Kesson)
 // SPDX-License-Identifier: MIT
 //
-// Native tests of the viewport check's phases (Source/SpoutPlugin/Private/Tests/SpoutT1ViewportSequence.h),
+// Native tests of the viewport check's phases (Source/SpoutPlugin/Private/Tests/SpoutViewportCheckSequence.h),
 // compiled from the plugin's own header without Unreal and without a GPU.
 //
 // The point: the resize is requested exactly once per size, in the tick that enters the Resize phase, whether the
 // next tick runs in the same frame or in a later one; never when the viewport already has the size; and the two sizes
 // are sent, received and verified in order.
-#include "Tests/SpoutT1ViewportSequence.h"
+#include "Tests/SpoutViewportCheckSequence.h"
 #include <iostream>
 #include <vector>
 
-using namespace SpoutT1;
+using namespace SpoutViewportCheck;
 
 static int Failures = 0;
 static int Checks = 0;

@@ -55,7 +55,7 @@
 #define SPOUT_TRACKD_TEST_FLAGS \
 	(EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 
-namespace SpoutTrackDTests
+namespace SpoutRuntimeTests
 {
 	/** Absolute path of the Spout.dll currently mapped into this process, or empty. */
 	FString GetLoadedSpoutDllPath()
@@ -134,11 +134,11 @@ namespace SpoutTrackDTests
 // =================================================================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutTrackDModuleLoadedTest,
-	"SpoutPlugin.TrackD.Runtime.PluginModuleIsLoaded",
+	FSpoutModuleLoadedTest,
+	"SpoutPlugin.Runtime.PluginModuleIsLoaded",
 	SPOUT_TRACKD_TEST_FLAGS)
 
-bool FSpoutTrackDModuleLoadedTest::RunTest(const FString& Parameters)
+bool FSpoutModuleLoadedTest::RunTest(const FString& Parameters)
 {
 	// Trivial to state and not trivial to keep true: a descriptor typo, a platform allow-list
 	// mistake or a module that throws during StartupModule all land here first.
@@ -157,13 +157,13 @@ bool FSpoutTrackDModuleLoadedTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutTrackDRuntimeDllLocationTest,
-	"SpoutPlugin.TrackD.Runtime.RuntimeDllIsLoadedFromADeclaredLocation",
+	FSpoutRuntimeDllLocationTest,
+	"SpoutPlugin.Runtime.RuntimeDllIsLoadedFromADeclaredLocation",
 	SPOUT_TRACKD_TEST_FLAGS)
 
-bool FSpoutTrackDRuntimeDllLocationTest::RunTest(const FString& Parameters)
+bool FSpoutRuntimeDllLocationTest::RunTest(const FString& Parameters)
 {
-	const FString LoadedPath = SpoutTrackDTests::GetLoadedSpoutDllPath();
+	const FString LoadedPath = SpoutRuntimeTests::GetLoadedSpoutDllPath();
 
 	// Not loaded at all is a deployment failure, not a skip. Spout.dll is bundled with the plugin
 	// and the module loads it explicitly at startup, so if it is absent here the build rules or the
@@ -180,7 +180,7 @@ bool FSpoutTrackDRuntimeDllLocationTest::RunTest(const FString& Parameters)
 	const FString LoadedDirectory = FPaths::GetPath(LoadedPath);
 
 	bool bDeclared = false;
-	for (const FString& Directory : SpoutTrackDTests::GetDeclaredDllDirectories())
+	for (const FString& Directory : SpoutRuntimeTests::GetDeclaredDllDirectories())
 	{
 		if (LoadedDirectory.Equals(Directory, ESearchCase::IgnoreCase))
 		{
@@ -202,7 +202,7 @@ bool FSpoutTrackDRuntimeDllLocationTest::RunTest(const FString& Parameters)
 		AddError(FString::Printf(
 			TEXT("Spout.dll was loaded from '%s', which is none of the declared locations: %s"),
 			*LoadedDirectory,
-			*FString::Join(SpoutTrackDTests::GetDeclaredDllDirectories(), TEXT(", "))));
+			*FString::Join(SpoutRuntimeTests::GetDeclaredDllDirectories(), TEXT(", "))));
 	}
 
 	// A zero-byte or missing file that the loader nonetheless reports would mean the handle refers
@@ -214,11 +214,11 @@ bool FSpoutTrackDRuntimeDllLocationTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutTrackDApiAnswersTest,
-	"SpoutPlugin.TrackD.Runtime.SpoutApiAnswersDeterministically",
+	FSpoutApiAnswersTest,
+	"SpoutPlugin.Runtime.SpoutApiAnswersDeterministically",
 	SPOUT_TRACKD_TEST_FLAGS)
 
-bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
+bool FSpoutApiAnswersTest::RunTest(const FString& Parameters)
 {
 	// The DLL being mapped proves deployment. This proves the plugin can USE it: GetMaxSenders
 	// leaves its output at 0 whenever Spout is unavailable, so a positive limit is an answer that
@@ -260,7 +260,7 @@ bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const bool bFound = USpoutBPFunctionLibrary::GetSenderInfo(
-		FName(TEXT("SpoutTrackD_NoSuchSender_9f3a1c")), Info);
+		FName(TEXT("SpoutRuntime_NoSuchSender_9f3a1c")), Info);
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TestFalse(TEXT("a sender that does not exist is not reported as found"), bFound);
@@ -276,16 +276,16 @@ bool FSpoutTrackDApiAnswersTest::RunTest(const FString& Parameters)
 // =================================================================================================
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutTrackDRepeatedStreamCyclesTest,
-	"SpoutPlugin.TrackD.Lifecycle.RepeatedOpenCloseCyclesStayCorrect",
+	FSpoutRepeatedStreamCyclesTest,
+	"SpoutPlugin.Lifecycle.RepeatedOpenCloseCyclesStayCorrect",
 	SPOUT_TRACKD_TEST_FLAGS)
 
-bool FSpoutTrackDRepeatedStreamCyclesTest::RunTest(const FString& Parameters)
+bool FSpoutRepeatedStreamCyclesTest::RunTest(const FString& Parameters)
 {
 	// A local session, so nothing here can cancel a live stream in the same process.
 	FSpoutSession Session;
 
-	const FName Name(TEXT("TrackDCycles"));
+	const FName Name(TEXT("SpoutLifecycleCycles"));
 	const int32 CycleCount = 100;
 
 	TArray<FSpoutStreamToken> PreviousTokens;
@@ -356,23 +356,23 @@ bool FSpoutTrackDRepeatedStreamCyclesTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-	FSpoutTrackDRepeatedReceiverOwnershipTest,
-	"SpoutPlugin.TrackD.Lifecycle.RepeatedReceiverCyclesLeaveNothingTracked",
+	FSpoutRepeatedReceiverOwnershipTest,
+	"SpoutPlugin.Lifecycle.RepeatedReceiverCyclesLeaveNothingTracked",
 	SPOUT_TRACKD_TEST_FLAGS)
 
-bool FSpoutTrackDRepeatedReceiverOwnershipTest::RunTest(const FString& Parameters)
+bool FSpoutRepeatedReceiverOwnershipTest::RunTest(const FString& Parameters)
 {
 	// Local tracker: releasing the process-wide one would take out a live receiver.
 	FSpoutReceiverOwnership Ownership;
 
-	const FName ReceiverName(TEXT("TrackDReceiverCycles"));
+	const FName ReceiverName(TEXT("SpoutLifecycleReceiverCycles"));
 	const FName ParameterName(TEXT("SpoutTexture"));
 	const int32 CycleCount = 25;
 
 	for (int32 Cycle = 0; Cycle < CycleCount; ++Cycle)
 	{
-		UTexture2D* Texture = SpoutTrackDTests::MakeTexture();
-		UMaterialInstanceDynamic* Material = SpoutTrackDTests::MakeMaterial();
+		UTexture2D* Texture = SpoutRuntimeTests::MakeTexture();
+		UMaterialInstanceDynamic* Material = SpoutRuntimeTests::MakeMaterial();
 
 		if (Texture == nullptr || Material == nullptr)
 		{

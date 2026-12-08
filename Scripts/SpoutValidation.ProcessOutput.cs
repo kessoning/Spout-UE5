@@ -6,7 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 
 // Drain independently of PowerShell's event pump, with bounded buffering and live log files.
-public static class TrackDProcessOutput
+public static class SpoutValidationProcessOutput
 {
     public static async Task Drain(StreamReader reader, string path, CancellationToken cancellation)
     {

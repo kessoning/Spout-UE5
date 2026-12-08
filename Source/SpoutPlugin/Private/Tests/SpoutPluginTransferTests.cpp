@@ -27,7 +27,7 @@
 #include "UObject/Package.h"
 #include <atomic>
 
-#define SPOUT_P0_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+#define SPOUT_TRANSFER_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 
 namespace
 {
@@ -63,11 +63,11 @@ namespace
 		const FString Requested = Field(TEXT("requested"));
 		const FString Actual = Field(TEXT("actual"));
 		const bool bMatch = bRead && !Unreal.IsEmpty() && Text.Contains(TEXT("\"match\":1"), ESearchCase::CaseSensitive) && Requested == Unreal && Actual == Unreal;
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 peer adapter: mode=%s unreal=%s requested=%s actual=%s match=%d"),
+		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout peer adapter: mode=%s unreal=%s requested=%s actual=%s match=%d"),
 			Mode, *Unreal, bRead ? *Requested : TEXT("unread"), bRead ? *Actual : TEXT("unread"), bMatch ? 1 : 0);
 		Test.TestTrue(FString::Printf(TEXT("the %s peer's device was made on Unreal's adapter %s (requested %s, actual %s)"), Mode, *Unreal, *Requested, *Actual), bMatch);
 	}
-	TArray<FColor> P0MakePattern(int32 W, int32 H, int32 Sequence)
+	TArray<FColor> TransferMakePattern(int32 W, int32 H, int32 Sequence)
 	{
 		TArray<FColor> Pixels;
 		Pixels.SetNumUninitialized(W * H);
@@ -80,8 +80,8 @@ namespace
 	{
 		FTextureRenderTargetResource* Resource = Target->GameThread_GetRenderTargetResource();
 		const int32 W = Target->SizeX, H = Target->SizeY;
-		TArray<FColor> Pixels = P0MakePattern(W, H, Sequence);
-		ENQUEUE_RENDER_COMMAND(SpoutP0Pattern)([Resource, W, H, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
+		TArray<FColor> Pixels = TransferMakePattern(W, H, Sequence);
+		ENQUEUE_RENDER_COMMAND(SpoutTransferPattern)([Resource, W, H, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
 		{
 			Cmd.UpdateTexture2D(Resource->GetRenderTargetTexture(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, W, H), W * sizeof(FColor), reinterpret_cast<const uint8*>(Pixels.GetData()));
 		});
@@ -89,7 +89,7 @@ namespace
 	void QueueRead(UTexture2D* Texture, int32 W, int32 H, TArray<FColor>& Pixels)
 	{
 		FTextureResource* Resource = Texture ? Texture->GetResource() : nullptr;
-		ENQUEUE_RENDER_COMMAND(SpoutP0Read)([Resource, W, H, &Pixels](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutTransferRead)([Resource, W, H, &Pixels](FRHICommandListImmediate& Cmd)
 		{
 			if (!Resource || !Resource->GetTextureRHI()) return;
 			FReadSurfaceDataFlags Flags(RCM_UNorm);
@@ -101,8 +101,8 @@ namespace
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0Pixels, "SpoutPlugin.P0.RealPixelsFirstFrameResizeAndResourceRelease", SPOUT_P0_FLAGS)
-bool FSpoutP0Pixels::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutTransferPixels, "SpoutPlugin.Transfer.RealPixelsFirstFrameResizeAndResourceRelease", SPOUT_TRANSFER_FLAGS)
+bool FSpoutTransferPixels::RunTest(const FString&)
 {
 	FSpoutD3DContext::Get().InitializeIfNeeded();
 	if (!TestTrue(TEXT("real interop device available"), FSpoutD3DContext::Get().IsSpoutAvailable())) return false;
@@ -112,7 +112,7 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 	for (int32 GPU : {1, 0})
 	{
 		Path->Set(GPU, ECVF_SetByCode);
-		const FName Name(*FString::Printf(TEXT("SpoutP0_%s_%d"), *FGuid::NewGuid().ToString(EGuidFormats::Digits), GPU));
+		const FName Name(*FString::Printf(TEXT("SpoutTransfer_%s_%d"), *FGuid::NewGuid().ToString(EGuidFormats::Digits), GPU));
 		TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>(GetTransientPackage()));
 		UMaterialInstanceDynamic* Material = nullptr;
 		UTexture2D* Texture = nullptr;
@@ -122,7 +122,7 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 			// Force the game-thread Send to run BEFORE resource initialization. A
 			// game-thread RHI dereference would reject this first-frame request.
 			FEvent* Gate = FPlatformProcess::GetSynchEventFromPool(true);
-			ENQUEUE_RENDER_COMMAND(SpoutP0DelayInit)([Gate](FRHICommandListImmediate&) { Gate->Wait(10000); });
+			ENQUEUE_RENDER_COMMAND(SpoutTransferDelayInit)([Gate](FRHICommandListImmediate&) { Gate->Wait(10000); });
 			Source->InitCustomFormat(W, H, PF_B8G8R8A8, true);
 			QueuePattern(Source.Get(), Frame + 1);
 			TestTrue(TEXT("send accepted before InitRHI"), USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()));
@@ -130,7 +130,7 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 			FlushRenderingCommands();
 			FPlatformProcess::ReturnSynchEventToPool(Gate);
 			Gate = FPlatformProcess::GetSynchEventFromPool(true);
-			ENQUEUE_RENDER_COMMAND(SpoutP0DelayReceive)([Gate](FRHICommandListImmediate&) { Gate->Wait(10000); });
+			ENQUEUE_RENDER_COMMAND(SpoutTransferDelayReceive)([Gate](FRHICommandListImmediate&) { Gate->Wait(10000); });
 			const bool Accepted = USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
 			TestTrue(TEXT("first receive accepted before InitRHI"), Accepted);
 			TArray<FColor> Actual;
@@ -138,7 +138,7 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 			Gate->Trigger();
 			FlushRenderingCommands();
 			FPlatformProcess::ReturnSynchEventToPool(Gate);
-			const TArray<FColor> Expected = P0MakePattern(W, H, Frame + 1);
+			const TArray<FColor> Expected = TransferMakePattern(W, H, Frame + 1);
 			TestEqual(TEXT("readback dimensions"), Actual.Num(), Expected.Num());
 			TestTrue(*FString::Printf(TEXT("%s complete sequence %d matches every pixel"), GPU ? TEXT("GPU") : TEXT("CPU"), Frame + 1), Actual == Expected);
 
@@ -151,13 +151,13 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 			Actual.Reset(); QueueRead(Texture, W, H, Actual);
 			if (Texture) Texture->UpdateResource();
 			FlushRenderingCommands();
-			TestTrue(TEXT("queued read survives later resource replacement"), Actual == P0MakePattern(W, H, Frame + 11));
+			TestTrue(TEXT("queued read survives later resource replacement"), Actual == TransferMakePattern(W, H, Frame + 11));
 			QueuePattern(Source.Get(), Frame + 21);
 			USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get());
 			FlushRenderingCommands();
 			USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
 			Actual.Reset(); QueueRead(Texture, W, H, Actual); FlushRenderingCommands();
-			TestTrue(TEXT("same-size receive restores writable resource after UpdateResource"), Actual == P0MakePattern(W, H, Frame + 21));
+			TestTrue(TEXT("same-size receive restores writable resource after UpdateResource"), Actual == TransferMakePattern(W, H, Frame + 21));
 		}
 		USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
 		USpoutBPFunctionLibrary::CloseSender(Name);
@@ -170,8 +170,8 @@ bool FSpoutP0Pixels::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0CancelInstall, "SpoutPlugin.P0.CancellationOrdersAfterInFlightInstallation", SPOUT_P0_FLAGS)
-bool FSpoutP0CancelInstall::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutTransferCancelInstall, "SpoutPlugin.Transfer.CancellationOrdersAfterInFlightInstallation", SPOUT_TRANSFER_FLAGS)
+bool FSpoutTransferCancelInstall::RunTest(const FString&)
 {
 	FSpoutSession Session;
 	const FSpoutStreamToken Token = Session.OpenStream(FName(TEXT("InstallationRace")), ESpoutType::Sender);
@@ -197,8 +197,8 @@ bool FSpoutP0CancelInstall::RunTest(const FString&)
 	FPlatformProcess::ReturnSynchEventToPool(CancelStarted); FPlatformProcess::ReturnSynchEventToPool(CancelFinished);
 	return true;
 }
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0ExternalPixels, "SpoutPlugin.P0.ExternalProcessPixelsBothDirections", SPOUT_P0_FLAGS)
-bool FSpoutP0ExternalPixels::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutTransferExternalPixels, "SpoutPlugin.Transfer.ExternalProcessPixelsBothDirections", SPOUT_TRANSFER_FLAGS)
+bool FSpoutTransferExternalPixels::RunTest(const FString&)
 {
 	FString PeerExe;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("SpoutNativePeer="), PeerExe))
@@ -212,7 +212,7 @@ bool FSpoutP0ExternalPixels::RunTest(const FString&)
 	// The peer is made on Unreal's adapter, by LUID, and reports the adapter it was actually made on (CheckPeerAdapter).
 	const FString UnrealLuid = UnrealAdapterLuid();
 	if (!TestFalse(TEXT("Unreal's adapter LUID is known"), UnrealLuid.IsEmpty())) return false;
-	const FString Prefix = TEXT("SpoutExternalP0_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Prefix = TEXT("SpoutExternalTransfer_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FName SendName(*(Prefix + TEXT("_UE")));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>(GetTransientPackage()));
 	Source->InitCustomFormat(32, 16, PF_B8G8R8A8, true);
@@ -272,7 +272,7 @@ bool FSpoutP0ExternalPixels::RunTest(const FString&)
 				if (Actual.Num() && Actual[0].A == 255)
 				{
 					const int32 Sequence = Actual[0].R;
-					if (!TestTrue(TEXT("foreign frame matches every pixel without tearing"), Actual == P0MakePattern(W, H, Sequence))) break;
+					if (!TestTrue(TEXT("foreign frame matches every pixel without tearing"), Actual == TransferMakePattern(W, H, Sequence))) break;
 					Widths.Add(W);
 					if (Sequence != LastSequence) { ++Verified; LastSequence = Sequence; }
 				}
@@ -301,13 +301,13 @@ bool FSpoutP0ExternalPixels::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP0Layouts, "SpoutPlugin.P0.NativeDescriptorMismatchAndMipRejection", SPOUT_P0_FLAGS)
-bool FSpoutP0Layouts::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutTransferLayouts, "SpoutPlugin.Transfer.NativeDescriptorMismatchAndMipRejection", SPOUT_TRANSFER_FLAGS)
+bool FSpoutTransferLayouts::RunTest(const FString&)
 {
 	FSpoutD3DContext& Context = FSpoutD3DContext::Get();
 	Context.InitializeIfNeeded();
 	if (!TestTrue(TEXT("interop device available"), Context.IsSpoutAvailable())) return false;
-	const FString Unique = TEXT("SpoutP0_Layout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Unique = TEXT("SpoutTransfer_Layout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FName Name(*Unique);
 	FTCHARToUTF8 Utf8(*Unique);
 	D3D11_TEXTURE2D_DESC Desc = {};
@@ -355,5 +355,5 @@ bool FSpoutP0Layouts::RunTest(const FString&)
 	USpoutBPFunctionLibrary::CloseSender(Name); FlushRenderingCommands();
 	return true;
 }
-#undef SPOUT_P0_FLAGS
+#undef SPOUT_TRANSFER_FLAGS
 #endif

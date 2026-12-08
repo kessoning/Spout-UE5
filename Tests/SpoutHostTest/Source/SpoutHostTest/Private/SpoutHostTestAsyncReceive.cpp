@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: MIT
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
-// SpoutHostTest.AsyncBetaCheck <report.json> <seconds> <spout name>
-// (or -SpoutAsyncBetaCheck=<report.json> [-SpoutAsyncBetaSeconds=] [-SpoutAsyncBetaName=] on the command line, which also
+// SpoutHostTest.AsyncReceiveCheck <report.json> <seconds> <spout name>
+// (or -SpoutAsyncReceiveCheck=<report.json> [-SpoutAsyncReceiveSeconds=] [-SpoutAsyncReceiveName=] on the command line, which also
 // works in Shipping builds)
 //
-// The Async Receive check of a packaged host (Scripts/AsyncReceiveBeta/README.md). The level it runs in holds
+// The Async Receive check of a packaged host (Scripts/AsyncReceive/README.md). The level it runs in holds
 // shipped receiver examples (BP_SpoutReceiverExample) whose Async Receive setting was SAVED with the level (or left at
 // the class default); the check sets nothing on them. It publishes a moving pattern under the given name (the example
 // receives "UESpout_Test_Example" by default) with the plugin's own sender, for the given time, then records what each
@@ -35,7 +35,7 @@
 #include "UObject/Package.h"
 #include "UObject/StrongObjectPtr.h"
 
-namespace SpoutHostTestAsyncBeta
+namespace SpoutHostTestAsyncReceive
 {
 	constexpr int32 Width = 64, Height = 32, Kept = 16;
 
@@ -52,7 +52,7 @@ namespace SpoutHostTestAsyncBeta
 	{
 		TArray<FColor> Pixels;
 		FTextureResource* Resource = Texture ? Texture->GetResource() : nullptr;
-		ENQUEUE_RENDER_COMMAND(SpoutAsyncBetaCheckRead)([Resource, &Pixels](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutAsyncReceiveCheckRead)([Resource, &Pixels](FRHICommandListImmediate& Cmd)
 		{
 			FRHITexture* RHI = Resource ? Resource->GetTextureRHI() : nullptr;
 			if (!RHI) return;
@@ -92,7 +92,7 @@ namespace SpoutHostTestAsyncBeta
 	static void Finish(const FString& Refusal = FString())
 	{
 		const FSpoutStreamStatus Status = USpoutBPFunctionLibrary::GetSpoutStreamStatus(GRun->Name, ESpoutType::Receiver);
-		FString Json = FString::Printf(TEXT("{\n  \"check\": \"SpoutHostTest.AsyncBetaCheck\",\n  \"level\": \"%s\",\n  \"spoutName\": \"%s\",\n  \"refusal\": \"%s\",\n")
+		FString Json = FString::Printf(TEXT("{\n  \"check\": \"SpoutHostTest.AsyncReceiveCheck\",\n  \"level\": \"%s\",\n  \"spoutName\": \"%s\",\n  \"refusal\": \"%s\",\n")
 			TEXT("  \"status\": {\"active\": %s, \"requested\": \"%s\", \"effective\": \"%s\", \"note\": \"%s\", \"framesSubmitted\": %lld},\n  \"examples\": [\n"),
 			*GRun->Level, *GRun->Name.ToString(), *Refusal.ReplaceCharWithEscapedChar(), Status.bActive ? TEXT("true") : TEXT("false"), ModeName(Status.RequestedReceiveMode),
 			ModeName(Status.EffectiveReceiveMode), *Status.ReceiveModeNote.ReplaceCharWithEscapedChar(), Status.FramesSubmitted);
@@ -114,14 +114,14 @@ namespace SpoutHostTestAsyncBeta
 			const ESpoutReceiveMode Expected = E.bSavedAsync ? ESpoutReceiveMode::Async : ESpoutReceiveMode::Synchronous;
 			const bool bPassed = E.bHasSetting && Status.bActive && Status.RequestedReceiveMode == Expected && Status.EffectiveReceiveMode == Expected && Matched >= 0;
 			bAllPassed &= bPassed;
-			Json += FString::Printf(TEXT("    {\"actor\": \"%s\", \"hasAsyncReceiveBeta\": %s, \"savedAsyncReceiveBeta\": %s, \"receivedTexture\": \"%s\", \"matchedSequence\": %d, \"lastSent\": %d, \"passed\": %s}%s\n"),
+			Json += FString::Printf(TEXT("    {\"actor\": \"%s\", \"hasAsyncReceive\": %s, \"savedAsyncReceive\": %s, \"receivedTexture\": \"%s\", \"matchedSequence\": %d, \"lastSent\": %d, \"passed\": %s}%s\n"),
 				*E.Label, E.bHasSetting ? TEXT("true") : TEXT("false"), E.bSavedAsync ? TEXT("true") : TEXT("false"), Received ? *Received->GetName() : TEXT(""),
 				Matched, GRun->Sent.Num() ? GRun->Sent.Last() : -1, bPassed ? TEXT("true") : TEXT("false"), I + 1 < GRun->Examples.Num() ? TEXT(",") : TEXT(""));
 		}
 		if (Refusal.IsEmpty()) USpoutBPFunctionLibrary::CloseSender(GRun->Name);
 		Json += FString::Printf(TEXT("  ],\n  \"passed\": %s\n}\n"), bAllPassed ? TEXT("true") : TEXT("false"));
 		FFileHelper::SaveStringToFile(Json, *GRun->ReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
-		UE_LOG(LogTemp, Display, TEXT("SpoutHostTest.AsyncBetaCheck: %s, report %s"), bAllPassed ? TEXT("PASSED") : TEXT("FAILED"), *GRun->ReportPath);
+		UE_LOG(LogTemp, Display, TEXT("SpoutHostTest.AsyncReceiveCheck: %s, report %s"), bAllPassed ? TEXT("PASSED") : TEXT("FAILED"), *GRun->ReportPath);
 		GRun.Reset();
 		FPlatformMisc::RequestExitWithStatus(false, bAllPassed ? 0 : 1);
 	}
@@ -132,7 +132,7 @@ namespace SpoutHostTestAsyncBeta
 		++GRun->Sequence;
 		FTextureRenderTargetResource* Resource = GRun->Source->GameThread_GetRenderTargetResource();
 		TArray<FColor> Pixels = Pattern(GRun->Sequence);
-		ENQUEUE_RENDER_COMMAND(SpoutAsyncBetaCheckUpload)([Resource, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutAsyncReceiveCheckUpload)([Resource, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
 		{
 			Cmd.UpdateTexture2D(Resource->GetRenderTargetTexture(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), Width * 4, reinterpret_cast<const uint8*>(Pixels.GetData()));
 		});
@@ -150,7 +150,7 @@ namespace SpoutHostTestAsyncBeta
 	{
 		if (GRun || Args.Num() < 3 || !World)
 		{
-			UE_LOG(LogTemp, Error, TEXT("SpoutHostTest.AsyncBetaCheck <report.json> <seconds> <spout name> (one at a time, in a game world)"));
+			UE_LOG(LogTemp, Error, TEXT("SpoutHostTest.AsyncReceiveCheck <report.json> <seconds> <spout name> (one at a time, in a game world)"));
 			return;
 		}
 		GRun = MakeUnique<FRun>();
@@ -168,7 +168,7 @@ namespace SpoutHostTestAsyncBeta
 			E.Label = A->GetName();
 			E.bHasSetting = AsyncProperty != nullptr;
 			E.bSavedAsync = AsyncProperty && AsyncProperty->GetPropertyValue_InContainer(A);
-			UE_LOG(LogTemp, Display, TEXT("SpoutHostTest.AsyncBetaCheck: example %s, saved Async Receive = %s%s"),
+			UE_LOG(LogTemp, Display, TEXT("SpoutHostTest.AsyncReceiveCheck: example %s, saved Async Receive = %s%s"),
 				*E.Label, E.bSavedAsync ? TEXT("true") : TEXT("false"), E.bHasSetting ? TEXT("") : TEXT(" (the example has no such setting)"));
 			GRun->Examples.Add(MoveTemp(E));
 		}
@@ -186,25 +186,25 @@ namespace SpoutHostTestAsyncBeta
 		GRun->Source->UpdateResourceImmediate(true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&Tick));
 	}
-	static FAutoConsoleCommandWithWorldAndArgs Command(TEXT("SpoutHostTest.AsyncBetaCheck"),
-		TEXT("SpoutHostTest.AsyncBetaCheck <report.json> <seconds> <spout name>: publishes under that name to the placed receiver examples and reports their saved, requested and effective receive mode and image, then exits."),
+	static FAutoConsoleCommandWithWorldAndArgs Command(TEXT("SpoutHostTest.AsyncReceiveCheck"),
+		TEXT("SpoutHostTest.AsyncReceiveCheck <report.json> <seconds> <spout name>: publishes under that name to the placed receiver examples and reports their saved, requested and effective receive mode and image, then exits."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Start));
 
 	// The same check from the command line, for Shipping builds, which do not run -ExecCmds:
-	//   -SpoutAsyncBetaCheck=<report.json> [-SpoutAsyncBetaSeconds=<s>, default 15] [-SpoutAsyncBetaName=<name>, default Spout]
-	//   [-SpoutAsyncBetaMap=<level package, for example /Game/AsyncBeta/L_AsyncBetaOn>]
-	// Shipping ignores a map given on the command line (UGameInstance::StartGameInstance), so with -SpoutAsyncBetaMap the
+	//   -SpoutAsyncReceiveCheck=<report.json> [-SpoutAsyncReceiveSeconds=<s>, default 15] [-SpoutAsyncReceiveName=<name>, default Spout]
+	//   [-SpoutAsyncReceiveMap=<level package, for example /Game/AsyncReceive/L_AsyncReceiveOn>]
+	// Shipping ignores a map given on the command line (UGameInstance::StartGameInstance), so with -SpoutAsyncReceiveMap the
 	// check opens that level itself once the first game world began play, and starts when that level has begun play.
 	// Without it, the check starts in the first game world that began play. Without the wanted world within 60 s it writes
 	// a refusal report and exits with 1.
 	static FDelayedAutoRegisterHelper CommandLineStart(EDelayedRegisterRunPhase::EndOfEngineInit, []
 	{
 		FString Report;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncBetaCheck="), Report)) return;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncReceiveCheck="), Report)) return;
 		FString Seconds = TEXT("15"), Name = TEXT("UESpout_Test_Example"), Map;
-		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncBetaSeconds="), Seconds);
-		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncBetaName="), Name);
-		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncBetaMap="), Map);
+		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncReceiveSeconds="), Seconds);
+		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncReceiveName="), Name);
+		FParse::Value(FCommandLine::Get(), TEXT("SpoutAsyncReceiveMap="), Map);
 		const double GiveUp = FPlatformTime::Seconds() + 60.0;
 		TSharedRef<bool> bOpenRequested = MakeShared<bool>(false);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Report, Seconds, Name, Map, GiveUp, bOpenRequested](float)
@@ -230,7 +230,7 @@ namespace SpoutHostTestAsyncBeta
 				}
 			}
 			if (FPlatformTime::Seconds() < GiveUp) return true;
-			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\n  \"check\": \"SpoutHostTest.AsyncBetaCheck\",\n  \"refusal\": \"no game world of '%s' began play within 60 s\",\n  \"passed\": false\n}\n"),
+			FFileHelper::SaveStringToFile(FString::Printf(TEXT("{\n  \"check\": \"SpoutHostTest.AsyncReceiveCheck\",\n  \"refusal\": \"no game world of '%s' began play within 60 s\",\n  \"passed\": false\n}\n"),
 				Map.IsEmpty() ? TEXT("any level") : *Map), *Report, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 			FPlatformMisc::RequestExitWithStatus(false, 1);
 			return false;

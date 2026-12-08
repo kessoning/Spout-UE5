@@ -6,7 +6,7 @@
 #include "CoreMinimal.h"
 
 /** The example and the setting the tool adds to it: one definition for the commandlet and the screenshot command. */
-namespace SpoutAsyncBetaAsset
+namespace SpoutAsyncReceiveAsset
 {
 	inline const TCHAR* const ExampleAssetPath = TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample");
 	inline const TCHAR* const ExampleClassPath = TEXT("/SpoutPlugin/Content/BP_SpoutReceiverExample.BP_SpoutReceiverExample_C");

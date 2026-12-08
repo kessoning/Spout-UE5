@@ -24,10 +24,10 @@
     its first, and a reader deserves to see which.
 
 .EXAMPLE
-    .\Scripts\Merge-PackagedHostManifests.ps1 -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\Merge-PackagedHostManifests.ps1 -EvidenceRoot .\Artifacts\Validation\run
 
 .EXAMPLE
-    .\Scripts\Merge-PackagedHostManifests.ps1 -EvidenceRoot .\Artifacts\TrackD\run `
+    .\Scripts\Merge-PackagedHostManifests.ps1 -EvidenceRoot .\Artifacts\Validation\run `
         -ExpectedEngines 5.3,5.4,5.5,5.6,5.7,5.8 -ExpectedConfigurations Development,Shipping `
         -RetriedRow "UE5.6-Development=host ran out of compiler memory (C3859/C1076) on the first attempt"
 #>
@@ -50,16 +50,16 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 $EvidenceRoot = (Resolve-Path -LiteralPath $EvidenceRoot).Path
 
-$ExpectedEngines = Expand-TrackDList $ExpectedEngines
-$ExpectedConfigurations = Expand-TrackDList $ExpectedConfigurations
-$RowManifestPaths = Expand-TrackDList $RowManifestPaths
-if ($ExpectedEngines.Count -eq 0) { $ExpectedEngines = Get-TrackDDeclaredEngineVersions }
+$ExpectedEngines = Expand-SpoutList $ExpectedEngines
+$ExpectedConfigurations = Expand-SpoutList $ExpectedConfigurations
+$RowManifestPaths = Expand-SpoutList $RowManifestPaths
+if ($ExpectedEngines.Count -eq 0) { $ExpectedEngines = Get-SpoutDeclaredEngineVersions }
 
 $manifestDir = Join-Path $EvidenceRoot 'manifests'
 if (-not (Test-Path -LiteralPath $manifestDir -PathType Container))
@@ -109,7 +109,7 @@ foreach ($file in $selected)
             $launch.Identity.Expected.HostSourceId -ne $row.BuildIdentity.HostSourceIdentity.Digest -or
             $launch.Identity.Expected.ExecutableSHA256 -ne $row.BuildIdentity.SHA256) { throw "Invalid process identity in $($row.RowKey)" }
     }
-    $inputs += [ordered]@{ Path=$file.FullName; SHA256=(Get-TrackDSha256 $file.FullName) }
+    $inputs += [ordered]@{ Path=$file.FullName; SHA256=(Get-SpoutSha256 $file.FullName) }
     [void] $rows.Add($row)
 }
 
@@ -151,16 +151,16 @@ foreach ($failed in $failedRows)
 }
 
 $aggregate = [ordered] @{
-    Schema         = 'spoutplugin-trackd-packaged-host-matrix/1'
+    Schema         = 'spoutplugin-packaged-host-matrix/1'
     GeneratedUtc   = (Get-Date).ToUniversalTime().ToString('o')
     ConsolidatedFrom = 'per-row manifests'
     RepoRoot       = $RepoRoot
-    PluginName     = Get-TrackDPluginName
+    PluginName     = Get-SpoutPluginName
     SourceIdentity = $producerInputs
     SourceIdentityScope = 'Producer inputs; each row separately identifies its installed inputs and any archive packaging transformations'
     InputManifests = $inputs
-    ValidationInvocationGit = Get-TrackDGitInfo $RepoRoot
-    Host           = Get-TrackDHostSummary
+    ValidationInvocationGit = Get-SpoutGitInfo $RepoRoot
+    Host           = Get-SpoutHostSummary
     ExpectedEngines = $ExpectedEngines
     ExpectedConfigurations = $ExpectedConfigurations
     ExpectedRowCount = $expectedRowKeys.Count
@@ -173,8 +173,8 @@ $aggregate = [ordered] @{
 }
 
 $aggregatePath = Join-Path $manifestDir 'packaged-host-matrix.json'
-Write-TrackDJson -InputObject $aggregate -Path $aggregatePath
-Write-TrackDJson -InputObject $aggregate -Path (Join-Path $manifestDir ("packaged-host-merge-{0}.json" -f [Guid]::NewGuid().ToString('N')))
+Write-SpoutJson -InputObject $aggregate -Path $aggregatePath
+Write-SpoutJson -InputObject $aggregate -Path (Join-Path $manifestDir ("packaged-host-merge-{0}.json" -f [Guid]::NewGuid().ToString('N')))
 
 # The DLL-staging matrix and the lifecycle results are projections of the same rows, written to
 # their own files because they are tracked as separate required outcomes. A single-row re-run
@@ -227,34 +227,34 @@ foreach ($row in $rows)
     }
 }
 
-Write-TrackDJson -InputObject ([ordered] @{
-    Schema       = 'spoutplugin-trackd-dll-matrix/1'
+Write-SpoutJson -InputObject ([ordered] @{
+    Schema       = 'spoutplugin-dll-matrix/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
     ConsolidatedFrom = 'per-row manifests'
-    RepositorySpoutDll = Get-TrackDFileFacts (Join-Path $RepoRoot 'Source\ThirdParty\Spout\lib\amd64\Spout.dll')
+    RepositorySpoutDll = Get-SpoutFileFacts (Join-Path $RepoRoot 'Source\ThirdParty\Spout\lib\amd64\Spout.dll')
     Rows         = $dllMatrix.ToArray()
 }) -Path (Join-Path $EvidenceRoot 'hashes\dll-staging-matrix.json')
 
-Write-TrackDJson -InputObject ([ordered] @{
-    Schema       = 'spoutplugin-trackd-lifecycle/1'
+Write-SpoutJson -InputObject ([ordered] @{
+    Schema       = 'spoutplugin-lifecycle/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
     ConsolidatedFrom = 'per-row manifests'
     LaunchCount  = $lifecycleRows.Count
     Rows         = $lifecycleRows.ToArray()
 }) -Path (Join-Path $EvidenceRoot 'lifecycle\lifecycle-results.json')
 
-Write-TrackDSection 'Consolidated packaged-host matrix'
+Write-SpoutSection 'Consolidated packaged-host matrix'
 foreach ($row in $rows)
 {
     $retried = @($retryNotes | Where-Object { $_.RowKey -eq $row.RowKey })
     $suffix = if ($retried.Count -gt 0) { "  (environmental retry: $($retried[0].Reason))" } else { '' }
-    if ($row.Status -eq 'Passed') { Write-TrackDGood ("{0,-22} {1}{2}" -f $row.RowKey, $row.Status, $suffix) }
-    else { Write-TrackDBad ("{0,-22} {1}{2}" -f $row.RowKey, $row.Status, $suffix) }
+    if ($row.Status -eq 'Passed') { Write-SpoutGood ("{0,-22} {1}{2}" -f $row.RowKey, $row.Status, $suffix) }
+    else { Write-SpoutBad ("{0,-22} {1}{2}" -f $row.RowKey, $row.Status, $suffix) }
 }
-foreach ($missing in $missingRowKeys) { Write-TrackDBad "$missing : missing" }
+foreach ($missing in $missingRowKeys) { Write-SpoutBad "$missing : missing" }
 
 Write-Host ''
 Write-Host "Rows: $($rows.Count) present of $($expectedRowKeys.Count) expected" -ForegroundColor Cyan
 Write-Host "Aggregate manifest: $aggregatePath" -ForegroundColor Cyan
 
-exit (Get-TrackDExitCode -FailureCount $failures.Count -SkippedRequiredCount $missingRowKeys.Count)
+exit (Get-SpoutExitCode -FailureCount $failures.Count -SkippedRequiredCount $missingRowKeys.Count)

@@ -776,7 +776,7 @@ function Test-ReleaseArchive
         # these directories, so finding one means the filter or the staging step changed - which is
         # worth failing the release over rather than discovering in a published ZIP.
         $forbiddenPrefixes = @(
-            @{ Prefix = 'Artifacts/'; What = 'Track D validation evidence' },
+            @{ Prefix = 'Artifacts/'; What = 'release validation evidence' },
             @{ Prefix = 'Scripts/';   What = 'release and validation tooling' },
             @{ Prefix = 'Tests/';     What = 'the host test project' },
             @{ Prefix = 'Docs/Internal/'; What = 'internal documentation and audit material' },
@@ -923,9 +923,9 @@ try
     }
 
     $PluginRoot = (Resolve-Path -LiteralPath $PluginRoot).Path
-    Import-Module (Join-Path $PSScriptRoot 'Scripts/TrackD.psm1') -Force
-    $buildInputs = Get-TrackDSourceIdentity -Root $PluginRoot
-    $buildGit = Get-TrackDGitInfo -RepoRoot $PluginRoot
+    Import-Module (Join-Path $PSScriptRoot 'Scripts/SpoutValidation.psm1') -Force
+    $buildInputs = Get-SpoutSourceIdentity -Root $PluginRoot
+    $buildGit = Get-SpoutGitInfo -RepoRoot $PluginRoot
     $buildDescriptorPath = Join-Path $PluginRoot 'SpoutPlugin.uplugin'
     if (-not $ValidateOnly) {
         # BuildPlugin first copies its entire input directory into a host project. Giving it the
@@ -942,7 +942,7 @@ try
             New-Item -ItemType Directory -Path $documentTarget -Force | Out-Null
             Copy-Item -LiteralPath (Join-Path $PluginRoot "Docs/$document") -Destination $documentTarget -Force
         }
-        if ((Get-TrackDSourceIdentity -Root $cleanBuildSource).Digest -ne $buildInputs.Digest) { throw 'Clean build input copy differs from the plugin sources' }
+        if ((Get-SpoutSourceIdentity -Root $cleanBuildSource).Digest -ne $buildInputs.Digest) { throw 'Clean build input copy differs from the plugin sources' }
         $buildDescriptorPath = Join-Path $cleanBuildSource 'SpoutPlugin.uplugin'
     }
 
@@ -1024,7 +1024,7 @@ try
     foreach ($version in $requestedVersions)
     {
         $enginePath = Resolve-EnginePath -Version $version -ExplicitMap $explicitEnginePaths
-        $engineFacts = Get-TrackDEngineFacts -Version $version -EnginePath $enginePath
+        $engineFacts = Get-SpoutEngineFacts -Version $version -EnginePath $enginePath
         $runUat = $engineFacts.RunUAT
         $found = $engineFacts.Found
 
@@ -1136,7 +1136,7 @@ try
 
                 # Use the same bounded process-tree termination and live log drain as the
                 # consumer checks. A blocked child or inherited pipe cannot hang a release.
-                $uatProcess = Invoke-TrackDProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs -StdOutPath $uatLog -TimeoutSeconds $BuildTimeoutSeconds
+                $uatProcess = Invoke-SpoutProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs -StdOutPath $uatLog -TimeoutSeconds $BuildTimeoutSeconds
                 $engineResult.UatProcess = $uatProcess
                 $uatExit = $uatProcess.ExitCode
 
@@ -1314,10 +1314,10 @@ try
             $validation = Test-ReleaseArchive -ZipPath $candidate.Path -ExpectedVersion $releaseVersion `
                 -ExpectedSpoutDllHash $repoSpoutDllHash -Label $candidate.Label
             try {
-                if ($ValidateOnly) { $identity = Read-TrackDArtifactIdentity -Artifact $candidate.Path }
+                if ($ValidateOnly) { $identity = Read-SpoutArtifactIdentity -Artifact $candidate.Path }
                 else {
-                    if ((Get-TrackDSourceIdentity -Root $PluginRoot).Digest -ne $buildInputs.Digest) { throw 'Plugin build inputs changed during release construction' }
-                    $identity = New-TrackDArtifactIdentity -Artifact $candidate.Path -SourceIdentity $buildInputs -Engine (Get-TrackDEngineFacts -Version $version -EnginePath $engine.EnginePath) -Configuration ($TargetConfigurations -join ',') -Git $buildGit
+                    if ((Get-SpoutSourceIdentity -Root $PluginRoot).Digest -ne $buildInputs.Digest) { throw 'Plugin build inputs changed during release construction' }
+                    $identity = New-SpoutArtifactIdentity -Artifact $candidate.Path -SourceIdentity $buildInputs -Engine (Get-SpoutEngineFacts -Version $version -EnginePath $engine.EnginePath) -Configuration ($TargetConfigurations -join ',') -Git $buildGit
                 }
                 if ($identity.Engine.Version -ne $version) { throw 'Archive belongs to a different engine build' }
                 $validation['BuildIdentity'] = $identity

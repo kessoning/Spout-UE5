@@ -203,29 +203,29 @@ the content-validation result for every ZIP.
 
 ```bat
 :: Fast pre-release check: documentation drift, then the automation suite on both engine floors.
-build.bat -TrackD
+build.bat -Validation
 
 :: Boundary validation: the oldest and newest declared engines (UE 5.3 and UE 5.9), packaged hosts included.
-build.bat -TrackD -BoundaryOnly
+build.bat -Validation -BoundaryOnly
 
 :: The complete matrix: every declared engine, Development and Shipping packaged hosts.
-build.bat -TrackD -FullMatrix
+build.bat -Validation -FullMatrix
 
 :: Performance baselines (1080p60, 4K60, multi-stream, CPU fallback, idle, resize and restart churn).
-build.bat -TrackD -Performance
+build.bat -Validation -Performance
 
 :: Prove the release needs nothing beyond its declared inputs.
-build.bat -TrackD -CleanSource
+build.bat -Validation -CleanSource
 ```
 
 Individual stages can also be run directly:
 
 ```powershell
 .\Scripts\Validate-Documentation.ps1
-.\Scripts\Invoke-AutomationTests.ps1     -EngineVersions 5.3,5.9 -EvidenceRoot .\Artifacts\TrackD\dev
-.\Scripts\Invoke-PackagedHostMatrix.ps1  -EngineVersions 5.8 -Configurations Development -EvidenceRoot .\Artifacts\TrackD\dev
-.\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -EvidenceRoot .\Artifacts\TrackD\dev
-.\Scripts\New-CleanSourceCopy.ps1        -EvidenceRoot .\Artifacts\TrackD\dev
+.\Scripts\Invoke-AutomationTests.ps1     -EngineVersions 5.3,5.9 -EvidenceRoot .\Artifacts\Validation\dev
+.\Scripts\Invoke-PackagedHostMatrix.ps1  -EngineVersions 5.8 -Configurations Development -EvidenceRoot .\Artifacts\Validation\dev
+.\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -EvidenceRoot .\Artifacts\Validation\dev
+.\Scripts\New-CleanSourceCopy.ps1        -EvidenceRoot .\Artifacts\Validation\dev
 ```
 
 The automation tests, their test hooks and the compiled source identity are built only when the
@@ -236,7 +236,7 @@ never compile into a user's editor. To run the suite in your own checkout, creat
 `Automation RunTests SpoutPlugin`.
 
 Evidence (build logs, staging manifests, smoke-test markers, performance JSON, hashes and Unreal
-Insights traces) is retained under `Artifacts/TrackD/<run-id>/`, which is git-ignored and never
+Insights traces) is retained under `Artifacts/Validation/<run-id>/`, which is git-ignored and never
 included in a release archive.
 
 The release gates create fresh invocation directories and require the launched process to report

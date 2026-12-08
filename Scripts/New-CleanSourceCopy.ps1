@@ -25,10 +25,10 @@
     Both verdicts must pass for the exit code to be 0.
 
 .EXAMPLE
-    .\Scripts\New-CleanSourceCopy.ps1 -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\New-CleanSourceCopy.ps1 -EvidenceRoot .\Artifacts\Validation\run
 
 .EXAMPLE
-    .\Scripts\New-CleanSourceCopy.ps1 -EngineVersions 5.3,5.8 -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\New-CleanSourceCopy.ps1 -EngineVersions 5.3,5.8 -EvidenceRoot .\Artifacts\Validation\run
 #>
 [CmdletBinding()]
 param(
@@ -56,14 +56,14 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$EngineVersions = Expand-TrackDList $EngineVersions
-$EnginePaths = Expand-TrackDList $EnginePaths
-if ($EngineVersions.Count -eq 0) { $EngineVersions = Get-TrackDDeclaredEngineVersions }
+$EngineVersions = Expand-SpoutList $EngineVersions
+$EnginePaths = Expand-SpoutList $EnginePaths
+if ($EngineVersions.Count -eq 0) { $EngineVersions = Get-SpoutDeclaredEngineVersions }
 
 $cleanSourceEvidence = Join-Path $EvidenceRoot 'clean-source'
 foreach ($dir in @($EvidenceRoot, $cleanSourceEvidence))
@@ -79,10 +79,10 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf))
 }
 $sourceManifest = Import-PowerShellDataFile -LiteralPath $manifestPath
 
-Write-TrackDSection 'Clean-source-copy reproducibility'
-Write-TrackDStep "Repository : $RepoRoot"
-Write-TrackDStep "Manifest   : $manifestPath (schema $($sourceManifest.SchemaVersion))"
-Write-TrackDStep "Engines    : $($EngineVersions -join ', ')"
+Write-SpoutSection 'Clean-source-copy reproducibility'
+Write-SpoutStep "Repository : $RepoRoot"
+Write-SpoutStep "Manifest   : $manifestPath (schema $($sourceManifest.SchemaVersion))"
+Write-SpoutStep "Engines    : $($EngineVersions -join ', ')"
 
 # -------------------------------------------------------------------------------------------------
 # Expand the declared patterns against the working tree
@@ -94,7 +94,7 @@ Write-TrackDStep "Engines    : $($EngineVersions -join ', ')"
 # counted and reported as required tracked inputs.
 # -------------------------------------------------------------------------------------------------
 
-$inputs = Get-TrackDDeclaredReleaseInputs -RepoRoot $RepoRoot -Manifest $sourceManifest
+$inputs = Get-SpoutDeclaredReleaseInputs -RepoRoot $RepoRoot -Manifest $sourceManifest
 
 $declaredFiles = $inputs.Files
 $filteredFiles = $inputs.FilteredFiles
@@ -104,13 +104,13 @@ $untrackedDeclared = @($inputs.UntrackedFiles)
 foreach ($missing in $missingPatterns)
 {
     $suffix = if ($missing.ExcludedMatches -gt 0) { " ($($missing.ExcludedMatches) match(es), all excluded)" } else { '' }
-    Write-TrackDBad "declared release input '$($missing.Pattern)' matched no file$suffix"
+    Write-SpoutBad "declared release input '$($missing.Pattern)' matched no file$suffix"
 }
 
-Write-TrackDStep "Declared inputs : $($inputs.FileCount) file(s)"
-Write-TrackDStep "Git-tracked     : $($inputs.TrackedCount)"
-Write-TrackDStep "Untracked       : $($inputs.UntrackedCount)"
-Write-TrackDStep "Excluded by rule: $($inputs.FilteredCount) file(s) matched a declared pattern but are not release inputs"
+Write-SpoutStep "Declared inputs : $($inputs.FileCount) file(s)"
+Write-SpoutStep "Git-tracked     : $($inputs.TrackedCount)"
+Write-SpoutStep "Untracked       : $($inputs.UntrackedCount)"
+Write-SpoutStep "Excluded by rule: $($inputs.FilteredCount) file(s) matched a declared pattern but are not release inputs"
 
 # A declared input that git IGNORES is not a missing commit; it is a manifest error. Committing it
 # is impossible without overriding the ignore rules, so reporting it as "untracked, please commit"
@@ -118,37 +118,37 @@ Write-TrackDStep "Excluded by rule: $($inputs.FilteredCount) file(s) matched a d
 # No @() around the call: these helpers return an array through the comma operator so that an EMPTY
 # result survives the pipeline, and wrapping that in @() would produce a one-element array whose
 # single element is the empty array.
-$ignoredDeclared = Get-TrackDIgnoredPaths -RepoRoot $RepoRoot -Paths ([string[]] @($declaredFiles | ForEach-Object { $_.Path }))
+$ignoredDeclared = Get-SpoutIgnoredPaths -RepoRoot $RepoRoot -Paths ([string[]] @($declaredFiles | ForEach-Object { $_.Path }))
 
 if ($ignoredDeclared.Count -gt 0)
 {
     foreach ($ignored in $ignoredDeclared)
     {
-        Write-TrackDBad "declared release input '$ignored' is excluded by .gitignore, so it can never be tracked"
+        Write-SpoutBad "declared release input '$ignored' is excluded by .gitignore, so it can never be tracked"
     }
-    Write-TrackDStep "Resolution: declare it in ReleaseSources.psd1 Excluded, or stop ignoring it in .gitignore."
+    Write-SpoutStep "Resolution: declare it in ReleaseSources.psd1 Excluded, or stop ignoring it in .gitignore."
 }
 
 # -------------------------------------------------------------------------------------------------
 # Build the clean copy
 # -------------------------------------------------------------------------------------------------
 
-$cleanCopyRoot = New-TrackDCleanCopy -RepoRoot $RepoRoot -Files $declaredFiles `
+$cleanCopyRoot = New-SpoutCleanCopy -RepoRoot $RepoRoot -Files $declaredFiles `
     -Destination (Join-Path $WorkRoot 'clean\R')
 
-Write-TrackDGood "clean copy built at $cleanCopyRoot"
+Write-SpoutGood "clean copy built at $cleanCopyRoot"
 
 # Nothing from an excluded pattern may have arrived by another route. Checked by walking the copy
 # and testing each file against the same matcher the enumeration used, so the check cannot pass by
 # looking in the wrong place.
-$leaked = Get-TrackDCleanCopyLeaks -Root $cleanCopyRoot -Exclusions @($sourceManifest.Excluded)
+$leaked = Get-SpoutCleanCopyLeaks -Root $cleanCopyRoot -Exclusions @($sourceManifest.Excluded)
 foreach ($leak in $leaked)
 {
-    Write-TrackDBad "excluded '$($leak.Pattern)' leaked into the clean copy: $($leak.Path)"
+    Write-SpoutBad "excluded '$($leak.Pattern)' leaked into the clean copy: $($leak.Path)"
 }
 if ($leaked.Count -eq 0)
 {
-    Write-TrackDGood "no excluded input leaked into the clean copy"
+    Write-SpoutGood "no excluded input leaked into the clean copy"
 }
 
 # -------------------------------------------------------------------------------------------------
@@ -184,17 +184,17 @@ if (-not $NoBuild)
     )
     if ($EnginePaths.Count) { $releaseArgs += @('-EnginePaths', ($EnginePaths -join ',')) }
 
-    Write-TrackDStep "Running the release from the clean copy"
-    $releaseResult = Invoke-TrackDProcess -FilePath 'pwsh' -ArgumentList $releaseArgs `
+    Write-SpoutStep "Running the release from the clean copy"
+    $releaseResult = Invoke-SpoutProcess -FilePath 'pwsh' -ArgumentList $releaseArgs `
         -StdOutPath $releaseLog -TimeoutSeconds $BuildTimeoutSeconds -WorkingDirectory $cleanCopyRoot
 
     if ($releaseResult.ExitCode -eq 0)
     {
-        Write-TrackDGood "the release completed from declared inputs alone"
+        Write-SpoutGood "the release completed from declared inputs alone"
     }
     else
     {
-        Write-TrackDBad "the release failed from the clean copy (exit $($releaseResult.ExitCode)); see $releaseLog"
+        Write-SpoutBad "the release failed from the clean copy (exit $($releaseResult.ExitCode)); see $releaseLog"
     }
 
     $archives = @(Get-ChildItem -LiteralPath $releaseOutputRoot -Filter '*.zip' -File -Recurse -ErrorAction SilentlyContinue |
@@ -202,7 +202,7 @@ if (-not $NoBuild)
             [ordered] @{
                 Path      = $_.FullName.Substring($releaseOutputRoot.Length).TrimStart('\').Replace('\', '/')
                 SizeBytes = $_.Length
-                Sha256    = Get-TrackDSha256 $_.FullName
+                Sha256    = Get-SpoutSha256 $_.FullName
             }
         })
 
@@ -215,7 +215,7 @@ if (-not $NoBuild)
 }
 else
 {
-    Write-TrackDWarn "-NoBuild: the clean copy was built and checked, but no release was produced from it"
+    Write-SpoutWarn "-NoBuild: the clean copy was built and checked, but no release was produced from it"
 }
 
 # -------------------------------------------------------------------------------------------------
@@ -255,15 +255,15 @@ if ($ignoredDeclared.Count -gt 0)
 }
 
 $report = [ordered] @{
-    Schema       = 'spoutplugin-trackd-clean-source/1'
+    Schema       = 'spoutplugin-clean-source/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
     RepoRoot     = $RepoRoot
     ManifestPath = $manifestPath
     ManifestSchemaVersion = $sourceManifest.SchemaVersion
     CleanCopyRoot = $cleanCopyRoot
     ReleaseOutputRoot = $releaseOutputRoot
-    Git          = Get-TrackDGitInfo $RepoRoot
-    Host         = Get-TrackDHostSummary
+    Git          = Get-SpoutGitInfo $RepoRoot
+    Host         = Get-SpoutHostSummary
     RequestedEngines = $EngineVersions
 
     Verdicts     = [ordered] @{
@@ -303,7 +303,7 @@ $report = [ordered] @{
 }
 
 $reportPath = Join-Path $cleanSourceEvidence 'clean-source-report.json'
-Write-TrackDJson -InputObject $report -Path $reportPath
+Write-SpoutJson -InputObject $report -Path $reportPath
 
 Write-Host ''
 Write-Host "Clean-copy reproducible  : $(if ($null -eq $cleanCopyReproducible) { 'not evaluated (-NoBuild)' } elseif ($cleanCopyReproducible) { 'YES' } else { 'NO' })"
@@ -315,7 +315,7 @@ if (-not $freshCloneReproducible)
     foreach ($ignored in $ignoredDeclared) { [void] $ignoredSet.Add($ignored) }
 
     Write-Host ''
-    Write-TrackDWarn 'These declared release inputs exist in the working tree but are not tracked by git:'
+    Write-SpoutWarn 'These declared release inputs exist in the working tree but are not tracked by git:'
     foreach ($file in ($untrackedDeclared | Select-Object -First 25))
     {
         # Two different fixes, so they are never printed as one. Committing a git-ignored file is
@@ -349,4 +349,4 @@ else
     Write-Host ('=' * 78) -ForegroundColor Red
 }
 
-exit (Get-TrackDExitCode -FailureCount $problems.Count)
+exit (Get-SpoutExitCode -FailureCount $problems.Count)

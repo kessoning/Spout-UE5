@@ -3,14 +3,14 @@
 Validation and authoring tools for the per-receiver Async Receive setting. The folder and some names still say
 "Beta" from when the setting was an opt-in beta. None of this is part of the plugin or of a release archive.
 
-## `SpoutAsyncBetaAssetTool` (editor-only module)
+## `SpoutAsyncReceiveAssetTool` (editor-only module)
 
 The shipped receiver example `Content/Content/BP_SpoutReceiverExample.uasset` is a binary Unreal package.
 It is changed only through Unreal's own Blueprint editing API, by this module, and saved by Unreal's
 package saver. No asset byte is written by hand. The module goes into a throwaway host project as an
 editor module, next to a plugin export of the working tree, and is never added to the plugin.
 
-Commandlet `-run=SpoutAsyncBetaAsset`:
+Commandlet `-run=SpoutAsyncReceiveAsset`:
 
 | Mode | What it does |
 |---|---|
@@ -20,7 +20,7 @@ Commandlet `-run=SpoutAsyncBetaAsset`:
 | `Promote` | Makes Async Receive the example's default: the example's variable keeps its name (`AsyncReceiveBeta`) and its connections; its display name becomes "Async Receive", its category Spout, its tooltip the one without "Beta", and its class default true. Compiles, checks that the class default is true, and saves with the running engine. Refuses an example without the variable or one already promoted. |
 | `MakeFixtures` | Run with an earlier plugin: saves `/Game/Migration/BP_MigrationReceive`, an actor Blueprint with receive nodes in each state of the input, named by their comment (`unchecked`, `checked`, `connected` to a bool variable, `material-unchecked`). `Inspect -Asset=/Game/Migration/BP_MigrationReceive` under a later plugin then reports each node's input after Unreal's reconstruction (value, creation default, links). |
 
-The editor console command `SpoutAsyncBeta.DetailsShot <map> <actor label> <out.png> [quit]`, run in the
+The editor console command `SpoutAsyncReceive.DetailsShot <map> <actor label> <out.png> [quit]`, run in the
 full editor, renders the editor's own Details panel of that actor's Spout categories to a PNG. The
 Experimental sub-group starts collapsed, so the command first opens the path to the setting the way the
 editor does when it points at a property, and the row appears highlighted.
@@ -30,7 +30,7 @@ editor does when it points at a property, and the row appears highlighted.
 
 ## Packaged check
 
-`Tests/SpoutHostTest` has the console command `SpoutHostTest.AsyncBetaCheck <report.json> <seconds> <spout name>`. Run it
+`Tests/SpoutHostTest` has the console command `SpoutHostTest.AsyncReceiveCheck <report.json> <seconds> <spout name>`. Run it
 in a packaged host whose level holds example actors with a saved Async Receive (Beta) value. It publishes a
 pattern under the given name (the example receives `UESpout_Test_Example` by default) with the plugin's own sender, and refuses a name
 that another sender already holds. It then reports each example's saved

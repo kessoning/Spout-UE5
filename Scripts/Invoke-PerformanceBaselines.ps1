@@ -24,10 +24,10 @@
     the result files record which were on.
 
 .EXAMPLE
-    .\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -EvidenceRoot .\Artifacts\Validation\run
 
 .EXAMPLE
-    .\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -Scenarios receiver1080p,cpufallback -Trace -EvidenceRoot .\Artifacts\TrackD\run
+    .\Scripts\Invoke-PerformanceBaselines.ps1 -EngineVersion 5.8 -Scenarios receiver1080p,cpufallback -Trace -EvidenceRoot .\Artifacts\Validation\run
 #>
 [CmdletBinding()]
 param(
@@ -93,13 +93,13 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$Scenarios = Expand-TrackDList $Scenarios
-$EnginePaths = Expand-TrackDList $EnginePaths
+$Scenarios = Expand-SpoutList $Scenarios
+$EnginePaths = Expand-SpoutList $EnginePaths
 
 # The required performance scenarios, plus two that catch regressions the throughput numbers alone
 # would hide (no-new-frame cost and resize/reconnect churn).
@@ -148,11 +148,11 @@ foreach ($dir in @($EvidenceRoot, $performanceEvidence, $insightsEvidence))
 $EvidenceRoot = (Resolve-Path -LiteralPath $EvidenceRoot).Path
 $performanceEvidence = (Resolve-Path -LiteralPath $performanceEvidence).Path
 $insightsEvidence = (Resolve-Path -LiteralPath $insightsEvidence).Path
-$invocation = New-TrackDEvidenceRun -Parent $performanceEvidence -Label 'measurement'
-$runInputs = Get-TrackDSourceIdentity -Root $RepoRoot
-$nativeTools = Build-TrackDNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
+$invocation = New-SpoutEvidenceRun -Parent $performanceEvidence -Label 'measurement'
+$runInputs = Get-SpoutSourceIdentity -Root $RepoRoot
+$nativeTools = Build-SpoutNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
 
-$hostProjectName = Get-TrackDHostProjectName
+$hostProjectName = Get-SpoutHostProjectName
 
 $explicitMap = @{}
 foreach ($pair in $EnginePaths)
@@ -163,13 +163,13 @@ foreach ($pair in $EnginePaths)
     $explicitMap[$pair.Substring(0, $separator).Trim()] = $pair.Substring($separator + 1).Trim()
 }
 
-$enginePath = Resolve-TrackDEnginePath -Version $EngineVersion -EngineRoot $EngineRoot -ExplicitMap $explicitMap
-$engine = Get-TrackDEngineFacts -Version $EngineVersion -EnginePath $enginePath
+$enginePath = Resolve-SpoutEnginePath -Version $EngineVersion -EngineRoot $EngineRoot -ExplicitMap $explicitMap
+$engine = Get-SpoutEngineFacts -Version $EngineVersion -EnginePath $enginePath
 
-Write-TrackDSection "Performance baselines - UE $EngineVersion $Configuration"
-Write-TrackDStep "Scenarios : $(($AllScenarios | ForEach-Object { $_.Name }) -join ', ')"
-Write-TrackDStep "Duration  : ${Seconds}s measured after ${WarmupSeconds}s warmup"
-Write-TrackDStep "Evidence  : $performanceEvidence"
+Write-SpoutSection "Performance baselines - UE $EngineVersion $Configuration"
+Write-SpoutStep "Scenarios : $(($AllScenarios | ForEach-Object { $_.Name }) -join ', ')"
+Write-SpoutStep "Duration  : ${Seconds}s measured after ${WarmupSeconds}s warmup"
+Write-SpoutStep "Evidence  : $performanceEvidence"
 
 $failures = New-Object System.Collections.ArrayList
 
@@ -188,9 +188,9 @@ if ([string]::IsNullOrWhiteSpace($executable))
     $stagingDir = Join-Path $WorkRoot ("f{0}\P" -f $shortVersion)
     $archiveDir = Join-Path $WorkRoot ("f{0}\A" -f $shortVersion)
 
-    Write-TrackDStep "Packaging a host for the baselines"
-    $staging = New-TrackDHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -Force
-    $hostBuildInputs = Get-TrackDSourceIdentity -Root $staging.ProjectDir -Kind Host
+    Write-SpoutStep "Packaging a host for the baselines"
+    $staging = New-SpoutHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -Force
+    $hostBuildInputs = Get-SpoutSourceIdentity -Root $staging.ProjectDir -Kind Host
     if (Test-Path -LiteralPath $archiveDir) { Remove-Item -LiteralPath $archiveDir -Recurse -Force }
     New-Item -ItemType Directory -Path $archiveDir -Force | Out-Null
 
@@ -217,22 +217,22 @@ if ([string]::IsNullOrWhiteSpace($executable))
     {
         $packageAttempt++
 
-        $settled = Wait-TrackDBuildToolIdle
+        $settled = Wait-SpoutBuildToolIdle
         if ($settled -gt 0)
         {
-            Write-TrackDStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
+            Write-SpoutStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
         }
 
-        $uatResult = Invoke-TrackDProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs `
+        $uatResult = Invoke-SpoutProcess -FilePath $engine.RunUAT -ArgumentList $uatArgs `
             -StdOutPath $uatLog -TimeoutSeconds $PackageTimeoutSeconds -WorkingDirectory $WorkRoot
 
         if ($uatResult.ExitCode -eq 0) { break }
 
         # Only environmental contention is retried; a genuine packaging failure still throws on its
         # first attempt with its log intact.
-        if ($packageAttempt -le 3 -and (Test-TrackDLogForBuildMutex $uatLog))
+        if ($packageAttempt -le 3 -and (Test-SpoutLogForBuildMutex $uatLog))
         {
-            Write-TrackDWarn "shared UnrealBuildTool state was locked by another build; retrying the host packaging"
+            Write-SpoutWarn "shared UnrealBuildTool state was locked by another build; retrying the host packaging"
             continue
         }
 
@@ -245,7 +245,7 @@ if ([string]::IsNullOrWhiteSpace($executable))
     }
     if ($packageAttempt -gt 1)
     {
-        Write-TrackDStep "host packaged on attempt $packageAttempt; earlier attempts hit shared build-tool contention"
+        Write-SpoutStep "host packaged on attempt $packageAttempt; earlier attempts hit shared build-tool contention"
     }
 
     $binariesDir = Join-Path $archiveDir ('Windows\{0}\Binaries\Win64' -f $hostProjectName)
@@ -256,28 +256,28 @@ if ([string]::IsNullOrWhiteSpace($executable))
         throw "No packaged executable was produced under $binariesDir"
     }
     $executable = ($candidates | Sort-Object Length -Descending | Select-Object -First 1).FullName
-    if ((Get-TrackDSourceIdentity -Root $staging.PluginDir).Digest -ne $runInputs.Digest) { throw 'Source changed during performance host staging' }
-    $artifactIdentity = New-TrackDArtifactIdentity -Artifact $executable -SourceIdentity $runInputs -Engine $engine -Configuration $Configuration -Git (Get-TrackDGitInfo $RepoRoot) -HostSourceIdentity $hostBuildInputs -CompanionRoot $archiveDir
+    if ((Get-SpoutSourceIdentity -Root $staging.PluginDir).Digest -ne $runInputs.Digest) { throw 'Source changed during performance host staging' }
+    $artifactIdentity = New-SpoutArtifactIdentity -Artifact $executable -SourceIdentity $runInputs -Engine $engine -Configuration $Configuration -Git (Get-SpoutGitInfo $RepoRoot) -HostSourceIdentity $hostBuildInputs -CompanionRoot $archiveDir
 }
-else { $artifactIdentity = Read-TrackDArtifactIdentity -Artifact $executable }
+else { $artifactIdentity = Read-SpoutArtifactIdentity -Artifact $executable }
 if ($artifactIdentity.Engine.Version -ne $EngineVersion -or $artifactIdentity.Configuration -ne $Configuration) { throw 'Requested engine/configuration differs from the original artifact build' }
 
 if (-not (Test-Path -LiteralPath $executable -PathType Leaf))
 {
     throw "Packaged host executable not found: $executable"
 }
-Write-TrackDGood "host: $executable"
+Write-SpoutGood "host: $executable"
 
 $control = $null
 if (@($AllScenarios | Where-Object { $_.Name -eq 'noplugin' }).Count -gt 0) {
     if (-not [string]::IsNullOrWhiteSpace($ExistingControlExecutable)) {
         if (-not (Test-Path -LiteralPath $ExistingControlExecutable -PathType Leaf)) { throw "Control host executable not found: $ExistingControlExecutable" }
-        $control = [ordered]@{ Executable=(Resolve-Path -LiteralPath $ExistingControlExecutable).Path; BuildIdentity=(Read-TrackDArtifactIdentity -Artifact $ExistingControlExecutable); BuildProcess=$null }
+        $control = [ordered]@{ Executable=(Resolve-Path -LiteralPath $ExistingControlExecutable).Path; BuildIdentity=(Read-SpoutArtifactIdentity -Artifact $ExistingControlExecutable); BuildProcess=$null }
         if ($control.BuildIdentity.Engine.Version -ne $EngineVersion -or $control.BuildIdentity.Configuration -ne $Configuration) { throw 'Requested engine/configuration differs from the control host build' }
-        Write-TrackDGood "control: $($control.Executable)"
+        Write-SpoutGood "control: $($control.Executable)"
     } else {
-        Write-TrackDStep 'Packaging independent no-plugin control'
-        $control = Build-TrackDControlHost -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory -Engine $engine -Configuration $Configuration -TimeoutSeconds $PackageTimeoutSeconds
+        Write-SpoutStep 'Packaging independent no-plugin control'
+        $control = Build-SpoutControlHost -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory -Engine $engine -Configuration $Configuration -TimeoutSeconds $PackageTimeoutSeconds
     }
 }
 
@@ -289,7 +289,7 @@ if ($RecordMachineLoad) {
     $loadRecorder = Start-Process -FilePath (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-File', (Join-Path $PSScriptRoot 'Record-SpoutMachineLoad.ps1'),
         '-OutPath', $machineLoadPath, '-StopFile', $machineLoadStop)
-    Write-TrackDStep "Recording machine load to $machineLoadPath (process $($loadRecorder.Id))"
+    Write-SpoutStep "Recording machine load to $machineLoadPath (process $($loadRecorder.Id))"
     Start-Sleep -Seconds 5
 }
 
@@ -305,7 +305,7 @@ foreach ($scenarioPass in $scenarioPasses)
     $evidenceName = if ($Repeat -gt 1) { "$name-p$pass" } else { $name }
     $scenarioExecutable = if ($name -eq 'noplugin') { $control.Executable } else { $executable }
     $scenarioIdentity = if ($name -eq 'noplugin') { $control.BuildIdentity } else { $artifactIdentity }
-    Write-TrackDSection "Scenario: $evidenceName - $($scenario.Title)"
+    Write-SpoutSection "Scenario: $evidenceName - $($scenario.Title)"
 
     $scenarioEvidence = Join-Path $invocation.Directory $evidenceName
     New-Item -ItemType Directory -Path $scenarioEvidence -Force | Out-Null
@@ -342,11 +342,11 @@ foreach ($scenarioPass in $scenarioPasses)
     if ($ExtraLaunchArguments.Count -gt 0) { $launchArgs += $ExtraLaunchArguments }
 
     $timeout = $Seconds + $WarmupSeconds + $ScenarioTimeoutMarginSeconds
-    $identity = New-TrackDLaunchIdentity -Directory $scenarioEvidence -Executable $scenarioExecutable -ArtifactIdentity $scenarioIdentity
-    $launchArgs += Get-TrackDIdentityArguments $identity
+    $identity = New-SpoutLaunchIdentity -Directory $scenarioEvidence -Executable $scenarioExecutable -ArtifactIdentity $scenarioIdentity
+    $launchArgs += Get-SpoutIdentityArguments $identity
 
     $startedUtc = (Get-Date).ToUniversalTime().ToString('o')
-    $launchResult = Invoke-TrackDProcess -FilePath $scenarioExecutable -ArgumentList $launchArgs `
+    $launchResult = Invoke-SpoutProcess -FilePath $scenarioExecutable -ArgumentList $launchArgs `
         -StdOutPath $stdOutLog -TimeoutSeconds $timeout -WorkingDirectory (Split-Path -Parent $scenarioExecutable)
     $endedUtc = (Get-Date).ToUniversalTime().ToString('o')
 
@@ -377,7 +377,7 @@ foreach ($scenarioPass in $scenarioPasses)
         Results         = $null
         Status          = 'NotRun'
         Problems        = @()
-        Identity        = Test-TrackDLaunchIdentity $identity $launchResult
+        Identity        = Test-SpoutLaunchIdentity $identity $launchResult
         BuildIdentity   = $scenarioIdentity
     }
 
@@ -399,7 +399,7 @@ foreach ($scenarioPass in $scenarioPasses)
         {
             $json = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
             $row.Results = $json
-            $measurement = Test-TrackDPerformanceResult -Result $json -Scenario $name -RunId $identity.RunId -Seconds $Seconds -Streams $Streams
+            $measurement = Test-SpoutPerformanceResult -Result $json -Scenario $name -RunId $identity.RunId -Seconds $Seconds -Streams $Streams
             foreach ($problem in $measurement.Problems) { [void] $problems.Add($problem) }
         }
         catch
@@ -423,12 +423,12 @@ foreach ($scenarioPass in $scenarioPasses)
     if ($row.Status -eq 'Passed')
     {
         $r = $row.Results.results
-        Write-TrackDGood ("{0} frames in {1:N1}s, mean {2:N3} ms, p95 {3:N3} ms, p99 {4:N3} ms" -f `
+        Write-SpoutGood ("{0} frames in {1:N1}s, mean {2:N3} ms, p95 {3:N3} ms, p99 {4:N3} ms" -f `
             $r.frameCount, $r.measuredSeconds, $r.frameTimeMeanMs, $r.frameTimeP95Ms, $r.frameTimeP99Ms)
     }
     else
     {
-        foreach ($problem in $problems) { Write-TrackDBad $problem }
+        foreach ($problem in $problems) { Write-SpoutBad $problem }
         [void] $failures.Add("$evidenceName : $($problems -join '; ')")
     }
 
@@ -437,12 +437,12 @@ foreach ($scenarioPass in $scenarioPasses)
 
 if ($loadRecorder) {
     New-Item -ItemType File -Path $machineLoadStop -Force | Out-Null
-    if (-not $loadRecorder.WaitForExit(30000)) { Write-TrackDWarn 'machine-load recorder did not stop within 30 s; stopping it'; Stop-Process -Id $loadRecorder.Id -Force }
+    if (-not $loadRecorder.WaitForExit(30000)) { Write-SpoutWarn 'machine-load recorder did not stop within 30 s; stopping it'; Stop-Process -Id $loadRecorder.Id -Force }
 }
 
 # --- Aggregate -----------------------------------------------------------------------------------
 $aggregate = [ordered] @{
-    Schema        = 'spoutplugin-trackd-performance/1'
+    Schema        = 'spoutplugin-performance/1'
     GeneratedUtc  = (Get-Date).ToUniversalTime().ToString('o')
     RepoRoot      = $RepoRoot
     PluginVersion = 'See immutable BuildIdentity.SourceIdentity descriptor hash'
@@ -463,16 +463,16 @@ $aggregate = [ordered] @{
     TraceEnabled  = [bool] $Trace
     RhiValidation = [bool] $RhiValidation
     D3DDebug      = [bool] $D3DDebug
-    ValidationInvocationGit = Get-TrackDGitInfo $RepoRoot
-    Host          = Get-TrackDHostSummary
+    ValidationInvocationGit = Get-SpoutGitInfo $RepoRoot
+    Host          = Get-SpoutHostSummary
     Scenarios     = $rows.ToArray()
     Failures      = $failures.ToArray()
     Success       = ($failures.Count -eq 0)
 }
 
 $aggregatePath = Join-Path $performanceEvidence 'performance-baselines.json'
-Write-TrackDJson -InputObject $aggregate -Path (Join-Path $invocation.Directory 'performance-baselines.json')
-Write-TrackDJson -InputObject $aggregate -Path $aggregatePath
+Write-SpoutJson -InputObject $aggregate -Path (Join-Path $invocation.Directory 'performance-baselines.json')
+Write-SpoutJson -InputObject $aggregate -Path $aggregatePath
 
 # --- Markdown summary ----------------------------------------------------------------------------
 $summary = New-Object System.Text.StringBuilder
@@ -538,4 +538,4 @@ Write-Host ''
 Write-Host "Performance manifest: $aggregatePath" -ForegroundColor Cyan
 Write-Host "Performance summary : $summaryPath" -ForegroundColor Cyan
 
-exit (Get-TrackDExitCode -FailureCount $failures.Count)
+exit (Get-SpoutExitCode -FailureCount $failures.Count)

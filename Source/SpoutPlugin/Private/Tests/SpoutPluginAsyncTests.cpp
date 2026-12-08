@@ -4,7 +4,7 @@
 
 // The asynchronous receive, Async Receive: the default, chosen per receiver session. Its
 // per-session contract (default, independent names, same-name conflicts, close and reopen, fallback) is tested with
-// real transfers in SpoutPluginAsyncBetaTests.cpp.
+// real transfers in SpoutPluginAsyncReceiveTests.cpp.
 //
 // What these tests cover: that no process-wide setting chooses the mode; the worker's poll of the notification and that it
 // leaves the pending-frame state alone; the slot bookkeeping compiled with Unreal's own toolchain (its full
@@ -27,13 +27,13 @@
 
 #define SPOUT_ASYNC_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncNoProcessWideSwitch, "SpoutPlugin.Async.NoProcessWideSwitch", SPOUT_ASYNC_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncNoProcessWideSwitch, "SpoutPlugin.AsyncReceive.NoProcessWideSwitch", SPOUT_ASYNC_FLAGS)
 bool FSpoutAsyncNoProcessWideSwitch::RunTest(const FString&)
 {
 	// No process-wide setting chooses Async Receive. The old r.Spout.AsyncReceive switch has been removed: a value an old
 	// ini file or command line still sets only leaves Unreal's unregistered placeholder, which nothing reads. That each
 	// receiver's own input decides is tested with real transfers in
-	// SpoutPlugin.AsyncBeta.DefaultIsAsyncReceiveAndSynchronousIsSelectable.
+	// SpoutPlugin.AsyncReceive.DefaultIsAsyncReceiveAndSynchronousIsSelectable.
 	TestNull(TEXT("r.Spout.AsyncReceive is not registered"), IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.AsyncReceive")));
 
 	// The diagnostic beside it: 0 unless set, and never outside what DXGI accepts.
@@ -58,7 +58,7 @@ bool FSpoutAsyncNoProcessWideSwitch::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncPoll, "SpoutPlugin.Async.TheWorkersPollTouchesNoPendingState", SPOUT_ASYNC_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncPoll, "SpoutPlugin.AsyncReceive.TheWorkersPollTouchesNoPendingState", SPOUT_ASYNC_FLAGS)
 bool FSpoutAsyncPoll::RunTest(const FString&)
 {
 	TUniquePtr<FSpoutSdkCountModelBackend> Owned = MakeUnique<FSpoutSdkCountModelBackend>();
@@ -103,7 +103,7 @@ bool FSpoutAsyncPoll::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSlotPool, "SpoutPlugin.Async.SlotPoolRulesUnderUnreal", SPOUT_ASYNC_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSlotPool, "SpoutPlugin.AsyncReceive.SlotPoolRulesUnderUnreal", SPOUT_ASYNC_FLAGS)
 bool FSpoutAsyncSlotPool::RunTest(const FString&)
 {
 	using namespace SpoutAsync;
@@ -169,7 +169,7 @@ bool FSpoutAsyncSlotPool::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncRefusals, "SpoutPlugin.Async.AStreamThatCannotBeMadeIsRefusedWithAReason", SPOUT_ASYNC_FLAGS)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncRefusals, "SpoutPlugin.AsyncReceive.AStreamThatCannotBeMadeIsRefusedWithAReason", SPOUT_ASYNC_FLAGS)
 bool FSpoutAsyncRefusals::RunTest(const FString&)
 {
 	TUniquePtr<FSpoutSdkCountModelBackend> Owned = MakeUnique<FSpoutSdkCountModelBackend>();

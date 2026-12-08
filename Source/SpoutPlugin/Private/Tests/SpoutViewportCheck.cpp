@@ -4,13 +4,13 @@
 // One correctness check, run as a console command in a process of its own. It is not registered as an automation
 // test, so a test pass that runs every registered SpoutPlugin test (in an editor process) neither runs nor expects it.
 //
-//   Spout.T1.Viewport        in a -game process latched to the shared-slot path: sends the game viewport, reads the
+//   Spout.Test.Viewport        in a -game process latched to the shared-slot path: sends the game viewport, reads the
 //                            exact back buffer that was sent (taken right after its copy into the slot), receives the
 //                            stream in the same process and compares every texel; then resizes the window and does it
-//                            again. Its phases are SpoutT1ViewportSequence.h: the resize is requested once, in the tick
+//                            again. Its phases are SpoutViewportCheckSequence.h: the resize is requested once, in the tick
 //                            that enters the resize phase. Ends the process when done or when its own 90 s bound passes.
 //
-// It logs exactly one line "Spout T1 result: check=<name> outcome=<PASS|FAIL> ..." and one "Spout T1 failure:" line
+// It logs exactly one line "Spout check result: check=<name> outcome=<PASS|FAIL> ..." and one "Spout check failure:" line
 // per failed condition, for a log analyzer to read; a missing result line is missing evidence.
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
@@ -20,7 +20,7 @@
 #include "SpoutStreamRegistry.h"
 #include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
-#include "SpoutT1ViewportSequence.h"
+#include "SpoutViewportCheckSequence.h"
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/GameViewportClient.h"
@@ -45,9 +45,9 @@ namespace
 	{
 		for (const FString& Failure : Failures)
 		{
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 failure: check=%s: %s"), Check, *Failure);
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check failure: check=%s: %s"), Check, *Failure);
 		}
-		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 result: check=%s outcome=%s %s"), Check, Failures.Num() == 0 ? TEXT("PASS") : TEXT("FAIL"), *Detail);
+		UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check result: check=%s outcome=%s %s"), Check, Failures.Num() == 0 ? TEXT("PASS") : TEXT("FAIL"), *Detail);
 	}
 
 	/** Every texel of a texture as floats, with the flags the source capture uses (SpoutSharedSlot.cpp). */
@@ -57,7 +57,7 @@ namespace
 		if (!Texture) return Pixels;
 		const FIntPoint Size(Texture->GetDesc().Extent.X, Texture->GetDesc().Extent.Y);
 		TArray<FLinearColor>* Target = &Pixels;
-		ENQUEUE_RENDER_COMMAND(SpoutT1Read)([Texture, Size, Target](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutTestRead)([Texture, Size, Target](FRHICommandListImmediate& Cmd)
 		{
 			FReadSurfaceDataFlags Flags(RCM_MinMax);
 			Flags.SetLinearToGamma(false);
@@ -90,7 +90,7 @@ namespace
 	}
 
 	// ---------------------------------------------------------------------------------------------
-	// Spout.T1.Viewport
+	// Spout.Test.Viewport
 	// ---------------------------------------------------------------------------------------------
 
 	struct FViewportCheck
@@ -98,7 +98,7 @@ namespace
 		FName Name;
 		/** Linear (raw texels, compared exactly) or SRGB (a 10-bit back buffer decoded to linear 16-bit float). */
 		ESpoutColorSpace Mode = ESpoutColorSpace::Linear;
-		TUniquePtr<SpoutT1::FViewportSequence> Sequence;
+		TUniquePtr<SpoutViewportCheck::FViewportSequence> Sequence;
 		uint64 ReceivedAtSend = 0;
 		double Deadline = 0.0;
 		bool bCaptureTaken = false;
@@ -119,7 +119,7 @@ namespace
 		}
 
 		/**
-		 * One step per engine tick: what the sequence decides (SpoutT1ViewportSequence.h), carried out. The resize request
+		 * One step per engine tick: what the sequence decides (SpoutViewportCheckSequence.h), carried out. The resize request
 		 * is the sequence's entry action of its Resize phase: emitted once, in the tick that enters the phase, and the
 		 * RequestResize case below is the only place that asks for a resolution. False ends the ticker.
 		 */
@@ -138,29 +138,29 @@ namespace
 				Finish();
 				return false;
 			}
-			if (!bCaptureTaken && Sequence->GetPhase() == SpoutT1::EPhase::AwaitCapture)
+			if (!bCaptureTaken && Sequence->GetPhase() == SpoutViewportCheck::EPhase::AwaitCapture)
 			{
 				bCaptureTaken = SpoutSlotTestHooks::TakeSourceCapture(Captured, CapturedSize, CapturedFormat);
 			}
-			SpoutT1::FInput In;
-			In.Viewport = SpoutT1::FSize{ Client->Viewport->GetSizeXY().X, Client->Viewport->GetSizeXY().Y };
+			SpoutViewportCheck::FInput In;
+			In.Viewport = SpoutViewportCheck::FSize{ Client->Viewport->GetSizeXY().X, Client->Viewport->GetSizeXY().Y };
 			In.Frame = GFrameCounter;
 			In.Now = FPlatformTime::Seconds();
 			In.bCaptureTaken = bCaptureTaken;
 			In.bDelivered = bCaptureTaken && Texture && Texture->GetSizeX() == CapturedSize.X && Texture->GetSizeY() == CapturedSize.Y
 				&& ReceivedNow() > ReceivedAtSend;
-			std::vector<SpoutT1::EAction> Actions;
-			const SpoutT1::FSize Wanted = Sequence->GetWanted();
+			std::vector<SpoutViewportCheck::EAction> Actions;
+			const SpoutViewportCheck::FSize Wanted = Sequence->GetWanted();
 			Sequence->Tick(In, Actions);
-			for (const SpoutT1::EAction Action : Actions)
+			for (const SpoutViewportCheck::EAction Action : Actions)
 			{
 				switch (Action)
 				{
-				case SpoutT1::EAction::RequestResize:
+				case SpoutViewportCheck::EAction::RequestResize:
 					Requests.Add(FString::Printf(TEXT("%dx%d at frame %llu"), Sequence->GetWanted().X, Sequence->GetWanted().Y, GFrameCounter));
 					FSystemResolution::RequestResolutionChange(Sequence->GetWanted().X, Sequence->GetWanted().Y, EWindowMode::Windowed);
 					break;
-				case SpoutT1::EAction::SendViewport:
+				case SpoutViewportCheck::EAction::SendViewport:
 					bCaptureTaken = false;
 					SpoutSlotTestHooks::ArmSourceCapture();
 					ReceivedAtSend = ReceivedNow();
@@ -171,18 +171,18 @@ namespace
 						return false;
 					}
 					break;
-				case SpoutT1::EAction::Receive:
+				case SpoutViewportCheck::EAction::Receive:
 					USpoutBPFunctionLibrary::SpoutReceiver(Name, nullptr, NAME_None, Material, Texture, nullptr, Mode, /*bAsyncReceive: these checks cover the synchronous receive*/ false);
 					FlushRenderingCommands();
 					break;
-				case SpoutT1::EAction::Verify:
+				case SpoutViewportCheck::EAction::Verify:
 					VerifyOne(FIntPoint(Wanted.X, Wanted.Y));
 					break;
-				case SpoutT1::EAction::Fail:
+				case SpoutViewportCheck::EAction::Fail:
 					Failures.Add(FString::Printf(TEXT("size %d: %s"), Sequence->GetSizeIndex(), ANSI_TO_TCHAR(Sequence->GetFailure())));
 					Finish();
 					return false;
-				case SpoutT1::EAction::Finish:
+				case SpoutViewportCheck::EAction::Finish:
 					Finish();
 					return false;
 				default:
@@ -243,7 +243,7 @@ namespace
 			TArray<FFloat16Color> Got;
 			FRHITexture* RHI = RHIOf(Texture);
 			const FIntPoint Size(Texture->GetSizeX(), Texture->GetSizeY());
-			ENQUEUE_RENDER_COMMAND(SpoutT1ReadHalf)([RHI, Size, &Got](FRHICommandListImmediate& Cmd)
+			ENQUEUE_RENDER_COMMAND(SpoutTestReadHalf)([RHI, Size, &Got](FRHICommandListImmediate& Cmd)
 			{
 				if (!RHI) return;
 				Cmd.Transition(FRHITransitionInfo(RHI, ERHIAccess::Unknown, ERHIAccess::CopySrc));
@@ -313,7 +313,7 @@ namespace
 			}
 			LogResult(TEXT("Viewport"), Failures, FString::Printf(TEXT("path=%s colorspace=%s verified=[%s] requests=[%s]"),
 				SpoutInterop::ToString(SpoutInterop::GetMode()), *UEnum::GetValueAsString(Mode), *FString::Join(Verified, TEXT("; ")), *FString::Join(Requests, TEXT("; "))));
-			RequestEngineExit(TEXT("Spout.T1.Viewport finished"));
+			RequestEngineExit(TEXT("Spout.Test.Viewport finished"));
 		}
 	};
 	TSharedPtr<FViewportCheck> GViewportCheck;
@@ -337,26 +337,26 @@ namespace
 		if (Failures.Num())
 		{
 			LogResult(TEXT("Viewport"), Failures, TEXT("started=0"));
-			RequestEngineExit(TEXT("Spout.T1.Viewport could not start"));
+			RequestEngineExit(TEXT("Spout.Test.Viewport could not start"));
 			return;
 		}
 		GViewportCheck = MakeShared<FViewportCheck>();
 		FViewportCheck& Check = *GViewportCheck;
-		Check.Name = FName(*(TEXT("SpoutT1Viewport_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		Check.Name = FName(*(TEXT("SpoutTestViewport_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 		Check.Mode = (Args.Num() > 0 && Args[0].Equals(TEXT("sRGB"), ESearchCase::IgnoreCase)) ? ESpoutColorSpace::SRGB : ESpoutColorSpace::Linear;
-		Check.Sequence = MakeUnique<SpoutT1::FViewportSequence>(std::vector<SpoutT1::FSize>{ SpoutT1::FSize{1280, 720}, SpoutT1::FSize{640, 360} });
+		Check.Sequence = MakeUnique<SpoutViewportCheck::FViewportSequence>(std::vector<SpoutViewportCheck::FSize>{ SpoutViewportCheck::FSize{1280, 720}, SpoutViewportCheck::FSize{640, 360} });
 		Check.Deadline = FPlatformTime::Seconds() + 90.0;
 		// Something other than a cleared frame in the back buffer: text drawn into the viewport for the whole check.
-		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(0x5370741), 600.0f, FColor::Yellow, TEXT("SPOUT T1 VIEWPORT CHECK: the back buffer is sent, received and compared texel by texel"));
+		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(0x5370741), 600.0f, FColor::Yellow, TEXT("SPOUT VIEWPORT CHECK: the back buffer is sent, received and compared texel by texel"));
 		Check.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 		{
 			return GViewportCheck.IsValid() && GViewportCheck->Tick();
 		}));
 	}
 
-	FAutoConsoleCommand GSpoutT1Viewport(
-		TEXT("Spout.T1.Viewport"),
-		TEXT("T1 correctness run only: sends the game viewport through the shared-slot path, compares the received texture with the exact back buffer sent, resizes and repeats, then exits. -game processes only. Argument sRGB: receives with Color Space sRGB and compares a decoded 10-bit back buffer with the exact sRGB decode of every texel sent."),
+	FAutoConsoleCommand GSpoutTestViewport(
+		TEXT("Spout.Test.Viewport"),
+		TEXT("Viewport check only: sends the game viewport through the shared-slot path, compares the received texture with the exact back buffer sent, resizes and repeats, then exits. -game processes only. Argument sRGB: receives with Color Space sRGB and compares a decoded 10-bit back buffer with the exact sRGB decode of every texel sent."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&StartViewportCheck));
 }
 #endif

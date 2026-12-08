@@ -322,8 +322,8 @@ namespace SpoutHostTest
 			const bool bInactive=!USpoutBPFunctionLibrary::GetSpoutStreamStatus(FName(*Name),ESpoutType::Receiver).bActive;
 			if (FReport* Report=FReport::Get())
 			{
-				Report->SetField(TEXT("nativeAsyncBetaVerifiedFrames"),FString::FromInt(Verified));
-				Report->SetField(TEXT("nativeAsyncBetaNoteSamples"),FString::FromInt(NoteSamples));
+				Report->SetField(TEXT("nativeAsyncReceiveVerifiedFrames"),FString::FromInt(Verified));
+				Report->SetField(TEXT("nativeAsyncReceiveNoteSamples"),FString::FromInt(NoteSamples));
 			}
 			if (!Stopped || !Match || !bRequested || !Note.IsEmpty() || Verified<8 || Widths.Num()<2 || !bInactive)
 			{

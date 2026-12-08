@@ -22,9 +22,9 @@ target_include_directories(SpoutSlotRulesTests PRIVATE "${SPOUT_REPO}/Source/Spo
 # Engine-free bookkeeping of the asynchronous render-target sender (SpoutSendRing.h). No GPU and no Spout library.
 add_executable(SpoutSendRingTests SpoutSendRingTests.cpp)
 target_include_directories(SpoutSendRingTests PRIVATE "${SPOUT_REPO}/Source/SpoutPlugin/Private")
-# Engine-free phases of the T1 viewport check (Tests/SpoutT1ViewportSequence.h). No GPU and no Spout library.
-add_executable(SpoutT1ViewportSequenceTests SpoutT1ViewportSequenceTests.cpp)
-target_include_directories(SpoutT1ViewportSequenceTests PRIVATE "${SPOUT_REPO}/Source/SpoutPlugin/Private")
+# Engine-free phases of the viewport check (Tests/SpoutViewportCheckSequence.h). No GPU and no Spout library.
+add_executable(SpoutViewportCheckSequenceTests SpoutViewportCheckSequenceTests.cpp)
+target_include_directories(SpoutViewportCheckSequenceTests PRIVATE "${SPOUT_REPO}/Source/SpoutPlugin/Private")
 # The pixel peer selects its adapter by LUID (--luid) and reads back the one it was made on.
 target_link_libraries(SpoutPixelPeer PRIVATE dxgi)
 enable_testing()
@@ -33,6 +33,6 @@ add_test(NAME SDKOwnershipAndAbandonedMutex COMMAND SpoutSdkSafetyTests)
 add_test(NAME NotificationState COMMAND SpoutNotificationTests)
 add_test(NAME AsyncSlotPoolAndTransferGate COMMAND SpoutSlotPoolTests)
 add_test(NAME SharedSlotCompletionRules COMMAND SpoutSlotRulesTests)
-add_test(NAME T1ViewportSequence COMMAND SpoutT1ViewportSequenceTests)
+add_test(NAME ViewportCheckSequence COMMAND SpoutViewportCheckSequenceTests)
 add_test(NAME AsyncSendRing COMMAND SpoutSendRingTests)
-set_tests_properties(SDKOwnershipAndAbandonedMutex NotificationState AsyncSlotPoolAndTransferGate SharedSlotCompletionRules T1ViewportSequence AsyncSendRing PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)
+set_tests_properties(SDKOwnershipAndAbandonedMutex NotificationState AsyncSlotPoolAndTransferGate SharedSlotCompletionRules ViewportCheckSequence AsyncSendRing PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE)

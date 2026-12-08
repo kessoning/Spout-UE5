@@ -50,7 +50,7 @@
 
 #define SPOUT_ASYNC_BETA_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 
-namespace SpoutAsyncBetaTests
+namespace SpoutAsyncReceiveTests
 {
 	/** Every texel of a texture, read back the same way for a source and its received copy. */
 	struct FPixels
@@ -83,7 +83,7 @@ namespace SpoutAsyncBetaTests
 		const int32 W = Texture->GetDesc().Extent.X, H = Texture->GetDesc().Extent.Y;
 		const EPixelFormat Format = Texture->GetFormat();
 		FPixels* Target = &Out;
-		ENQUEUE_RENDER_COMMAND(SpoutAsyncBetaRead)([Texture, W, H, Format, Target](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutAsyncReceiveRead)([Texture, W, H, Format, Target](FRHICommandListImmediate& Cmd)
 		{
 			Cmd.Transition(FRHITransitionInfo(Texture, ERHIAccess::Unknown, ERHIAccess::CopySrc));
 			if (Format == PF_FloatRGBA)
@@ -142,7 +142,7 @@ namespace SpoutAsyncBetaTests
 		const EPixelFormat Format = Target->GetFormat();
 		TArray<uint8> Bytes = MakePattern(Format, W, H, Sequence);
 		const int32 Pitch = W * (Format == PF_FloatRGBA ? 8 : 4);
-		ENQUEUE_RENDER_COMMAND(SpoutAsyncBetaUpload)([Resource, W, H, Pitch, Bytes = MoveTemp(Bytes)](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutAsyncReceiveUpload)([Resource, W, H, Pitch, Bytes = MoveTemp(Bytes)](FRHICommandListImmediate& Cmd)
 		{
 			Cmd.UpdateTexture2D(Resource->GetRenderTargetTexture(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, W, H), Pitch, Bytes.GetData());
 		});
@@ -163,7 +163,7 @@ namespace SpoutAsyncBetaTests
 
 	FName UniqueName(const TCHAR* What)
 	{
-		return FName(*FString::Printf(TEXT("SpoutAsyncBeta_%s_%s"), What, *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		return FName(*FString::Printf(TEXT("SpoutAsyncReceive_%s_%s"), What, *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	}
 
 	/** Publishes the source's current content under Name, completed on the render thread. */
@@ -288,10 +288,10 @@ namespace SpoutAsyncBetaTests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaDefault, "SpoutPlugin.AsyncBeta.DefaultIsAsyncReceiveAndSynchronousIsSelectable", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaDefault::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveDefault, "SpoutPlugin.AsyncReceive.DefaultIsAsyncReceiveAndSynchronousIsSelectable", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveDefault::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 
@@ -378,12 +378,12 @@ bool FSpoutAsyncBetaDefault::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaCpuPath, "SpoutPlugin.AsyncBeta.TheCpuReceivePathSettingStillAppliesWhileItIsZero", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveCpuPath, "SpoutPlugin.AsyncReceive.TheCpuReceivePathSettingStillAppliesWhileItIsZero", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveCpuPath::RunTest(const FString&)
 {
 	// r.Spout.GPUReceiver 0 selects the CPU readback path for every receiver, and a default receive honours it too:
 	// no worker while it is 0, the CPU path delivers, the note says why; at 1 the session starts its worker.
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	// The forced refusal is reported as a failure would be; it is the expected outcome here.
 	AddExpectedMessage(TEXT("refused by the automation tests"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
@@ -463,10 +463,10 @@ bool FSpoutAsyncBetaCpuPath::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaNames, "SpoutPlugin.AsyncBeta.TwoNamesKeepTheirOwnModes", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaNames::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveNames, "SpoutPlugin.AsyncReceive.TwoNamesKeepTheirOwnModes", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveNames::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	const int64 RetainedBefore = AB::RetainedAfterCollection();
@@ -528,10 +528,10 @@ bool FSpoutAsyncBetaNames::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaSameName, "SpoutPlugin.AsyncBeta.SameNameConsumersShareOneMode", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaSameName::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveSameName, "SpoutPlugin.AsyncReceive.SameNameConsumersShareOneMode", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveSameName::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	AddExpectedMessage(TEXT("refused a receive asking for"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
@@ -622,10 +622,10 @@ bool FSpoutAsyncBetaSameName::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaFallback, "SpoutPlugin.AsyncBeta.AnUnservableRequestRunsSynchronouslyAndSaysWhy", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaFallback::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveFallback, "SpoutPlugin.AsyncReceive.AnUnservableRequestRunsSynchronouslyAndSaysWhy", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveFallback::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	// The forced refusal is reported as a failure would be; it is the expected outcome here.
 	AddExpectedMessage(TEXT("refused by the automation tests"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
@@ -669,10 +669,10 @@ bool FSpoutAsyncBetaFallback::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaFormats, "SpoutPlugin.AsyncBeta.TenBitAndFloatSendersRunAsynchronously", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaFormats::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveFormats, "SpoutPlugin.AsyncReceive.TenBitAndFloatSendersRunAsynchronously", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveFormats::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	for (const EPixelFormat Format : { PF_A2B10G10R10, PF_FloatRGBA })
@@ -699,10 +699,10 @@ bool FSpoutAsyncBetaFormats::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaIdentity, "SpoutPlugin.AsyncBeta.SenderRestartAndResizeKeepTheMode", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveIdentity, "SpoutPlugin.AsyncReceive.SenderRestartAndResizeKeepTheMode", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveIdentity::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	const int32 WorkersBefore = FSpoutAsyncStream::GetLiveStreams();
 	const FName Name = AB::UniqueName(TEXT("Identity"));
@@ -752,7 +752,7 @@ bool FSpoutAsyncBetaIdentity::RunTest(const FString&)
 // and are released only once their work is proven finished.
 // ---------------------------------------------------------------------------------------------
 
-namespace SpoutAsyncBetaTests
+namespace SpoutAsyncReceiveTests
 {
 	/** Whether another holder could take Name's Spout access mutex now: taken with no wait and given back at once, on this thread. */
 	bool AccessFreeForAnotherHolder(const FName& Name)
@@ -826,10 +826,10 @@ namespace SpoutAsyncBetaTests
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaLateCopy, "SpoutPlugin.AsyncBeta.ACopyFinishingLateKeepsTheSendersAccessUntilItIsProven", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaLateCopy::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveLateCopy, "SpoutPlugin.AsyncReceive.ACopyFinishingLateKeepsTheSendersAccessUntilItIsProven", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveLateCopy::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
@@ -866,12 +866,12 @@ bool FSpoutAsyncBetaLateCopy::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaInFlightWait, "SpoutPlugin.AsyncBeta.AReceiveCallWaitsAtMostAMillisecondForACopyInProgress", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaInFlightWait::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveInFlightWait, "SpoutPlugin.AsyncReceive.AReceiveCallWaitsAtMostAMillisecondForACopyInProgress", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveInFlightWait::RunTest(const FString&)
 {
 	// A render-thread call that finds no new image while the worker's copy of one is in progress waits for that
 	// transfer, bounded at 1 ms. Here the copy is held for 300 ms, so the call must give up at the bound.
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
@@ -920,10 +920,10 @@ bool FSpoutAsyncBetaInFlightWait::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaFailedSignal, "SpoutPlugin.AsyncBeta.AFailedSignalKeepsAccessUntilTheQueryProvesTheCopyThenFallsBack", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaFailedSignal::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveFailedSignal, "SpoutPlugin.AsyncReceive.AFailedSignalKeepsAccessUntilTheQueryProvesTheCopyThenFallsBack", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveFailedSignal::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT
@@ -971,10 +971,10 @@ bool FSpoutAsyncBetaFailedSignal::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaCloseOutstanding, "SpoutPlugin.AsyncBeta.ClosingWithACopyOutstandingWaitsForItAndRetiresTheStream", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaCloseOutstanding::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveCloseOutstanding, "SpoutPlugin.AsyncReceive.ClosingWithACopyOutstandingWaitsForItAndRetiresTheStream", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveCloseOutstanding::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
@@ -1007,10 +1007,10 @@ bool FSpoutAsyncBetaCloseOutstanding::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaStopOutstanding, "SpoutPlugin.AsyncBeta.ASessionStopWithACopyOutstandingWaitsForItAndRetiresTheStream", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaStopOutstanding::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveStopOutstanding, "SpoutPlugin.AsyncReceive.ASessionStopWithACopyOutstandingWaitsForItAndRetiresTheStream", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveStopOutstanding::RunTest(const FString&)
 {
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	ON_SCOPE_EXIT { SpoutAsyncReceiveTestHooks::DelayCompletionMs = 0; };
@@ -1104,13 +1104,13 @@ bool FSpoutAccessWaitOpenCheck::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncBetaReceiverBudget, "SpoutPlugin.AsyncBeta.AReceiverReservesOnlyWhatItsPathMakes", SPOUT_ASYNC_BETA_FLAGS)
-bool FSpoutAsyncBetaReceiverBudget::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncReceiveReceiverBudget, "SpoutPlugin.AsyncReceive.AReceiverReservesOnlyWhatItsPathMakes", SPOUT_ASYNC_BETA_FLAGS)
+bool FSpoutAsyncReceiveReceiverBudget::RunTest(const FString&)
 {
 	// On the default path (GPU copy, Async Receive) a receiver makes its received texture, reserved as three frames (the
 	// texture, its CPU mip and the overlap when it is recreated), and the worker's three slots: six frames in all. Nothing
 	// is reserved for the sender's texture or for a CPU readback the path does not use.
-	namespace AB = SpoutAsyncBetaTests;
+	namespace AB = SpoutAsyncReceiveTests;
 	if (!AB::RequireSharedSlot(*this)) return false;
 	FSpoutNativeDevice::Get().ReenableForTest();
 	const FName Name = AB::UniqueName(TEXT("Budget"));

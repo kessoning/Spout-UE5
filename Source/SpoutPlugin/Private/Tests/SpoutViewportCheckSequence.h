@@ -3,8 +3,8 @@
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
 
 /**
- * The phases of the viewport check (Spout.T1.Viewport, SpoutT1Commands.cpp), engine-free so that
- * Tests/Native/SpoutT1ViewportSequenceTests.cpp checks them without Unreal.
+ * The phases of the viewport check (Spout.Test.Viewport, SpoutViewportCheck.cpp), engine-free so that
+ * Tests/Native/SpoutViewportCheckSequenceTests.cpp checks them without Unreal.
  *
  * For each size, in order: Resize (ask for the size and wait until the viewport has it), Settle (a few frames),
  * AwaitCapture (send the viewport once and wait for the read-back of the exact back buffer sent), Receive (receive
@@ -22,7 +22,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace SpoutT1
+namespace SpoutViewportCheck
 {
 	struct FSize
 	{

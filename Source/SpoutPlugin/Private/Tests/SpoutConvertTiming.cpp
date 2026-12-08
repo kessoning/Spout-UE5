@@ -4,7 +4,7 @@
 // GPU time of the send conversion pass (SpoutSendConvert.h), run as a console command in any process with a real RHI.
 // A measurement, not an automation test: timings depend on the machine and its load.
 //
-//   Spout.T1.ConvertTiming   for 1920x1080 and 3840x2160: a plain copy of an 8-bit frame (what a send without options
+//   Spout.Test.ConvertTiming   for 1920x1080 and 3840x2160: a plain copy of an 8-bit frame (what a send without options
 //                            costs), and the pass for an 8-bit sRGB source made opaque, a 16-bit float source to 8-bit
 //                            sRGB, the same at 50%, and a 10-bit source to 16-bit float linear. Each case is run 10 times
 //                            to warm up, then 100 times between GPU timestamps; the median and the 90th percentile are
@@ -123,8 +123,8 @@ namespace
 		}
 	}
 
-	FAutoConsoleCommand GSpoutT1ConvertTiming(
-		TEXT("Spout.T1.ConvertTiming"),
+	FAutoConsoleCommand GSpoutTestConvertTiming(
+		TEXT("Spout.Test.ConvertTiming"),
 		TEXT("Measurement only: GPU time of the send conversion pass and of a plain copy at 1080p and 4K, logged as medians."),
 		FConsoleCommandDelegate::CreateStatic(&RunConvertTiming));
 }

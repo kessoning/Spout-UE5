@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Giovanni Muzio (Kesson)
 // SPDX-License-Identifier: MIT
 // Spout plugin for Unreal Engine 5 - https://github.com/kessoning/Spout-UE5
-#include "SpoutAsyncBetaAssetToolShared.h"
+#include "SpoutAsyncReceiveAssetToolShared.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -22,14 +22,14 @@
 #include "Widgets/SVirtualWindow.h"
 
 /**
- * SpoutAsyncBeta.DetailsShot <map> <actor label> <out.png> [quit]
+ * SpoutAsyncReceive.DetailsShot <map> <actor label> <out.png> [quit]
  *
  * Opens the level in the running editor, builds the editor's own Details panel (the PropertyEditor module's details
  * view, the widget the Level Editor shows) for the labelled actor, in a virtual window that Slate ticks like any other
  * window (so the tree builds its expanded rows), renders that real widget and saves it as a PNG, then optionally quits.
  * Needs the full editor (Slate and an RHI), not a commandlet. Used only to capture screenshots.
  */
-namespace SpoutAsyncBetaDetailsShot
+namespace SpoutAsyncReceiveDetailsShot
 {
 	/** One capture in progress: the details view lives in a virtual window that Slate ticks, so its rows are built. */
 	struct FShot
@@ -65,8 +65,8 @@ namespace SpoutAsyncBetaDetailsShot
 			bSaved = FImageUtils::SaveImageByExtension(*GShot->OutPath, FImageView(Pixels.GetData(), int32(ShotSize.X), int32(ShotSize.Y)));
 		}
 		AActor* Actor = GShot->Actor.Get();
-		const FBoolProperty* Setting = Actor ? FindFProperty<FBoolProperty>(Actor->GetClass(), SpoutAsyncBetaAsset::VarName) : nullptr;
-		UE_LOG(LogTemp, Display, TEXT("SpoutAsyncBeta.DetailsShot: %s %s after %d ticked frames (Async Receive (Beta) on this instance = %s)"),
+		const FBoolProperty* Setting = Actor ? FindFProperty<FBoolProperty>(Actor->GetClass(), SpoutAsyncReceiveAsset::VarName) : nullptr;
+		UE_LOG(LogTemp, Display, TEXT("SpoutAsyncReceive.DetailsShot: %s %s after %d ticked frames (Async Receive (Beta) on this instance = %s)"),
 			bSaved ? TEXT("saved") : TEXT("could NOT save"), *GShot->OutPath, GShot->Frames,
 			Setting ? (Setting->GetPropertyValue_InContainer(Actor) ? TEXT("true") : TEXT("false")) : TEXT("absent"));
 		FSlateApplication::Get().UnregisterVirtualWindow(GShot->Window.ToSharedRef());
@@ -83,7 +83,7 @@ namespace SpoutAsyncBetaDetailsShot
 		if (++GShot->Frames == 10)
 		{
 			AActor* Actor = GShot->Actor.Get();
-			if (FProperty* Setting = Actor ? FindFProperty<FProperty>(Actor->GetClass(), SpoutAsyncBetaAsset::VarName) : nullptr)
+			if (FProperty* Setting = Actor ? FindFProperty<FProperty>(Actor->GetClass(), SpoutAsyncReceiveAsset::VarName) : nullptr)
 			{
 				GShot->View->HighlightProperty(*FPropertyPath::CreateEmpty()->ExtendPath(FPropertyInfo(Setting)));
 			}
@@ -97,7 +97,7 @@ namespace SpoutAsyncBetaDetailsShot
 	{
 		if (Args.Num() < 3 || GShot)
 		{
-			UE_LOG(LogTemp, Error, TEXT("SpoutAsyncBeta.DetailsShot <map> <actor label> <out.png> [quit] (one at a time)"));
+			UE_LOG(LogTemp, Error, TEXT("SpoutAsyncReceive.DetailsShot <map> <actor label> <out.png> [quit] (one at a time)"));
 			return;
 		}
 		UWorld* World = UEditorLoadingAndSavingUtils::LoadMap(Args[0]);
@@ -108,7 +108,7 @@ namespace SpoutAsyncBetaDetailsShot
 		}
 		if (!Actor)
 		{
-			UE_LOG(LogTemp, Error, TEXT("SpoutAsyncBeta.DetailsShot: no actor labelled '%s' in %s"), *Args[1], *Args[0]);
+			UE_LOG(LogTemp, Error, TEXT("SpoutAsyncReceive.DetailsShot: no actor labelled '%s' in %s"), *Args[1], *Args[0]);
 			return;
 		}
 		FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
@@ -132,7 +132,7 @@ namespace SpoutAsyncBetaDetailsShot
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&Tick));
 	}
 
-	static FAutoConsoleCommand Command(TEXT("SpoutAsyncBeta.DetailsShot"), TEXT("SpoutAsyncBeta.DetailsShot <map> <actor label> <out.png> [quit]: renders the editor's Details panel of that actor (its Spout categories) to a PNG; with quit, exits the editor afterwards."),
+	static FAutoConsoleCommand Command(TEXT("SpoutAsyncReceive.DetailsShot"), TEXT("SpoutAsyncReceive.DetailsShot <map> <actor label> <out.png> [quit]: renders the editor's Details panel of that actor (its Spout categories) to a PNG; with quit, exits the editor afterwards."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&Run));
 }
-IMPLEMENT_MODULE(FDefaultModuleImpl, SpoutAsyncBetaAssetTool);
+IMPLEMENT_MODULE(FDefaultModuleImpl, SpoutAsyncReceiveAssetTool);

@@ -14,7 +14,7 @@
     rather than being restated here:
 
       - plugin version              <- SpoutPlugin.uplugin VersionName
-      - supported engine range      <- build.ps1 $DeclaredEngineVersions and Scripts/TrackD.psm1
+      - supported engine range      <- build.ps1 $DeclaredEngineVersions and Scripts/SpoutValidation.psm1
       - module name                 <- SpoutPlugin.uplugin Modules[].Name
       - runtime DLL name            <- SpoutPlugin.Build.cs PublicDelayLoadDLLs
       - supported pixel formats     <- SpoutFormatPolicy.cpp's supported-format table
@@ -42,7 +42,7 @@
     .\Scripts\Validate-Documentation.ps1
 
 .EXAMPLE
-    .\Scripts\Validate-Documentation.ps1 -ShowDetail -ReportPath .\Artifacts\TrackD\run\documentation\report.json
+    .\Scripts\Validate-Documentation.ps1 -ShowDetail -ReportPath .\Artifacts\Validation\run\documentation\report.json
 #>
 [CmdletBinding()]
 param(
@@ -58,7 +58,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot)) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
@@ -86,11 +86,11 @@ function Add-Check
 
     if ($Passed)
     {
-        if ($ShowDetail) { Write-TrackDGood "$Name : $Detail" }
+        if ($ShowDetail) { Write-SpoutGood "$Name : $Detail" }
     }
     else
     {
-        Write-TrackDBad "$Name : $Detail"
+        Write-SpoutBad "$Name : $Detail"
         [void] $problems.Add("$Name : $Detail")
     }
 }
@@ -102,7 +102,7 @@ function Get-TextOrEmpty
     return (Get-Content -LiteralPath $Path -Raw)
 }
 
-Write-TrackDSection 'Documentation validation'
+Write-SpoutSection 'Documentation validation'
 
 # =================================================================================================
 # Derive the facts from source
@@ -144,7 +144,7 @@ if ($buildPs1Text -match "(?m)^\s*\`$DeclaredEngineVersions\s*=\s*@\(([^\)]*)\)"
 {
     $buildScriptEngines = @([regex]::Matches($Matches[1], "'([0-9]+\.[0-9]+)'") | ForEach-Object { $_.Groups[1].Value })
 }
-$moduleEngines = Get-TrackDDeclaredEngineVersions
+$moduleEngines = Get-SpoutDeclaredEngineVersions
 
 # Supported pixel formats, from the format policy's UE-side table.
 $supportedPixelFormats = @([regex]::Matches($formatPolicyText, 'PF_[A-Za-z0-9]+') |
@@ -170,12 +170,12 @@ if ($buildPs1Text -match '\$zipName\s*=\s*"([^"]+)"')
     $archiveNamePattern = $Matches[1]
 }
 
-Write-TrackDStep "Plugin version    : $pluginVersion"
-Write-TrackDStep "Modules           : $($moduleNames -join ', ')"
-Write-TrackDStep "Runtime DLL       : $dllName"
-Write-TrackDStep "Engine matrix     : $($buildScriptEngines -join ', ')"
-Write-TrackDStep "Pixel formats     : $($supportedPixelFormats -join ', ')"
-Write-TrackDStep "Blueprint API     : $($blueprintFunctions -join ', ')"
+Write-SpoutStep "Plugin version    : $pluginVersion"
+Write-SpoutStep "Modules           : $($moduleNames -join ', ')"
+Write-SpoutStep "Runtime DLL       : $dllName"
+Write-SpoutStep "Engine matrix     : $($buildScriptEngines -join ', ')"
+Write-SpoutStep "Pixel formats     : $($supportedPixelFormats -join ', ')"
+Write-SpoutStep "Blueprint API     : $($blueprintFunctions -join ', ')"
 
 # =================================================================================================
 # 1. Source-to-source agreement
@@ -194,11 +194,11 @@ Add-Check -Name 'engines.buildScriptDeclared' -Passed ($buildScriptEngines.Count
     -Detail "build.ps1 declares $($buildScriptEngines.Count) engine version(s)"
 
 # The two lists are maintained in different files and would drift silently otherwise: build.ps1
-# decides which engines a release must cover, TrackD.psm1 decides which ones validation must cover.
+# decides which engines a release must cover, SpoutValidation.psm1 decides which ones validation must cover.
 $engineListsAgree = ($buildScriptEngines.Count -eq $moduleEngines.Count) -and
     (@(Compare-Object $buildScriptEngines $moduleEngines -SyncWindow 0).Count -eq 0)
 Add-Check -Name 'engines.releaseAndValidationAgree' -Passed $engineListsAgree `
-    -Detail 'build.ps1 and Scripts/TrackD.psm1 declare the same engine matrix' `
+    -Detail 'build.ps1 and Scripts/SpoutValidation.psm1 declare the same engine matrix' `
     -Expected ($buildScriptEngines -join ', ') -Actual ($moduleEngines -join ', ')
 
 Add-Check -Name 'formats.policyHasATable' -Passed ($supportedPixelFormats.Count -ge 3) `
@@ -379,8 +379,8 @@ foreach ($file in $websiteFiles)
 $correctionRecords = @('CHANGELOG.md', 'UPDATES_NOTES.md', 'Docs/CHANGELOG.md')
 
 $forbiddenClaims = @(
-    @{ Name = 'P2Persistence'; Pattern = '(?i)Nothing keeps the stream alive|stream is not kept alive between calls|costs nothing on the frames'; Finding = 'AUD-024'; Detail = 'registration persists and idle calls still have a cost' }
-    @{ Name = 'P2BetaMetadata'; Pattern = '(?i)Marked beta|VERSION\+"  \(beta\)"'; Finding = 'AUD-024'; Detail = 'descriptor beta metadata must match current implementation' }
+    @{ Name = 'StreamPersistence'; Pattern = '(?i)Nothing keeps the stream alive|stream is not kept alive between calls|costs nothing on the frames'; Finding = 'AUD-024'; Detail = 'registration persists and idle calls still have a cost' }
+    @{ Name = 'DescriptorBetaMetadata'; Pattern = '(?i)Marked beta|VERSION\+"  \(beta\)"'; Finding = 'AUD-024'; Detail = 'descriptor beta metadata must match current implementation' }
     @{ Name = 'ddcompiler';           Pattern = 'd3dcompiler';                                    Finding = 'AUD-012'; Detail = 'the d3dcompiler dependency was removed from SpoutPlugin.Build.cs' }
     @{ Name = 'EnsureGammaResources'; Pattern = 'EnsureGammaResources';                           Finding = 'AUD-012'; Detail = 'the sender gamma pipeline was removed' }
     @{ Name = 'SanitizeGamma';        Pattern = 'SanitizeGamma';                                  Finding = 'AUD-012'; Detail = 'the sender gamma pipeline was removed' }
@@ -795,7 +795,7 @@ if (-not $SkipGeneratedDocs)
 # =================================================================================================
 
 $report = [ordered] @{
-    Schema        = 'spoutplugin-trackd-documentation/1'
+    Schema        = 'spoutplugin-documentation/1'
     GeneratedUtc  = (Get-Date).ToUniversalTime().ToString('o')
     RepoRoot      = $RepoRoot
     DerivedFacts  = [ordered] @{
@@ -827,7 +827,7 @@ $report = [ordered] @{
 
 if (-not [string]::IsNullOrWhiteSpace($ReportPath))
 {
-    Write-TrackDJson -InputObject $report -Path $ReportPath
+    Write-SpoutJson -InputObject $report -Path $ReportPath
     Write-Host ''
     Write-Host "Documentation report: $ReportPath" -ForegroundColor Cyan
 }
@@ -847,4 +847,4 @@ else
     Write-Host ('=' * 78) -ForegroundColor Red
 }
 
-exit (Get-TrackDExitCode -FailureCount $problems.Count)
+exit (Get-SpoutExitCode -FailureCount $problems.Count)

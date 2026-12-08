@@ -21,7 +21,7 @@
     -nullrhi would fail the suite for a reason that has nothing to do with the tests.
 
 .EXAMPLE
-    .\Scripts\Invoke-AutomationTests.ps1 -EngineVersions 5.3,5.8 -EvidenceRoot .\Artifacts\TrackD\run\automation
+    .\Scripts\Invoke-AutomationTests.ps1 -EngineVersions 5.3,5.8 -EvidenceRoot .\Artifacts\Validation\run\automation
 #>
 [CmdletBinding()]
 param(
@@ -68,7 +68,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
 
 if ([string]::IsNullOrWhiteSpace($RepoRoot))
 {
@@ -76,22 +76,22 @@ if ([string]::IsNullOrWhiteSpace($RepoRoot))
 }
 $RepoRoot = (Resolve-Path -LiteralPath $RepoRoot).Path
 
-$invocation = New-TrackDEvidenceRun -Parent $EvidenceRoot -Label 'automation'
+$invocation = New-SpoutEvidenceRun -Parent $EvidenceRoot -Label 'automation'
 $archiveCandidate = $null
 $pluginSourceRoot = $RepoRoot
 if ($PluginArchive) {
-    $versions = @(Expand-TrackDList $EngineVersions)
+    $versions = @(Expand-SpoutList $EngineVersions)
     if ($versions.Count -ne 1) { throw 'An archive qualification must name exactly one engine version' }
-    $archiveCandidate = Expand-TrackDArchiveCandidate -ArchivePath $PluginArchive -DestinationParent $WorkRoot -EvidenceRoot $invocation.Directory
+    $archiveCandidate = Expand-SpoutArchiveCandidate -ArchivePath $PluginArchive -DestinationParent $WorkRoot -EvidenceRoot $invocation.Directory
     if ($archiveCandidate.BuildIdentity.Engine.Version -ne $versions[0]) { throw 'Candidate archive belongs to a different engine' }
     $pluginSourceRoot = $archiveCandidate.PluginRoot
-    if ((Get-TrackDSha256 (Join-Path $pluginSourceRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll')) -ne (Get-TrackDSha256 (Join-Path $RepoRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll'))) { throw 'Native peer SDK differs from the candidate SDK' }
+    if ((Get-SpoutSha256 (Join-Path $pluginSourceRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll')) -ne (Get-SpoutSha256 (Join-Path $RepoRoot 'Source/ThirdParty/Spout/lib/amd64/Spout.dll'))) { throw 'Native peer SDK differs from the candidate SDK' }
 }
-$runInputs = Get-TrackDSourceIdentity -Root $pluginSourceRoot
-$nativeTools = Build-TrackDNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
+$runInputs = Get-SpoutSourceIdentity -Root $pluginSourceRoot
+$nativeTools = Build-SpoutNativeTools -RepoRoot $RepoRoot -WorkRoot $WorkRoot -EvidenceRoot $invocation.Directory
 
-$EngineVersions = Expand-TrackDList $EngineVersions
-$EnginePaths = Expand-TrackDList $EnginePaths
+$EngineVersions = Expand-SpoutList $EngineVersions
+$EnginePaths = Expand-SpoutList $EnginePaths
 
 # "-EngineVersions ','" satisfies [Parameter(Mandatory)] yet expands to nothing, the per-engine
 # loop then runs zero times, and the manifest would record Success=true with exit 0 - validation
@@ -116,7 +116,7 @@ if (-not (Test-Path -LiteralPath $EvidenceRoot))
 }
 $EvidenceRoot = (Resolve-Path -LiteralPath $EvidenceRoot).Path
 
-$hostProjectName = Get-TrackDHostProjectName
+$hostProjectName = Get-SpoutHostProjectName
 $results = New-Object System.Collections.ArrayList
 $failures = New-Object System.Collections.ArrayList
 
@@ -205,17 +205,17 @@ function Read-AutomationReport
     return $report
 }
 
-Write-TrackDSection "Automation tests - filter '$TestFilter'"
-Write-TrackDStep "Repository : $RepoRoot"
-Write-TrackDStep "Evidence   : $EvidenceRoot"
-Write-TrackDStep "Engines    : $($EngineVersions -join ', ')"
+Write-SpoutSection "Automation tests - filter '$TestFilter'"
+Write-SpoutStep "Repository : $RepoRoot"
+Write-SpoutStep "Evidence   : $EvidenceRoot"
+Write-SpoutStep "Engines    : $($EngineVersions -join ', ')"
 
 foreach ($version in $EngineVersions)
 {
-    Write-TrackDSection "UE $version - automation"
+    Write-SpoutSection "UE $version - automation"
 
-    $enginePath = Resolve-TrackDEnginePath -Version $version -EngineRoot $EngineRoot -ExplicitMap $explicitMap
-    $engine = Get-TrackDEngineFacts -Version $version -EnginePath $enginePath
+    $enginePath = Resolve-SpoutEnginePath -Version $version -EngineRoot $EngineRoot -ExplicitMap $explicitMap
+    $engine = Get-SpoutEngineFacts -Version $version -EnginePath $enginePath
 
     $row = [ordered] @{
         EngineVersion   = $version
@@ -244,7 +244,7 @@ foreach ($version in $EngineVersions)
         $row.Status = 'Failed'
         [void] $results.Add($row)
         [void] $failures.Add("UE $version : engine not installed at $enginePath")
-        Write-TrackDBad "engine not installed at $enginePath"
+        Write-SpoutBad "engine not installed at $enginePath"
         continue
     }
 
@@ -255,7 +255,7 @@ foreach ($version in $EngineVersions)
         $row.Status = 'Failed'
         [void] $results.Add($row)
         [void] $failures.Add("UE $version : UnrealEditor-Cmd.exe missing")
-        Write-TrackDBad "UnrealEditor-Cmd.exe not found"
+        Write-SpoutBad "UnrealEditor-Cmd.exe not found"
         continue
     }
 
@@ -266,8 +266,8 @@ foreach ($version in $EngineVersions)
     $stagingDir = Join-Path $WorkRoot ("a{0}\P" -f $shortVersion)
     $row.StagingDir = $stagingDir
 
-    Write-TrackDStep "Staging   : $stagingDir"
-    $staging = New-TrackDHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -PluginSourceRoot $pluginSourceRoot -PreservePluginBuildOutput:([bool]$PluginArchive) -Force
+    Write-SpoutStep "Staging   : $stagingDir"
+    $staging = New-SpoutHostStaging -RepoRoot $RepoRoot -StagingProjectDir $stagingDir -PluginSourceRoot $pluginSourceRoot -PreservePluginBuildOutput:([bool]$PluginArchive) -Force
 
     if ($staging.MissingItems.Count -gt 0)
     {
@@ -304,26 +304,26 @@ foreach ($version in $EngineVersions)
         # after its tests report completion; a build started inside that window dies instantly, and
         # every remaining engine in the matrix dies with it. Waiting is not a retry - it prevents the
         # conflict rather than classifying one after the fact.
-        $settled = Wait-TrackDBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
+        $settled = Wait-SpoutBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds
         if ($settled -gt 0)
         {
             $row.BuildToolWaitSeconds += $settled
-            Write-TrackDStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
+            Write-SpoutStep "waited ${settled}s for another build to release the shared UnrealBuildTool state"
         }
 
-        Write-TrackDStep "Building editor target (attempt $attempt)"
-        $buildResult = Invoke-TrackDProcess -FilePath $engine.BuildBat -ArgumentList $buildArgs `
+        Write-SpoutStep "Building editor target (attempt $attempt)"
+        $buildResult = Invoke-SpoutProcess -FilePath $engine.BuildBat -ArgumentList $buildArgs `
             -StdOutPath $buildLog -TimeoutSeconds $BuildTimeoutSeconds -WorkingDirectory $WorkRoot
 
         if ($buildResult.ExitCode -eq 0) { break }
 
         # Only environmental build-tool contention is retried, and only once the conflict is gone.
         # Nothing is ever killed to make room.
-        if ((Test-TrackDLogForBuildMutex $buildLog) -and $row.MutexRetries -lt $MutexRetries)
+        if ((Test-SpoutLogForBuildMutex $buildLog) -and $row.MutexRetries -lt $MutexRetries)
         {
             $row.MutexRetries++
-            Write-TrackDWarn "UnrealBuildTool contention; waiting for the other build to finish"
-            [void] (Wait-TrackDBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds -PollSeconds 10)
+            Write-SpoutWarn "UnrealBuildTool contention; waiting for the other build to finish"
+            [void] (Wait-SpoutBuildToolIdle -TimeoutSeconds $BuildToolWaitSeconds -PollSeconds 10)
             continue
         }
 
@@ -339,10 +339,10 @@ foreach ($version in $EngineVersions)
         $row.Status = 'Failed'
         [void] $results.Add($row)
         [void] $failures.Add("UE $version : editor build failed")
-        Write-TrackDBad "editor build failed (exit $($buildResult.ExitCode))"
+        Write-SpoutBad "editor build failed (exit $($buildResult.ExitCode))"
         continue
     }
-    Write-TrackDGood "editor target built"
+    Write-SpoutGood "editor target built"
 
     # --- Run the suite -------------------------------------------------------------------------
     $reportDir = Join-Path $engineEvidence 'report'
@@ -365,17 +365,17 @@ foreach ($version in $EngineVersions)
         "-abslog=$absLog"
     )
 
-    $identity = New-TrackDLaunchIdentity -Directory $engineEvidence -PluginRoot $staging.PluginDir -HostRoot $staging.ProjectDir -Executable $engine.EditorCmd
+    $identity = New-SpoutLaunchIdentity -Directory $engineEvidence -PluginRoot $staging.PluginDir -HostRoot $staging.ProjectDir -Executable $engine.EditorCmd
     if ($identity.SourceId -ne $runInputs.Digest) { throw 'Staged plugin differs from invocation inputs' }
     $testArgs += $TestArguments
-    $testArgs += Get-TrackDIdentityArguments $identity
+    $testArgs += Get-SpoutIdentityArguments $identity
     $testArgs += @('-rhivalidation',"-SpoutNativePeer=$($nativeTools.Executable)",'-ini:Engine:[/Script/Engine.AutomationTestSettings]:DefaultInteractiveFramerate=1,DefaultInteractiveFramerateDuration=0.1,DefaultInteractiveFramerateWaitTime=5')
-    Write-TrackDStep "Running automation suite"
-    $testResult = Invoke-TrackDProcess -FilePath $engine.EditorCmd -ArgumentList $testArgs `
+    Write-SpoutStep "Running automation suite"
+    $testResult = Invoke-SpoutProcess -FilePath $engine.EditorCmd -ArgumentList $testArgs `
         -StdOutPath $testLog -TimeoutSeconds $TestTimeoutSeconds -WorkingDirectory $WorkRoot
 
     $row.TestExitCode = $testResult.ExitCode
-    $identityCheck = Test-TrackDLaunchIdentity $identity $testResult
+    $identityCheck = Test-SpoutLaunchIdentity $identity $testResult
     $row['Identity'] = $identityCheck
     foreach ($problem in $identityCheck.Problems) { [void]$problems.Add($problem) }
 
@@ -446,12 +446,12 @@ foreach ($version in $EngineVersions)
 
     if ($row.Status -eq 'Passed')
     {
-        Write-TrackDGood ("{0} tests, {1} succeeded ({2} with warnings), 0 failed" -f `
+        Write-SpoutGood ("{0} tests, {1} succeeded ({2} with warnings), 0 failed" -f `
             $report.Total, $report.Succeeded, $report.WithWarnings)
     }
     else
     {
-        foreach ($problem in $problems) { Write-TrackDBad $problem }
+        foreach ($problem in $problems) { Write-SpoutBad $problem }
         [void] $failures.Add("UE $version : automation suite failed")
     }
 
@@ -463,20 +463,20 @@ $manifest = [ordered] @{
     ArchiveCandidate = $archiveCandidate
     SourceIdentity = $runInputs
     NativeTools = $nativeTools
-    Schema       = 'spoutplugin-trackd-automation/1'
+    Schema       = 'spoutplugin-automation/1'
     GeneratedUtc = (Get-Date).ToUniversalTime().ToString('o')
     RepoRoot     = $RepoRoot
     TestFilter   = $TestFilter
-    Git          = Get-TrackDGitInfo $RepoRoot
-    Host         = Get-TrackDHostSummary
+    Git          = Get-SpoutGitInfo $RepoRoot
+    Host         = Get-SpoutHostSummary
     Engines      = $results.ToArray()
     Failures     = $failures.ToArray()
     Success      = ($failures.Count -eq 0)
 }
 
 $manifestPath = Join-Path $EvidenceRoot 'automation-manifest.json'
-Write-TrackDJson -InputObject $manifest -Path $manifestPath
+Write-SpoutJson -InputObject $manifest -Path $manifestPath
 Write-Host ''
 Write-Host "Automation manifest: $manifestPath" -ForegroundColor Cyan
 
-exit (Get-TrackDExitCode -FailureCount $failures.Count)
+exit (Get-SpoutExitCode -FailureCount $failures.Count)

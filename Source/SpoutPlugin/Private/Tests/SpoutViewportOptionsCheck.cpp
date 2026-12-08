@@ -4,15 +4,15 @@
 // Output options on the viewport sources, run as a console command in a -game process (a viewport needs a presented
 // window, which an automation test does not have). Not an automation test.
 //
-//   Spout.T1.ViewportOptions   sends the game viewport under five names in the same frames: Game Viewport Only plain,
+//   Spout.Test.ViewportOptions   sends the game viewport under five names in the same frames: Game Viewport Only plain,
 //                              flipped to 8-bit and opaque, and at 50%; Game Viewport (Whole Window) plain, and as
 //                              16-bit float linear with alpha inverted. Then it stops sending, receives all five in this
 //                              process from the same presented frame, and compares each converted stream with its plain
 //                              one texel by texel. Ends the process when done or after 60 s.
-//   Spout.T1.ReceiveStats      <name> <seconds>: waits, receives one sender in this process and logs its size, format
+//   Spout.Test.ReceiveStats      <name> <seconds>: waits, receives one sender in this process and logs its size, format
 //                              and pixel statistics (mean colour, alpha range, distinct colours), then ends the process.
 //
-// It logs one line "Spout T1 result: check=ViewportOptions outcome=<PASS|FAIL> ..." and one "Spout T1 failure:" line per
+// It logs one line "Spout check result: check=ViewportOptions outcome=<PASS|FAIL> ..." and one "Spout check failure:" line per
 // failed condition.
 #include "Misc/AutomationTest.h"
 #if SPOUT_WITH_TESTS && PLATFORM_WINDOWS
@@ -59,7 +59,7 @@ namespace
 		const bool bBytes = Format == PF_B8G8R8A8 || Format == PF_R8G8B8A8;
 		TArray<FColor> Bytes;
 		FOptionsStream* Target = &Stream;
-		ENQUEUE_RENDER_COMMAND(SpoutT1OptionsRead)([RHI, bHalf, bBytes, Target, &Bytes](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutTestOptionsRead)([RHI, bHalf, bBytes, Target, &Bytes](FRHICommandListImmediate& Cmd)
 		{
 			const FIntRect Rect(0, 0, Target->Size.X, Target->Size.Y);
 			Cmd.Transition(FRHITransitionInfo(RHI, ERHIAccess::Unknown, ERHIAccess::CopySrc));
@@ -238,11 +238,11 @@ namespace
 			FlushRenderingCommands();
 			for (const FString& Failure : Failures)
 			{
-				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 failure: check=ViewportOptions: %s"), *Failure);
+				UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check failure: check=ViewportOptions: %s"), *Failure);
 			}
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 result: check=ViewportOptions outcome=%s verified=[%s]"),
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check result: check=ViewportOptions outcome=%s verified=[%s]"),
 				Failures.Num() == 0 ? TEXT("PASS") : TEXT("FAIL"), *FString::Join(Verified, TEXT("; ")));
-			RequestEngineExit(TEXT("Spout.T1.ViewportOptions finished"));
+			RequestEngineExit(TEXT("Spout.Test.ViewportOptions finished"));
 		}
 	};
 	TSharedPtr<FViewportOptionsCheck> GViewportOptionsCheck;
@@ -256,9 +256,9 @@ namespace
 		FSpoutD3DContext::Get().InitializeIfNeeded();
 		if (!GEngine || !GEngine->GameViewport || !GEngine->GameViewport->Viewport)
 		{
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 failure: check=ViewportOptions: no game viewport: run this command in a -game process"));
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 result: check=ViewportOptions outcome=FAIL started=0"));
-			RequestEngineExit(TEXT("Spout.T1.ViewportOptions could not start"));
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check failure: check=ViewportOptions: no game viewport: run this command in a -game process"));
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check result: check=ViewportOptions outcome=FAIL started=0"));
+			RequestEngineExit(TEXT("Spout.Test.ViewportOptions could not start"));
 			return;
 		}
 		GViewportOptionsCheck = MakeShared<FViewportOptionsCheck>();
@@ -267,7 +267,7 @@ namespace
 		auto Add = [&Check, &Id](const TCHAR* What, ESpoutSendTextureFrom From) -> FSpoutSendOptions&
 		{
 			FOptionsStream& Stream = Check.Streams.AddDefaulted_GetRef();
-			Stream.Name = FName(*FString::Printf(TEXT("SpoutT1Options_%s_%s"), What, *Id));
+			Stream.Name = FName(*FString::Printf(TEXT("SpoutTestOptions_%s_%s"), What, *Id));
 			Stream.From = From;
 			return Stream.Options;
 		};
@@ -285,14 +285,14 @@ namespace
 		FloatWhole.Alpha = ESpoutSendAlpha::Invert;
 		Check.Deadline = FPlatformTime::Seconds() + 60.0;
 		// Something other than a cleared frame in the back buffer, for the whole check.
-		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(0x5370742), 600.0f, FColor::Cyan, TEXT("SPOUT T1 VIEWPORT OPTIONS CHECK: plain and converted streams of one frame, compared texel by texel"));
+		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(0x5370742), 600.0f, FColor::Cyan, TEXT("SPOUT VIEWPORT OPTIONS CHECK: plain and converted streams of one frame, compared texel by texel"));
 		Check.Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([](float)
 		{
 			return GViewportOptionsCheck.IsValid() && GViewportOptionsCheck->Tick();
 		}));
 	}
 
-	// Spout.T1.ReceiveStats <name> <seconds>: waits, receives the named sender once in this process (Async Receive, Color
+	// Spout.Test.ReceiveStats <name> <seconds>: waits, receives the named sender once in this process (Async Receive, Color
 	// Space Auto) and logs its size, format and pixel statistics, then exits. For a level whose streams are checked by
 	// content (a camera sender rendering a scene, for example) rather than texel by texel.
 	struct FReceiveStatsCheck
@@ -326,12 +326,12 @@ namespace
 			}
 			const FLinearColor Mean = Count ? Sum / float(Count) : FLinearColor::Black;
 			const TSharedPtr<FSpoutReceiverEntry> Entry = FSpoutStreamRegistry::Get().FindReceiver(Stream.Name);
-			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout T1 result: check=ReceiveStats outcome=%s name='%s' size=%dx%d texels=%d mean=(%.4f, %.4f, %.4f) alpha=[%.4f, %.4f] distinct=%d%s"),
+			UE_LOG(LogSpoutPlugin, Log, TEXT("Spout check result: check=ReceiveStats outcome=%s name='%s' size=%dx%d texels=%d mean=(%.4f, %.4f, %.4f) alpha=[%.4f, %.4f] distinct=%d%s"),
 				Count > 0 ? TEXT("PASS") : TEXT("FAIL"), *Stream.Name.ToString(), Stream.Size.X, Stream.Size.Y, Count, Mean.R, Mean.G, Mean.B,
 				Count ? AlphaMin : 0.0f, Count ? AlphaMax : 0.0f, Distinct.Num(), Distinct.Num() >= 4096 ? TEXT(" or more") : TEXT(""));
 			USpoutBPFunctionLibrary::CloseReceiver(Stream.Name, Stream.Texture, Stream.Material);
 			FlushRenderingCommands();
-			RequestEngineExit(TEXT("Spout.T1.ReceiveStats finished"));
+			RequestEngineExit(TEXT("Spout.Test.ReceiveStats finished"));
 			return false;
 		}
 	};
@@ -360,13 +360,13 @@ namespace
 		}));
 	}
 
-	FAutoConsoleCommand GSpoutT1ReceiveStats(
-		TEXT("Spout.T1.ReceiveStats"),
-		TEXT("Correctness run only: Spout.T1.ReceiveStats <sender name> <seconds>. Waits, receives the sender once in this process, logs its size, format and pixel statistics, then exits."),
+	FAutoConsoleCommand GSpoutTestReceiveStats(
+		TEXT("Spout.Test.ReceiveStats"),
+		TEXT("Correctness run only: Spout.Test.ReceiveStats <sender name> <seconds>. Waits, receives the sender once in this process, logs its size, format and pixel statistics, then exits."),
 		FConsoleCommandWithArgsDelegate::CreateStatic(&StartReceiveStats));
 
-	FAutoConsoleCommand GSpoutT1ViewportOptions(
-		TEXT("Spout.T1.ViewportOptions"),
+	FAutoConsoleCommand GSpoutTestViewportOptions(
+		TEXT("Spout.Test.ViewportOptions"),
 		TEXT("Correctness run only: sends the game viewport plain and with output options in the same frames, receives them in this process and compares them, then exits. -game processes only."),
 		FConsoleCommandDelegate::CreateStatic(&StartViewportOptionsCheck));
 }

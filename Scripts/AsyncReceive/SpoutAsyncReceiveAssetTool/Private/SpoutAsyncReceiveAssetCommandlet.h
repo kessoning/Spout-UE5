@@ -4,15 +4,15 @@
 #pragma once
 
 #include "Commandlets/Commandlet.h"
-#include "SpoutAsyncBetaAssetCommandlet.generated.h"
+#include "SpoutAsyncReceiveAssetCommandlet.generated.h"
 
 /**
  * Edits and inspects the shipped receiver example for Async Receive (Beta) through Unreal's own Blueprint editing
- * API: no asset byte is written by anything but Unreal's package saver. See Scripts/AsyncReceiveBeta/README.md.
+ * API: no asset byte is written by anything but Unreal's package saver. See Scripts/AsyncReceive/README.md.
  *
- *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncBetaAsset -Mode=Inspect   -Out=<report.json> [-Map=/Game/...]
- *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncBetaAsset -Mode=Migrate   -Out=<report.json>
- *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncBetaAsset -Mode=MakeLevel -Out=<report.json> -Map=/Game/AsyncBeta/<level> -Label=<actor label> [-AsyncOn]
+ *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncReceiveAsset -Mode=Inspect   -Out=<report.json> [-Map=/Game/...]
+ *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncReceiveAsset -Mode=Migrate   -Out=<report.json>
+ *   UnrealEditor-Cmd <host>.uproject -run=SpoutAsyncReceiveAsset -Mode=MakeLevel -Out=<report.json> -Map=/Game/AsyncReceive/<level> -Label=<actor label> [-AsyncOn]
  *
  * Inspect   reports the example's variables, the generated property's editor flags and metadata, the class default,
  *           how the receive node's Async Receive (Beta) pin is connected, the compile result and which engine saved
@@ -27,10 +27,10 @@
  * Exit code 0 when everything held, 1 otherwise; the report says what.
  */
 UCLASS()
-class USpoutAsyncBetaAssetCommandlet : public UCommandlet
+class USpoutAsyncReceiveAssetCommandlet : public UCommandlet
 {
 	GENERATED_BODY()
 public:
-	USpoutAsyncBetaAssetCommandlet();
+	USpoutAsyncReceiveAssetCommandlet();
 	virtual int32 Main(const FString& Params) override;
 };

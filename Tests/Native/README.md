@@ -38,13 +38,13 @@ reader steps against a read fence that completes late, checked after every step 
 and against an account of where every publication went. It says nothing about the graphics calls
 the plugin makes around this bookkeeping.
 
-`SpoutPixelPeer` is launched by `SpoutPlugin.P0.ExternalProcessPixelsBothDirections`.
+`SpoutPixelPeer` is launched by `SpoutPlugin.Transfer.ExternalProcessPixelsBothDirections`.
 It uses a separate native D3D11 device and the stock SDK texture-access protocol.
 Both sides compare every pixel of a sequence-dependent pattern. The native sender
 also alternates sizes. Pass its executable to an isolated Unreal host:
 
 ```text
-UnrealEditor-Cmd.exe <SpoutHostTest.uproject> "-ExecCmds=Automation RunTests SpoutPlugin.P0;Quit" -unattended -NoSound -rhivalidation -d3ddebug "-SpoutNativePeer=<absolute SpoutPixelPeer.exe path>" "-ReportExportPath=<new empty report directory>"
+UnrealEditor-Cmd.exe <SpoutHostTest.uproject> "-ExecCmds=Automation RunTests SpoutPlugin.Transfer;Quit" -unattended -NoSound -rhivalidation -d3ddebug "-SpoutNativePeer=<absolute SpoutPixelPeer.exe path>" "-ReportExportPath=<new empty report directory>"
 ```
 
 The external-process test reports a warning and skips when `-SpoutNativePeer` is
@@ -65,7 +65,7 @@ format, and it creates a shader-resource view in that format, so incompatible co
 qualification. An unknown format argument exits 17. Patterns include changing alpha and all channel values, while the
 origin alpha remains 255 to distinguish a frame from a newly cleared receiver output.
 
-`Scripts/Test-TrackDDelivery.ps1` takes a provenance-checked packaged executable and native peer.
+`Scripts/Test-ValidationDelivery.ps1` takes a provenance-checked packaged executable and native peer.
 It deliberately stops measured transfers, corrupts qualification pixels, and runs corrupted pixels
 through packaged smoke. It requires the intended failures and error exits, and uses the matrix's
 actual required-marker list and smoke verdict to verify rejection.

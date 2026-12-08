@@ -2,17 +2,17 @@
 # Copyright (c) 2026 Giovanni Muzio (Kesson)
 # SPDX-License-Identifier: MIT
 [CmdletBinding()]
-param([string]$EvidenceRoot = (Join-Path (Split-Path $PSScriptRoot) 'Artifacts/P2/archive-tests'))
+param([string]$EvidenceRoot = (Join-Path (Split-Path $PSScriptRoot) 'Artifacts/Validation/archive-tests'))
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
-Import-Module (Join-Path $PSScriptRoot 'TrackD.psm1') -Force
-$run=New-TrackDEvidenceRun -Parent $EvidenceRoot -Label regression
+Import-Module (Join-Path $PSScriptRoot 'SpoutValidation.psm1') -Force
+$run=New-SpoutEvidenceRun -Parent $EvidenceRoot -Label regression
 $producer=Join-Path $run.Directory 'producer'
 New-Item -ItemType Directory -Path "$producer/Source","$producer/Config" | Out-Null
 Set-Content "$producer/SpoutPlugin.uplugin" '{"VersionName":"fixture","EnabledByDefault":true}'
 Set-Content "$producer/Source/fixture.cpp" 'original source'
 Set-Content "$producer/Config/FilterPlugin.ini" '[FilterPlugin]'
-$inputs=Get-TrackDSourceIdentity $producer
+$inputs=Get-SpoutSourceIdentity $producer
 $checks=@()
 foreach ($case in @('valid','changed-source','missing-source','unexpected-source','traversal','tampered-zip')) {
     $archive=Join-Path $run.Directory "$case.zip"
@@ -28,10 +28,10 @@ foreach ($case in @('valid','changed-source','missing-source','unexpected-source
             try { $writer.Write($entry.Value) } finally { $writer.Dispose() }
         }
     } finally { $zip.Dispose() }
-    $null=New-TrackDArtifactIdentity -Artifact $archive -SourceIdentity $inputs -Engine @{Version='5.3'}
+    $null=New-SpoutArtifactIdentity -Artifact $archive -SourceIdentity $inputs -Engine @{Version='5.3'}
     if ($case -eq 'tampered-zip') { [IO.File]::AppendAllText($archive,'changed after identity') }
     $errorText=''
-    try { $result=Expand-TrackDArchiveCandidate -ArchivePath $archive -DestinationParent $run.Directory -EvidenceRoot $run.Directory } catch { $errorText=$_.Exception.Message }
+    try { $result=Expand-SpoutArchiveCandidate -ArchivePath $archive -DestinationParent $run.Directory -EvidenceRoot $run.Directory } catch { $errorText=$_.Exception.Message }
     if ($case -eq 'valid') {
         if ($errorText -or $result.InstalledSourceIdentity.Digest -eq $inputs.Digest -or $result.Files.Count -ne 2) { throw "Valid transformed archive was not accepted: $errorText" }
     } else {
@@ -46,5 +46,5 @@ foreach ($case in @('valid','changed-source','missing-source','unexpected-source
     }
     $checks += $case
 }
-Write-TrackDJson @{Passed=$true;Checks=$checks} (Join-Path $run.Directory 'results.json')
+Write-SpoutJson @{Passed=$true;Checks=$checks} (Join-Path $run.Directory 'results.json')
 Write-Output "Passed $($checks.Count) exact archive regression checks. Evidence: $($run.Directory)"

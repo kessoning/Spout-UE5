@@ -25,12 +25,12 @@ namespace
 	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2BoundedSession, "SpoutPlugin.P2.BoundedSessionAndCancelledQueue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2BoundedSession::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLimitsBoundedSession, "SpoutPlugin.Limits.BoundedSessionAndCancelledQueue", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutLimitsBoundedSession::RunTest(const FString&)
 {
 	FLimitScope Active(TEXT("r.Spout.MaxActiveStreams"), 2), Pending(TEXT("r.Spout.MaxPendingCommands"), 3), PerStream(TEXT("r.Spout.MaxPendingPerStream"), 2);
 	FSpoutSession Session;
-	const FName A(TEXT("P2_A")), B(TEXT("P2_B"));
+	const FName A(TEXT("Limits_A")), B(TEXT("Limits_B"));
 	const auto Old = Session.OpenStream(A, ESpoutType::Sender);
 	auto First = Session.TryQueue(Old), Second = Session.TryQueue(Old);
 	TestTrue(TEXT("two queued requests admitted"), First.IsValid() && Second.IsValid());
@@ -46,13 +46,13 @@ bool FSpoutP2BoundedSession::RunTest(const FString&)
 	TestTrue(TEXT("new generation accepted within global bound"), Third.IsValid());
 	const auto Other = Session.OpenStream(B, ESpoutType::Receiver);
 	TestFalse(TEXT("cancelled backlog still consumes global budget"), Session.TryQueue(Other).IsValid());
-	TestFalse(TEXT("active roles bounded"), Session.OpenStream(FName(TEXT("P2_C")), ESpoutType::Sender).IsSet());
+	TestFalse(TEXT("active roles bounded"), Session.OpenStream(FName(TEXT("Limits_C")), ESpoutType::Sender).IsSet());
 	First.Reset(); Second.Reset(); Third.Reset();
 	TestEqual(TEXT("leases drain to zero"), Session.GetRuntimeStatus().PendingCommands, 0);
 	Session.CancelStream(A, ESpoutType::Sender); Session.CancelStream(B, ESpoutType::Receiver);
 	for (int32 Index = 0; Index < 10000; ++Index)
 	{
-		const FName Name(*FString::Printf(TEXT("P2_Dynamic_%d"), Index));
+		const FName Name(*FString::Printf(TEXT("Limits_Dynamic_%d"), Index));
 		const auto Token = Session.OpenStream(Name, ESpoutType::Sender);
 		if (!Token.IsSet()) return false;
 		Session.CancelStream(Name, ESpoutType::Sender);
@@ -62,8 +62,8 @@ bool FSpoutP2BoundedSession::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2RetainedBudget, "SpoutPlugin.P2.RetainedOutputBudget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2RetainedBudget::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLimitsRetainedBudget, "SpoutPlugin.Limits.RetainedOutputBudget", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutLimitsRetainedBudget::RunTest(const FString&)
 {
 	USpoutBPFunctionLibrary::CloseAllStreams(); FlushRenderingCommands(); CollectGarbage(RF_NoFlags); FlushRenderingCommands();
 	const int64 Before = SpoutLimits::RetainedBytes();
@@ -88,15 +88,15 @@ bool FSpoutP2RetainedBudget::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2FailedDiscovery, "SpoutPlugin.P2.FailedDiscoveryRetainsNoRecords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2FailedDiscovery::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLimitsFailedDiscovery, "SpoutPlugin.Limits.FailedDiscoveryRetainsNoRecords", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutLimitsFailedDiscovery::RunTest(const FString&)
 {
 	USpoutBPFunctionLibrary::CloseAllStreams();
 	const int32 SessionBefore = FSpoutSession::Get().NumStreams(), RegistryBefore = FSpoutStreamRegistry::Get().Num();
 	UTexture2D* Texture = nullptr;
 	for (int32 Index = 0; Index < 2000; ++Index)
 	{
-		const FName Name(*FString::Printf(TEXT("P2_Missing_%u_%d"), FPlatformProcess::GetCurrentProcessId(), Index));
+		const FName Name(*FString::Printf(TEXT("Limits_Missing_%u_%d"), FPlatformProcess::GetCurrentProcessId(), Index));
 		if (USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name,nullptr,NAME_None,Texture,nullptr,ESpoutColorSpace::Auto, /*bAsyncReceive: the synchronous receive under test*/ false)) return false;
 	}
 	TestEqual(TEXT("failed discovery leaves no native records"), FSpoutStreamRegistry::Get().Num(), RegistryBefore);
@@ -105,10 +105,10 @@ bool FSpoutP2FailedDiscovery::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2RetryPolicy, "SpoutPlugin.P2.NativeFailureRetryPolicy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2RetryPolicy::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLimitsRetryPolicy, "SpoutPlugin.Limits.NativeFailureRetryPolicy", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutLimitsRetryPolicy::RunTest(const FString&)
 {
-	FSpoutReceiverEntry Stream(FName(TEXT("P2_Retry")));
+	FSpoutReceiverEntry Stream(FName(TEXT("Limits_Retry")));
 	TestTrue(TEXT("new identity can connect"), Stream.CanRetry(16,16,DXGI_FORMAT_B8G8R8A8_UNORM));
 	Stream.NativeFailure(E_ACCESSDENIED);
 	TestFalse(TEXT("failure prevents an immediate native retry"), Stream.CanRetry(16,16,DXGI_FORMAT_B8G8R8A8_UNORM));

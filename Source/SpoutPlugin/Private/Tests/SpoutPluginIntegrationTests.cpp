@@ -35,7 +35,7 @@
 #include "SpoutSession.h"
 #endif
 
-#define P1_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
+#define SPOUT_INTEGRATION_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::CommandletContext | EAutomationTestFlags::EngineFilter)
 namespace
 {
 	TArray<FColor> Pattern(int32 W, int32 H, int32 Sequence)
@@ -45,20 +45,20 @@ namespace
 			Pixels[Y * W + X] = FColor((X + Sequence) & 255, (Y * 11 + Sequence) & 255, (X * 13 + Y) & 255, (X * 3 + Y * 7 + Sequence) & 255);
 		return Pixels;
 	}
-	void P1Upload(UTextureRenderTarget2D* Target, int32 Sequence)
+	void IntegrationUpload(UTextureRenderTarget2D* Target, int32 Sequence)
 	{
 		auto* Resource = Target->GameThread_GetRenderTargetResource();
 		const int32 W = Target->SizeX, H = Target->SizeY;
 		auto Pixels = Pattern(W, H, Sequence);
-		ENQUEUE_RENDER_COMMAND(SpoutP1Upload)([Resource, W, H, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutIntegrationUpload)([Resource, W, H, Pixels = MoveTemp(Pixels)](FRHICommandListImmediate& Cmd)
 		{
 			Cmd.UpdateTexture2D(Resource->GetTextureRHI(), 0, FUpdateTextureRegion2D(0, 0, 0, 0, W, H), W * 4, reinterpret_cast<const uint8*>(Pixels.GetData()));
 		});
 	}
-	TArray<FColor> P1Read(FTextureResource* Resource, int32 W, int32 H)
+	TArray<FColor> IntegrationRead(FTextureResource* Resource, int32 W, int32 H)
 	{
 		TArray<FColor> Pixels;
-		ENQUEUE_RENDER_COMMAND(SpoutP1Read)([Resource, W, H, &Pixels](FRHICommandListImmediate& Cmd)
+		ENQUEUE_RENDER_COMMAND(SpoutIntegrationRead)([Resource, W, H, &Pixels](FRHICommandListImmediate& Cmd)
 		{
 			FReadSurfaceDataFlags Flags(RCM_UNorm); Flags.SetLinearToGamma(false);
 			Cmd.Transition(FRHITransitionInfo(Resource->GetTextureRHI(), ERHIAccess::Unknown, ERHIAccess::CopySrc));
@@ -69,20 +69,20 @@ namespace
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Fanout, "SpoutPlugin.P1.PausedFanoutRecreationAndCpuRetry", P1_FLAGS)
-bool FSpoutP1Fanout::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutIntegrationFanout, "SpoutPlugin.Integration.PausedFanoutRecreationAndCpuRetry", SPOUT_INTEGRATION_FLAGS)
+bool FSpoutIntegrationFanout::RunTest(const FString&)
 {
 	auto* Path = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Spout.GPUReceiver"));
 	const int32 Old = Path->GetInt(); const auto Priority = static_cast<EConsoleVariableFlags>(Path->GetFlags() & ECVF_SetByMask);
 	for (int32 GPU : {1, 0})
 	{
 		Path->Set(GPU, ECVF_SetByCode);
-		const FName Name(*(TEXT("SpoutP1Fanout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		const FName Name(*(TEXT("SpoutIntegrationFanout_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 		TStrongObjectPtr<UTextureRenderTarget2D> Source(NewObject<UTextureRenderTarget2D>()), A(NewObject<UTextureRenderTarget2D>()), B(NewObject<UTextureRenderTarget2D>()), Bad(NewObject<UTextureRenderTarget2D>());
 		Source->InitCustomFormat(256, 16, PF_B8G8R8A8, true);
 		A->InitCustomFormat(32, 16, PF_B8G8R8A8, true); B->InitCustomFormat(32, 16, PF_B8G8R8A8, true);
 		Bad->InitCustomFormat(8, 8, PF_FloatRGBA, true);
-		P1Upload(Source.Get(), 19);
+		IntegrationUpload(Source.Get(), 19);
 		USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
 		UTexture2D* Texture = nullptr; UMaterialInstanceDynamic* Material = nullptr;
 		TestTrue(TEXT("texture-only consumer accepted first"), USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false));
@@ -90,14 +90,14 @@ bool FSpoutP1Fanout::RunTest(const FString&)
 		for (UTextureRenderTarget2D* Target : { A.Get(), B.Get() })
 		{
 			TestTrue(TEXT("late consumer accepted while sender is paused"), USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, Target, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false));
-			TestTrue(TEXT("late target receives full ramp and alpha"), P1Read(Target->GetResource(), 256, 16) == Pattern(256, 16, 19));
+			TestTrue(TEXT("late target receives full ramp and alpha"), IntegrationRead(Target->GetResource(), 256, 16) == Pattern(256, 16, 19));
 		}
 		A->UpdateResource();
 		USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, A.Get(), ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
-		TestTrue(TEXT("recreated target catches up without upstream publication"), P1Read(A->GetResource(), 256, 16) == Pattern(256, 16, 19));
+		TestTrue(TEXT("recreated target catches up without upstream publication"), IntegrationRead(A->GetResource(), 256, 16) == Pattern(256, 16, 19));
 		if (Texture) Texture->UpdateResource();
 		USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, nullptr, ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
-		TestTrue(TEXT("recreated shared output restores last completed image"), Texture && P1Read(Texture->GetResource(), 256, 16) == Pattern(256, 16, 19));
+		TestTrue(TEXT("recreated shared output restores last completed image"), Texture && IntegrationRead(Texture->GetResource(), 256, 16) == Pattern(256, 16, 19));
 		USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, Bad.Get(), ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
 		TestEqual(TEXT("incompatible target width remains unchanged"), Bad->SizeX, 8);
 		TestEqual(TEXT("incompatible target height remains unchanged"), Bad->SizeY, 8);
@@ -106,12 +106,12 @@ bool FSpoutP1Fanout::RunTest(const FString&)
 		TestTrue(TEXT("conflict leaves output identity unchanged"), Texture == Before);
 		if (!GPU)
 		{
-			P1Upload(Source.Get(), 23); USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
+			IntegrationUpload(Source.Get(), 23); USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
 			SpoutReceiverInternal::FailNextCpuReadbackForTests();
 			USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, B.Get(), ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
-			TestTrue(TEXT("failed readback keeps previous completed output"), P1Read(B->GetResource(), 256, 16) == Pattern(256, 16, 19));
+			TestTrue(TEXT("failed readback keeps previous completed output"), IntegrationRead(B->GetResource(), 256, 16) == Pattern(256, 16, 19));
 			USpoutBPFunctionLibrary::SpoutReceiverWithMaterial(Name, nullptr, NAME_None, Texture, B.Get(), ESpoutColorSpace::Linear, /*bAsyncReceive: the synchronous receive under test*/ false);
-			TestTrue(TEXT("retry receives last upstream image without new publication"), P1Read(B->GetResource(), 256, 16) == Pattern(256, 16, 23));
+			TestTrue(TEXT("retry receives last upstream image without new publication"), IntegrationRead(B->GetResource(), 256, 16) == Pattern(256, 16, 23));
 		}
 		USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material); USpoutBPFunctionLibrary::CloseSender(Name); FlushRenderingCommands();
 	}
@@ -119,13 +119,13 @@ bool FSpoutP1Fanout::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Bindings, "SpoutPlugin.P1.BindingOwnershipAndExplicitReuse", P1_FLAGS)
-bool FSpoutP1Bindings::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutIntegrationBindings, "SpoutPlugin.Integration.BindingOwnershipAndExplicitReuse", SPOUT_INTEGRATION_FLAGS)
+bool FSpoutIntegrationBindings::RunTest(const FString&)
 {
 	FSpoutReceiverOwnership Ownership;
 	TStrongObjectPtr<UTexture2D> Original(UTexture2D::CreateTransient(8,8)), A(UTexture2D::CreateTransient(8,8)), B(UTexture2D::CreateTransient(8,8)), Replacement(UTexture2D::CreateTransient(8,8));
 	TStrongObjectPtr<UMaterialInstanceDynamic> Mid(UMaterialInstanceDynamic::Create(UMaterial::GetDefaultMaterial(MD_Surface), GetTransientPackage()));
-	const FName Param(TEXT("SpoutTexture")), One(TEXT("SpoutP1One")), Two(TEXT("SpoutP1Two"));
+	const FName Param(TEXT("SpoutTexture")), One(TEXT("SpoutIntegrationOne")), Two(TEXT("SpoutIntegrationTwo"));
 	Ownership.AdoptTexture(One, A.Get()); Ownership.AdoptTexture(Two, B.Get());
 	Mid->SetTextureParameterValue(Param, A.Get()); Ownership.RegisterMaterialBinding(One, Mid.Get(), Param, false, Original.Get());
 	Mid->SetTextureParameterValue(Param, B.Get()); Ownership.RegisterMaterialBinding(Two, Mid.Get(), Param, false, A.Get());
@@ -147,18 +147,18 @@ bool FSpoutP1Bindings::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Color, "SpoutPlugin.P1.SenderColorMetadataAndRawRamp", P1_FLAGS)
-bool FSpoutP1Color::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutIntegrationColor, "SpoutPlugin.Integration.SenderColorMetadataAndRawRamp", SPOUT_INTEGRATION_FLAGS)
+bool FSpoutIntegrationColor::RunTest(const FString&)
 {
 	for (EPixelFormat Format : {PF_B8G8R8A8, PF_R8G8B8A8})
 	for (bool Linear : {true, false})
 	{
 		const FString Case = FString::Printf(TEXT("%s %s source"), GetPixelFormatString(Format), Linear ? TEXT("linear") : TEXT("sRGB"));
-		const FName Name(*(TEXT("SpoutP1Color_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+		const FName Name(*(TEXT("SpoutIntegrationColor_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 		TStrongObjectPtr<UTextureRenderTarget2D> Source(USpoutBPFunctionLibrary::CreateTextureRenderTarget2D(256, 16, Format, Linear));
 		TestTrue(Case + TEXT(": created"), Source.IsValid());
 		if (!Source.IsValid()) continue;
-		P1Upload(Source.Get(), 41); USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
+		IntegrationUpload(Source.Get(), 41); USpoutBPFunctionLibrary::SpoutSender(Name, ESpoutSendTextureFrom::TextureRenderTarget2D, Source.Get()); FlushRenderingCommands();
 		auto Entry = FSpoutStreamRegistry::Get().FindSender(Name);
 		TestTrue(Case + TEXT(": sender registered"), Entry.IsValid());
 		// Every 8-bit source is shared as the plain _UNORM format, whatever its gamma: SpoutGL
@@ -179,7 +179,7 @@ bool FSpoutP1Color::RunTest(const FString&)
 			{
 				TestEqual(ModeCase + TEXT(": decode setting follows the colour-space mode"), Texture->SRGB != 0, Mode != ESpoutColorSpace::Linear);
 				TestEqual(ModeCase + TEXT(": pixel format"), static_cast<int32>(Texture->GetPixelFormat()), static_cast<int32>(Format));
-				TestTrue(ModeCase + TEXT(": ramp and alpha bytes unchanged"), P1Read(Texture->GetResource(), 256, 16) == Expected);
+				TestTrue(ModeCase + TEXT(": ramp and alpha bytes unchanged"), IntegrationRead(Texture->GetResource(), 256, 16) == Expected);
 			}
 			USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material); FlushRenderingCommands();
 		}
@@ -188,12 +188,12 @@ bool FSpoutP1Color::RunTest(const FString&)
 	return true;
 }
 #if WITH_EDITOR
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP1Blueprint, "SpoutPlugin.P1.CompiledBlueprintMaterialReuse", P1_FLAGS)
-bool FSpoutP1Blueprint::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutIntegrationBlueprint, "SpoutPlugin.Integration.CompiledBlueprintMaterialReuse", SPOUT_INTEGRATION_FLAGS)
+bool FSpoutIntegrationBlueprint::RunTest(const FString&)
 {
-	const FName Name(*(TEXT("SpoutP1Blueprint_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	const FName Name(*(TEXT("SpoutIntegrationBlueprint_")+FGuid::NewGuid().ToString(EGuidFormats::Digits)));
 	TStrongObjectPtr<UTextureRenderTarget2D> Source(USpoutBPFunctionLibrary::CreateTextureRenderTarget2D(256,16,PF_B8G8R8A8,true));
-	P1Upload(Source.Get(),31); USpoutBPFunctionLibrary::SpoutSender(Name,ESpoutSendTextureFrom::TextureRenderTarget2D,Source.Get()); FlushRenderingCommands();
+	IntegrationUpload(Source.Get(),31); USpoutBPFunctionLibrary::SpoutSender(Name,ESpoutSendTextureFrom::TextureRenderTarget2D,Source.Get()); FlushRenderingCommands();
 	TStrongObjectPtr<UBlueprint> Blueprint(FKismetEditorUtilities::CreateBlueprint(UObject::StaticClass(),GetTransientPackage(),MakeUniqueObjectName(GetTransientPackage(),UBlueprint::StaticClass()),BPTYPE_Normal,UBlueprint::StaticClass(),UBlueprintGeneratedClass::StaticClass()));
 	if (!TestNotNull(TEXT("test Blueprint created"),Blueprint.Get())) return false;
 	FEdGraphPinType MaterialType; MaterialType.PinCategory=UEdGraphSchema_K2::PC_Object; MaterialType.PinSubCategoryObject=UMaterialInstanceDynamic::StaticClass();
@@ -232,5 +232,5 @@ bool FSpoutP1Blueprint::RunTest(const FString&)
 	return true;
 }
 #endif
-#undef P1_FLAGS
+#undef SPOUT_INTEGRATION_FLAGS
 #endif

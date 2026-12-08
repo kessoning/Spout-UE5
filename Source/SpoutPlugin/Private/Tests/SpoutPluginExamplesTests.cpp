@@ -39,8 +39,8 @@ namespace
 	}
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2ShippedAssets, "SpoutPlugin.P2.ShippedAssetsLoadAndCompile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2ShippedAssets::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutExamplesShippedAssets, "SpoutPlugin.Examples.ShippedAssetsLoadAndCompile", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutExamplesShippedAssets::RunTest(const FString&)
 {
 	FString SenderExampleName;
 	for (const TCHAR* Name : {TEXT("BP_SpoutSenderExample_"),TEXT("BP_SpoutReceiverExample")})
@@ -123,8 +123,8 @@ bool FSpoutP2ShippedAssets::RunTest(const FString&)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutP2ExamplesConnect, "SpoutPlugin.P2.ExamplesConnectWithTheirDefaults", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
-bool FSpoutP2ExamplesConnect::RunTest(const FString&)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutExamplesConnect, "SpoutPlugin.Examples.ExamplesConnectWithTheirDefaults", EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+bool FSpoutExamplesConnect::RunTest(const FString&)
 {
 	// Both examples as shipped, in a game world: their BeginPlay, Tick and EndPlay run as in Play, with real transfers
 	// through this process. The receiver example must find the sender example by its default name.
