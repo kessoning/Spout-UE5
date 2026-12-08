@@ -3,7 +3,7 @@
 The sender publishes a UE texture to other Spout applications as a shared GPU texture. There
 are three sources, selected by the `Send Texture From` pin on the Spout Sender node. The pin defaults to
 Game Viewport Only. A fourth value, Camera, is a source of the Spout Sender actor (see
-[Camera sender](#camera-sender-since-120)); the node refuses it.
+[Camera sender](#camera-sender-since-20)); the node refuses it.
 
 **Upgrading from a version where Game Viewport was the default:** when an existing node is reconstructed (for
 example when its Blueprint is loaded in the editor), Unreal compares the pin's saved value with its default; it
@@ -28,10 +28,10 @@ in the background with Editor Preferences > General > Performance > Use Less CPU
 default); the Status then names that setting, and turning it off keeps the stream running. The Spout Sender node
 itself still sends only while the game runs.
 
-**Pausing (since 1.2.0).** The actor's **Paused** keeps the name published but sends no new frames, so receivers keep
+**Pausing (since 2.0).** The actor's **Paused** keeps the name published but sends no new frames, so receivers keep
 showing the last one and do not lose the stream. **Enabled** off, by contrast, closes the stream.
 
-## Output options (since 1.2.0)
+## Output options (since 2.0)
 
 The Spout Sender actor's **Output** section, the Spout Camera Sender component's, and the **Spout Sender With
 Options** node (an Options input of type Spout Send Options) change how frames are published. With every option at
@@ -55,7 +55,7 @@ with the exact sRGB curve, so a 16-bit float Final Color (HDR) render target pub
 as it does in Unreal, instead of too dark. An 8-bit sRGB render target is read through its sRGB view, which the
 graphics card decodes; publishing it as display values again gives back every byte exactly.
 
-**Newly placed actors.** A Spout Sender placed or spawned since 1.2.0 starts with Alpha Auto, so a viewport stream is
+**Newly placed actors.** A Spout Sender placed or spawned since 2.0 starts with Alpha Auto, so a viewport stream is
 opaque, unless its Blueprint class or spawn template sets another Alpha. Spout Senders saved with an earlier version keep
 Unchanged, and the Spout Sender node is unchanged. Reset to Default on Alpha sets Unchanged, the class default.
 
@@ -64,7 +64,7 @@ Unchanged, and the Spout Sender node is unchanged. Reset to Default on Alpha set
 Game Viewport (Whole Window) name whose options start or stop changing its frames is published again, so a receiver
 sees it restart once.
 
-## Camera sender (since 1.2.0)
+## Camera sender (since 2.0)
 
 Two ways to send a camera's view, rendered for the stream by a Scene Capture that follows the camera:
 
@@ -86,6 +86,46 @@ receiver accepts. Publish As 16-bit Float sends the linear values instead.
 
 **Cost:** a camera sender renders the scene once more, at its own resolution; Game Viewport Only does not. Use Max
 Frame Rate to render less often: a skipped frame is not rendered at all.
+
+**Publish Camera Data** (off by default, on both) sends, with each frame, the view that frame was rendered with: the
+frame number, the world time, the timecode when the engine has one, the camera's location and rotation, its field of
+view or orthographic width, and the frame's size. A receiving game reads it with
+[Get Spout Camera Data](BLUEPRINT_API.md#get-spout-camera-data), for example to place a matching camera for a
+projection or an overlay. It travels as the sender's [frame data](#frame-data-and-frame-sync-since-20), one line of
+JSON, so other Spout applications can read it too:
+
+```json
+{"type":"spout-camera","version":1,"frame":1250,"time":20.82,"timecode":"00:00:20:24","timecodeRate":[30,1],
+ "location":[120,-340,560],"rotation":[-15,30,0],"fov":40,"projection":"perspective","orthoWidth":512,
+ "width":1920,"height":1080}
+```
+
+The values are in Unreal's units and axes: centimetres, Z up, rotation as pitch, yaw and roll in degrees, and `fov`
+the horizontal field of view in degrees. `timecode` and `timecodeRate` appear only when the engine has a timecode.
+Readers should ignore keys they do not know; a later version may add some. While Publish Camera Data is on, it
+replaces any text set with Set Spout Frame Data for that name; turning it off clears the frame data.
+
+## Frame data and frame sync (since 2.0)
+
+A sender can publish a short text with its frames, and can signal each frame it publishes. Both use the mechanisms
+of the Spout SDK, so they work with other Spout applications as well as with receivers in Unreal.
+
+**Frame data.** Call [Set Spout Frame Data](BLUEPRINT_API.md#set-spout-frame-data) before the Spout Sender call of a
+frame: a frame number, a timecode, a cue name or camera values as JSON. Every later frame of the name carries the same
+text until you set it again; an empty text clears it. Receivers read it with
+[Get Spout Frame Data](BLUEPRINT_API.md#get-spout-frame-data), and applications built with the Spout SDK with
+`ReadMemoryBuffer`. The text is limited to the buffer size chosen on the first call (4096 bytes of UTF-8 by default,
+up to 1 MB); a longer text is refused with a warning and the previous one stays. The text is written only when it
+changes, so an unchanged text costs nothing per frame.
+
+**Frame sync.** Turn on **Signal Frame Sync** in the sender's options (the Spout Sender actor's Output section, or
+Make Spout Send Options on the Spout Sender With Options node). After each frame is published the sender signals the
+Spout SDK's frame sync event for its name, and a receiver that waits for it takes the frame at once instead of
+finding it at its next check. In Unreal that is a receiver with
+[Set Spout Receiver Wait For Sender Sync](BLUEPRINT_API.md#set-spout-receiver-wait-for-sender-sync); in other
+applications, `WaitFrameSync`. The signal adds no GPU work. Off by default.
+
+Both apply to render-target, camera and viewport senders. Closing the sender removes its text and its sync event.
 
 ## Sources
 
@@ -157,24 +197,22 @@ The plugin runs UE on the DirectX 12 RHI but Spout shares DirectX 11 textures. B
 shared-slot path) Unreal copies the source texture into a plugin-owned "slot" texture with an
 ordinary RHI copy and the render thread waits at most 1 s for that copy; the plugin's native
 DirectX 11 device, on the same adapter, then copies the slot into the Spout-owned shared DX11
-texture under the stream's access lock. No Unreal texture is wrapped for DirectX 11. With
-`r.Spout.SharedSlotInterop 0` the earlier path is used instead: a process-wide D3D11-on-D3D12
-interop device wraps the UE D3D12 source texture and copies it into the shared texture. The choice
-is made once per process; see [Limitations](LIMITATIONS.md#interop-path). No CPU readback and no
-disk or network transfer are involved on the send path.
+texture under the stream's access lock. No Unreal texture is wrapped for DirectX 11; see
+[Limitations](LIMITATIONS.md#interop-path). No CPU readback and no disk or network transfer are
+involved on the send path.
 
 ## Performance notes
 
 - Cost scales with resolution. Larger textures cost more GPU copy time and bandwidth per frame.
 - Use a timer instead of Tick when you do not need full frame-rate updates.
-- The shared texture and the slot (or, on the D3D11-on-12 path, the D3D11 wrap) are cached and reused while geometry and format are
-  stable, so steady-state sending avoids reallocations.
+- The shared texture and the slot are cached and reused while geometry and format are stable, so steady-state
+  sending avoids reallocations.
 - Keep per-frame Blueprint logic around the send call minimal.
 
 ## Known constraints
 
 - Without output options, no colour conversion is applied: the pixel bytes and alpha are shared
-  unchanged (see [Output options](#output-options-since-120) for alpha, format and colour).
+  unchanged (see [Output options](#output-options-since-20) for alpha, format and colour).
   Every 8-bit source is published as the plain `_UNORM` format (`B8G8R8A8_UNORM` or
   `R8G8B8A8_UNORM`), never `_UNORM_SRGB`, because Spout 2.007's OpenGL receivers, including the
   Spout Demo Receiver 2.007.015, refuse `B8G8R8A8_UNORM_SRGB`.

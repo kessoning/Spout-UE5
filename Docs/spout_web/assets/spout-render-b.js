@@ -20,7 +20,7 @@ window.QS_CARDS = [
       { t: "Optional, to send a camera instead of the game view: set the sender's <b>Send From</b> to <b>Camera</b> and pick a Cine Camera Actor, or add a <b>Spout Camera Sender</b> component to the camera itself. The sender's <b>Output</b> section sets alpha, 8-bit or 16-bit float, colours, size and a frame-rate cap." }
     ],
     mistake: "Editor streams pause when no level viewport is Realtime, and while Unreal is in the background with Use Less CPU when in Background on. The actor's Status says which; turn that preference off to keep them running while you watch the other application.",
-    optional: "A Spout Sender placed since 1.2.0 sends an opaque picture (Alpha Auto): many applications show Unreal's default viewport alpha of 0 as transparent.",
+    optional: "A Spout Sender placed since 2.0 sends an opaque picture (Alpha Auto): many applications show Unreal's default viewport alpha of 0 as transparent.",
     figs: ["SP-011"]
   },
   {
@@ -131,12 +131,21 @@ window.RENDER_B = function () {
       ${SPOUT.enums.map(e => `<div class="panel"><div class="mono" style="color:var(--accent);font-size:13px;margin-bottom:8px">${e.name}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${e.values.map(v => `<span class="pill">${v}</span>`).join("")}</div>${e.note ? `<p style="font-size:13px;color:var(--muted);margin:10px 0 0">${e.note}</p>` : ""}</div>`).join("")}
     </div>
 
-    <h3 class="block-title reveal">Struct &mdash; <code>FSpoutSendOptions</code> <span class="pill" style="margin-left:6px">1.2.0</span></h3>
+    <h3 class="block-title reveal">Struct &mdash; <code>FSpoutSendOptions</code> <span class="pill" style="margin-left:6px">2.0</span></h3>
     <div class="reveal"><p style="font-size:14.5px">How a sender publishes its frames: the Options input of Spout Sender With Options, and the Output section of the Spout Sender actor and the Spout Camera Sender. Make it with Make Spout Send Options. The defaults send the source as it is, with no extra work.</p></div>
     <div class="reveal tbl-wrap">
       <table class="data">
         <thead><tr><th>Field</th><th>Type</th><th>Default</th><th>Meaning</th></tr></thead>
         <tbody>${SPOUT.sendOptionsFields.map(f => `<tr><td><code>${f[0]}</code></td><td>${C.esc(f[1])}</td><td class="mono" style="font-size:12.5px">${f[2]}</td><td>${f[3]}</td></tr>`).join("")}</tbody>
+      </table>
+    </div>
+
+    <h3 class="block-title reveal">Struct &mdash; <code>FSpoutCameraData</code> <span class="pill" style="margin-left:6px">2.0</span></h3>
+    <div class="reveal"><p style="font-size:14.5px">The view a camera sender rendered a frame with, read by Get Spout Camera Data and Parse Spout Camera Data. All fields are read-only in Blueprint.</p></div>
+    <div class="reveal tbl-wrap">
+      <table class="data">
+        <thead><tr><th>Field</th><th>Type</th><th>Meaning</th></tr></thead>
+        <tbody>${SPOUT.cameraDataFields.map(f => `<tr><td><code>${f[0]}</code></td><td>${C.esc(f[1])}</td><td>${f[2]}</td></tr>`).join("")}</tbody>
       </table>
     </div>
 
@@ -147,7 +156,7 @@ window.RENDER_B = function () {
         <tbody>${SPOUT.structFields.map(f => `<tr><td><code>${f[0]}</code></td><td>${C.esc(f[1])}</td><td>${f[2] ? yes : '<span style="color:var(--muted)">No</span>'}</td></tr>`).join("")}</tbody>
       </table>
     </div>
-    <div class="reveal">${C.callout("warn", "Rely on four fields only", "From Spout Info and Get Sender Info, rely only on <code>Name</code>, <code>Width</code>, <code>Height</code> and <code>bIsAlive</code>. The remaining fields are for your own Blueprint use. List Spout Senders (<code>FSpoutSenderInfo</code>) also gives format, application and GPU.")}</div>
+    <div class="reveal">${C.callout("warn", "Rely on four fields only", "From Spout Info and Get Sender Info (both deprecated), rely only on <code>Name</code>, <code>Width</code>, <code>Height</code> and <code>bIsAlive</code>. The remaining fields are for your own Blueprint use. List Spout Senders (<code>FSpoutSenderInfo</code>) also gives format, application and GPU.")}</div>
   `));
 
   /* ===================== 16. ACTORS & COMPONENT ===================== */

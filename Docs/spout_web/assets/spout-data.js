@@ -12,7 +12,7 @@
 window.SPOUT = {};
 
 SPOUT.facts = {
-  version: "1.2.0",
+  version: "2.0.0-rc.1",
   engine: "UE 5.3 - 5.9",
   module: "SpoutPlugin, SpoutPluginShaders (Runtime) · SpoutPluginEditor (Editor)",
   platform: "Windows 64-bit, DirectX 12",
@@ -120,7 +120,7 @@ SPOUT.api = [
   {
     name: "Spout Sender With Options", cat: "sender", ret: "bool",
     sig: "bool SpoutSenderWithOptions(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, UTextureRenderTarget2D* TextureRenderTarget2D, const FSpoutSendOptions& Options)",
-    purpose: "Since 1.2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a frame-rate cap (<code>FSpoutSendOptions</code>, see <a href=\"#output\">Output Options</a>). Leave Options unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout Sender; any other value adds one GPU pass per published frame for this name. A Game Viewport (Whole Window) name whose options start or stop changing its frames is closed and published again, so a receiver sees it restart once.",
+    purpose: "Since 2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a frame-rate cap (<code>FSpoutSendOptions</code>, see <a href=\"#output\">Output Options</a>). Leave Options unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout Sender; any other value adds one GPU pass per published frame for this name. A Game Viewport (Whole Window) name whose options start or stop changing its frames is closed and published again, so a receiver sees it restart once.",
     inputs: [
       ["SpoutName", "As Spout Sender."],
       ["SendTextureFrom", "As Spout Sender."],
@@ -139,6 +139,45 @@ SPOUT.api = [
     when: "When you want to stop publishing a stream."
   },
   {
+    name: "Set Spout Frame Data", cat: "sender", ret: "bool",
+    sig: "bool SetSpoutFrameData(FName SpoutName, const FString& Text, int32 BufferSize = 4096)",
+    purpose: "Since 2.0. Sets a text that the sender of this name publishes with its frames, for receivers to read beside the picture: a frame number, a timecode, camera values as JSON, anything that describes the frame. Any receiver of the stream can read it, in this game with Get Spout Frame Data or in another Spout application through the Spout SDK's memory buffer (<code>ReadMemoryBuffer</code>). The text is written only when it changed; if another application is reading the buffer at that moment, the write is tried again with the next frame rather than waiting. Closing the sender removes its text.",
+    inputs: [
+      ["SpoutName", "FName — the sender's name."],
+      ["Text", "FString — the text; every later frame of the name carries it until it is set again. An empty text clears it."],
+      ["BufferSize", "int32 = 4096 (advanced pin) — the most bytes the text may take as UTF-8, 64 bytes to 1 MB. Fixed when the first frame with data is published; close the sender to change it."]
+    ],
+    returns: "true when the text was accepted. false, with a log warning, when it takes more bytes than the buffer (the text is not cut and the previous one stays), or for an empty name.",
+    when: "Before the Spout Sender call of the frame the text belongs to."
+  },
+  {
+    name: "Get Spout Frame Data", cat: "receiver", ret: "bool",
+    sig: "bool GetSpoutFrameData(FName SpoutName, FString& Text)",
+    purpose: "Since 2.0. Reads the text that the sender of this name publishes with its frames, from this game (Set Spout Frame Data) or from another Spout application that writes the Spout SDK's memory buffer (<code>WriteMemoryBuffer</code>). It does not need a receiver: reading the text does not receive the picture.",
+    inputs: [["SpoutName", "FName — the sender's name."]],
+    outputs: [["Text", "FString — the text of the frame most recently published; empty when there is none."]],
+    returns: "true with the text while the sender runs and publishes data; false with an empty text otherwise. A sender that starts publishing data is found within half a second.",
+    when: "After the receive of the same frame, so the text matches the picture the receive returned."
+  },
+  {
+    name: "Get Spout Camera Data", cat: "receiver", ret: "bool",
+    sig: "bool GetSpoutCameraData(FName SpoutName, FSpoutCameraData& CameraData)",
+    purpose: "Since 2.0. Reads the view a camera sender rendered its latest frame with, when that sender publishes it (Publish Camera Data on the Spout Sender actor with Send From Camera, or on the Spout Camera Sender). Use it to drive a matching camera, a projection or an overlay in the receiving game. It reads the same buffer as Get Spout Frame Data, with the same timing.",
+    inputs: [["SpoutName", "FName — the sender's name."]],
+    outputs: [["CameraData", "FSpoutCameraData — frame, time, timecode, location, rotation, field of view, projection and size (see the struct below)."]],
+    returns: "true with the record while the sender runs and publishes one. false, with CameraData unchanged, when it does not, or when its frame data is another text.",
+    when: "After the receive of the frame."
+  },
+  {
+    name: "Parse Spout Camera Data", cat: "utility", ret: "bool",
+    sig: "bool ParseSpoutCameraData(const FString& Text, FSpoutCameraData& CameraData)",
+    purpose: "Since 2.0. Reads a camera record from a text, for example one Get Spout Frame Data returned or one saved earlier. Pure: it has no execution pins.",
+    inputs: [["Text", "FString — the record's JSON text."]],
+    outputs: [["CameraData", "FSpoutCameraData — the record's values."]],
+    returns: "true when the text is a camera record; false, with CameraData unchanged, otherwise.",
+    when: "To read a camera record you already have as text."
+  },
+  {
     name: "Spout Receiver With Material", cat: "receiver", ret: "bool",
     sig: "bool SpoutReceiverWithMaterial(FName SpoutName, UMaterialInstanceDynamic* ConsumerMaterial, FName TextureParameterName, UTexture2D*& OutTexture, UTextureRenderTarget2D* OptionalOutputRenderTarget = nullptr, ESpoutColorSpace ColorSpace = ESpoutColorSpace::Auto, bool bAsyncReceive = true, ESpoutReceiveAlpha Alpha = ESpoutReceiveAlpha::Use)",
     purpose: "Recommended for Blueprint. Create a material instance once with Unreal's Create Dynamic Material Instance node, keep it in a variable and pass it to Consumer Material on each receive: the receiver allocates no material. Null receives the texture only. True means the request was accepted; the copy happens later on the render thread. One texture is shared per sender name.",
@@ -149,7 +188,7 @@ SPOUT.api = [
       ["OptionalOutputRenderTarget", "UTextureRenderTarget2D* — advanced: also copy each frame into it. Its format must match the received texture and it must be single-sampled; a mismatched target is left untouched and the mismatch is logged."],
       ["ColorSpace", "ESpoutColorSpace — advanced: Auto, sRGB or Linear (see <a href=\"#receiver\">Receiver Workflow</a>)."],
       ["bAsyncReceive", "bool — advanced, shown as Async Receive, on by default."],
-      ["Alpha", "ESpoutReceiveAlpha — advanced, since 1.2.0: Use, Ignore (opaque) or Invert."]
+      ["Alpha", "ESpoutReceiveAlpha — advanced, since 2.0: Use, Ignore (opaque) or Invert."]
     ],
     outputs: [["Out Texture", "UTexture2D (by ref) — the received texture, owned by the plugin."]],
     returns: "true when the request was accepted. Color Space, Async Receive and Alpha belong to the name's receiver session: a call asking for other values than the open session's returns false without changing the existing output.",
@@ -166,7 +205,7 @@ SPOUT.api = [
       ["OptionalOutputRenderTarget", "UTextureRenderTarget2D* — advanced: the frame is also copied into it. It must have the received texture's pixel format (the incoming one, or RGBA16f for a 10-bit sender received with sRGB) and be single-sampled; it is resized automatically."],
       ["ColorSpace", "ESpoutColorSpace — advanced. Auto (default) decodes 8-bit frames as sRGB and reads 10-bit and float frames as linear; Linear decodes nothing; sRGB decodes sRGB-encoded values, including 10-bit ones, and is refused for float frames. Receive an Unreal viewport stream with sRGB."],
       ["bAsyncReceive", "bool — advanced, shown as Async Receive, on by default."],
-      ["Alpha", "ESpoutReceiveAlpha — advanced, since 1.2.0: Use (default), Ignore (each frame opaque) or Invert (1 - alpha)."]
+      ["Alpha", "ESpoutReceiveAlpha — advanced, since 2.0: Use (default), Ignore (each frame opaque) or Invert (1 - alpha)."]
     ],
     outputs: [
       ["Out Mat", "UMaterialInstanceDynamic (by ref) — created from Input Material on the first call, with Out Texture bound to the parameter. Each graph gets its own."],
@@ -187,6 +226,14 @@ SPOUT.api = [
     ],
     returns: "true when that binding existed and was released.",
     when: "When one material should stop showing the stream while others keep receiving it."
+  },
+  {
+    name: "Set Spout Receiver Wait For Sender Sync", cat: "receiver", ret: "void",
+    sig: "void SetSpoutReceiverWaitForSenderSync(FName SpoutName, bool bWait)",
+    purpose: "Since 2.0. Makes the asynchronous receive of this name take each frame as soon as the sender signals that it published it, instead of looking for a new frame every quarter of a millisecond. The sender must signal frame sync: Signal Frame Sync in this plugin's output options, or <code>SetFrameSync</code> in an application built with the Spout SDK. Without signals the receiver still looks for a new frame every 2 ms. With several receivers of one sender, each signal wakes one of them; the others take the frame at their next 2 ms check. The synchronous receive does not wait.",
+    inputs: [["SpoutName", "FName — the receiver's name."], ["bWait", "bool — true to wait for the sender's signal."]],
+    returns: "Nothing (void).",
+    when: "Once, before or after the first receive; it lasts until the receiver of the name is closed."
   },
   {
     name: "Close Receiver", cat: "receiver", ret: "void",
@@ -232,17 +279,17 @@ SPOUT.api = [
     when: "For diagnostics."
   },
   {
-    name: "Spout Info", cat: "info", ret: "bool",
+    name: "Spout Info (deprecated)", cat: "info", ret: "bool",
     sig: "bool SpoutInfo(TArray<FSenderStruct>& Senders)",
-    purpose: "Fills an array with one entry per active sender. Only Name, Width, Height and bIsAlive are populated; List Spout Senders gives more.",
+    purpose: "Deprecated in 2.0: use List Spout Senders, which also reports each sender's format, whether it is published by this game and whether it can be received. The node still works and shows a deprecation warning when a Blueprint that uses it is compiled. Fills an array with one entry per active sender. Only Name, Width, Height and bIsAlive are populated; List Spout Senders gives more.",
     inputs: [["Senders", "TArray<FSenderStruct>& — one entry per active sender."]],
     returns: "true if the registry was queried, false if Spout is unavailable.",
     when: "For discovery and debugging, for example a dropdown of available senders."
   },
   {
-    name: "Get Sender Info", cat: "info", ret: "bool",
+    name: "Get Sender Info (deprecated)", cat: "info", ret: "bool",
     sig: "bool GetSenderInfo(FName SpoutName, FSenderStruct& OutSenderStruct)",
-    purpose: "Looks up one sender by name. Fills Name, Width, Height and bIsAlive.",
+    purpose: "Deprecated in 2.0: use List Spout Senders and look for the name in its result. The node still works and shows a deprecation warning when a Blueprint that uses it is compiled. Looks up one sender by name. Fills Name, Width, Height and bIsAlive.",
     inputs: [["SpoutName", "FName — the sender to look up."], ["OutSenderStruct", "FSenderStruct& — filled with Name, Width, Height, bIsAlive."]],
     returns: "true if a sender with that name exists.",
     when: "To query one known sender's size and alive state."
@@ -256,9 +303,9 @@ SPOUT.api = [
     when: "When you need more (or fewer) concurrent senders than Spout's registry allows."
   },
   {
-    name: "Get Max Senders", cat: "utility", ret: "void",
+    name: "Get Max Senders (deprecated)", cat: "utility", ret: "void",
     sig: "void GetMaxSenders(int32& Max)",
-    purpose: "Reads the current maximum sender count into Max.",
+    purpose: "Deprecated in 2.0: use Get Max Spout Senders, the pure node that returns the same value. The node still works and shows a deprecation warning when a Blueprint that uses it is compiled. Reads the current maximum sender count into Max.",
     inputs: [["Max", "int32& — receives the current maximum sender count."]],
     returns: "Nothing (void); the value comes back through Max.",
     when: "To read the registry's sender capacity."
@@ -266,7 +313,7 @@ SPOUT.api = [
   {
     name: "Get Max Spout Senders", cat: "utility", ret: "int32",
     sig: "int32 GetMaxSpoutSenders()",
-    purpose: "The same limit as Get Max Senders, as a pure node that returns it: no execution pins needed.",
+    purpose: "The same limit as the deprecated Get Max Senders, as a pure node that returns it: no execution pins needed.",
     returns: "The maximum sender count; 0 when Spout is unavailable.",
     when: "To read the limit inside an expression."
   },
@@ -287,14 +334,14 @@ SPOUT.api = [
 
 /* ---- Enums (Docs/BLUEPRINT_API.md) ---- */
 SPOUT.enums = [
-  { name: "ESpoutSendTextureFrom", values: ["GameViewport", "TextureRenderTarget2D", "GameViewportOnly", "Camera"], note: "Shown as Game Viewport (Whole Window), Texture Render Target 2D, Game Viewport Only (the node's default) and Camera (1.2.0; actor and component only)." },
+  { name: "ESpoutSendTextureFrom", values: ["GameViewport", "TextureRenderTarget2D", "GameViewportOnly", "Camera"], note: "Shown as Game Viewport (Whole Window), Texture Render Target 2D, Game Viewport Only (the node's default) and Camera (2.0; actor and component only)." },
   { name: "ESpoutColorSpace", values: ["Auto", "SRGB", "Linear"], note: "How a receiver reads the bytes. One per receiver session." },
-  { name: "ESpoutReceiveAlpha", values: ["Use", "Ignore", "Invert"], note: "Since 1.2.0. What a receiver does with alpha. One per receiver session." },
-  { name: "ESpoutReceiveMode", values: ["Synchronous", "AsyncBeta"], note: "AsyncBeta is shown as Async Receive, the default; it keeps its earlier name so saved values stay valid." },
-  { name: "ESpoutSendAlpha", values: ["Unchanged", "Opaque", "Invert", "Premultiply", "Auto"], note: "Since 1.2.0. Output option." },
-  { name: "ESpoutSendFormat", values: ["SameAsSource", "Bgra8", "Rgba16Float"], note: "Since 1.2.0. Output option Publish As." },
-  { name: "ESpoutSendColor", values: ["Auto", "SRGB", "Linear"], note: "Since 1.2.0. Output option Color." },
-  { name: "ESpoutSendSize", values: ["SameAsSource", "Percentage", "Fixed"], note: "Since 1.2.0. Output option Output Size." },
+  { name: "ESpoutReceiveAlpha", values: ["Use", "Ignore", "Invert"], note: "Since 2.0. What a receiver does with alpha. One per receiver session." },
+  { name: "ESpoutReceiveMode", values: ["Synchronous", "Async"], note: "Async is shown as Async Receive, the default. Saved values of its 1.x name, AsyncBeta, load as Async." },
+  { name: "ESpoutSendAlpha", values: ["Unchanged", "Opaque", "Invert", "Premultiply", "Auto"], note: "Since 2.0. Output option." },
+  { name: "ESpoutSendFormat", values: ["SameAsSource", "Bgra8", "Rgba16Float"], note: "Since 2.0. Output option Publish As." },
+  { name: "ESpoutSendColor", values: ["Auto", "SRGB", "Linear"], note: "Since 2.0. Output option Color." },
+  { name: "ESpoutSendSize", values: ["SameAsSource", "Percentage", "Fixed"], note: "Since 2.0. Output option Output Size." },
   { name: "ESpoutType", values: ["Sender", "Receiver"], note: "The role of a name." }
 ];
 
@@ -312,14 +359,29 @@ SPOUT.structFields = [
   ["OutputRenderTarget", "UTextureRenderTarget2D* (unused)", false]
 ];
 
-/* ---- FSpoutSendOptions fields: [field, type, default, meaning] (since 1.2.0) ---- */
+/* ---- FSpoutSendOptions fields: [field, type, default, meaning] (since 2.0) ---- */
 SPOUT.sendOptionsFields = [
   ["Alpha", "ESpoutSendAlpha", "Unchanged", "Opaque (alpha 1); Invert (1 - alpha, for a Scene Capture's inverse opacity); Premultiply (colour multiplied by alpha); Auto (opaque for viewport and camera sources, unchanged for render targets)."],
   ["PublishAs", "ESpoutSendFormat", "SameAsSource", "Bgra8 (8-bit BGRA, accepted by every receiver); Rgba16Float (16-bit float RGBA)."],
   ["Color", "ESpoutSendColor", "Auto", "Auto (8-bit carries sRGB display values, 16-bit float linear values, Same As Source unchanged); SRGB (display values, what the viewport shows); Linear (display sources are decoded)."],
   ["Size", "ESpoutSendSize", "SameAsSource", "Percentage (SizePercentage, 1 to 400, default 50); Fixed (FixedSize, default 1920x1080). A reduction is filtered."],
   ["bFlipVertically", "bool", "false", "Publishes the picture upside down."],
+  ["bSignalFrameSync", "bool", "false", "Since 2.0 (advanced, shown as Signal Frame Sync). Signals the Spout SDK's frame sync event after each published frame, so receivers that wait for it take the frame at once. Adds no GPU pass."],
   ["MaxFrameRate", "float", "0", "The most frames published per second; 0 publishes every frame. Frames may come up to 40% of an interval early, so jittering frame times do not lose frames to the cap."]
+];
+
+/* ---- FSpoutCameraData fields: [field, type, meaning] (since 2.0) ---- */
+SPOUT.cameraDataFields = [
+  ["Frame", "int64", "The sending game's frame number. Increases by one per engine frame; use it to tell frames apart."],
+  ["Time", "double", "The sending world's time, in seconds."],
+  ["Timecode", "FString", "The engine's timecode for the frame (hh:mm:ss:ff), empty when the sending game has none."],
+  ["TimecodeRate", "FFrameRate", "The timecode's frame rate; 0/1 without a timecode."],
+  ["Location", "FVector", "The camera's world location, in centimetres."],
+  ["Rotation", "FRotator", "The camera's world rotation."],
+  ["FieldOfView", "float", "The horizontal field of view, in degrees (a Cine Camera's, from its filmback and focal length)."],
+  ["bOrthographic", "bool", "True for an orthographic camera."],
+  ["OrthoWidth", "float", "The orthographic view width, in centimetres."],
+  ["Width, Height", "int32", "The size of the frame the camera was rendered at."]
 ];
 
 /* ---- Output options as the Details panel shows them: [option, values, what it does] (Docs/SENDER.md) ---- */
@@ -343,9 +405,10 @@ SPOUT.actors = [
       ["Send From", "Game Viewport Only", "Spout Sender: Send Texture From, plus Camera."],
       ["Texture Render Target", "none (shown for the render-target mode)", "Spout Sender: Texture Render Target 2D."],
       ["Send In Editor", "off", "Also send while the level is edited (Startup Policy Editor and Play): Game Viewport Only sends the level editor's active viewport, Game Viewport (Whole Window) its window."],
-      ["Paused (1.2.0)", "off", "Keeps the name published but sends no new frames; receivers keep the last one."],
-      ["Output: Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate (1.2.0)", "the FSpoutSendOptions defaults; Alpha Auto for a sender placed or spawned since 1.2.0", "Spout Sender With Options: Options."],
-      ["Camera, Camera Resolution (1920x1080), Match Camera Aspect Ratio (on), Camera Show Only Actors, Camera Hidden Actors (1.2.0)", "shown for Send From Camera", "The camera sent and how it is rendered."],
+      ["Paused (2.0)", "off", "Keeps the name published but sends no new frames; receivers keep the last one."],
+      ["Output: Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate (2.0)", "the FSpoutSendOptions defaults; Alpha Auto for a sender placed or spawned since 2.0", "Spout Sender With Options: Options."],
+      ["Camera, Camera Resolution (1920x1080), Match Camera Aspect Ratio (on), Camera Show Only Actors, Camera Hidden Actors (2.0)", "shown for Send From Camera", "The camera sent and how it is rendered."],
+      ["Publish Camera Data (2.0)", "off; shown for Send From Camera", "Each frame carries the view it was rendered with, read by Get Spout Camera Data."],
       ["Status, Publishing", "read-only", "Get Spout Stream Status. Publishing is true only while the published frame count advances."]
     ],
     notes: [
@@ -356,7 +419,7 @@ SPOUT.actors = [
   },
   {
     id: "actor-camera", name: "Spout Camera Sender", cls: "USpoutCameraSenderComponent", icon: "target",
-    intro: "Since 1.2.0. A component (Add > Spout Camera Sender) for a camera actor, or any actor or Blueprint with a camera component: it sends that camera's view by itself. It is a Scene Capture 2D that follows the camera every frame and renders into its own 16-bit float render target, Final Color (with tone curve).",
+    intro: "Since 2.0. A component (Add > Spout Camera Sender) for a camera actor, or any actor or Blueprint with a camera component: it sends that camera's view by itself. It is a Scene Capture 2D that follows the camera every frame and renders into its own 16-bit float render target, Final Color (with tone curve).",
     rows: [
       ["Enabled", "on", "Off stops and closes the stream at once."],
       ["Spout Name", "UE Spout Camera, made unique in the level", ""],
@@ -364,6 +427,7 @@ SPOUT.actors = [
       ["Resolution", "1920x1080", "The width and height rendered."],
       ["Match Camera Aspect Ratio", "on", "The height is the width divided by the camera's aspect ratio."],
       ["Paused, Send In Editor", "off", "As on the Spout Sender actor."],
+      ["Publish Camera Data", "off", "Each frame carries the view it was rendered with, read by Get Spout Camera Data."],
       ["Output options", "Alpha Auto, the rest at their defaults", "Publish As Same As Source publishes 8-bit display values (what the viewport shows); 16-bit Float publishes the linear values."],
       ["Status, Publishing", "read-only", "As on the Spout Sender actor."]
     ],
@@ -382,7 +446,7 @@ SPOUT.actors = [
       ["Choose Running Sender (editor)", "-", "List Spout Senders: fills Sender Name; shows each sender's size and format and marks senders on another GPU."],
       ["Receive In Editor", "off", "Also receive, and show the screen, while the level is edited."],
       ["Color Space", "Auto", "Color Space."],
-      ["Alpha (1.2.0)", "Use", "Alpha."],
+      ["Alpha (2.0)", "Use", "Alpha."],
       ["Async Receive (advanced)", "on", "Async Receive."],
       ["Output Render Target", "none", "Optional Output Render Target."],
       ["Show Display, Display Height (180 cm), Keep Aspect Ratio, When Sender Is Lost (Hold Last Frame), Brightness", "-", "The actor's screen."],
@@ -417,7 +481,7 @@ SPOUT.troubleshooting = [
   { symptom: "Works in the editor but not in a packaged build", fix: "Confirm Spout.dll is next to the game executable, and that the packaged game runs on DX12 (the classic cause: the editor and the game end up on different RHIs). Package in Development to read the log, since Shipping compiles logging out." },
   { symptom: "Packaging the project fails", fix: "Package with Visual Studio 2022 (C++ workload, MSVC toolchain, a supported Windows SDK). In a Blueprint-only project, add a C++ class (Tools > New C++ Class) and package again, so Unreal compiles the plugin into the game." },
   { symptom: "Sender does not appear in the external application", fix: "Confirm DirectX 12 (the log says \"SpoutPlugin requires DX12 RHI.\" otherwise), that the sender is called continuously, that only one sender uses the name, and for the viewport sources that the window is rendering and not minimized. \"Spout interop initialized:\" in the log confirms the interop came up." },
-  { symptom: "The picture is transparent, empty or black in the receiving application", fix: "A standard Unreal scene writes alpha 0 into the viewport. Set the sender's Alpha to Opaque (Spout Sender With Options or the actor's Output section; a Spout Sender placed since 1.2.0 starts with Alpha Auto, opaque for viewport and camera sources), or set the receiving Unreal's Alpha to Ignore. A Scene Capture 2D writes inverse opacity: use Alpha Invert." },
+  { symptom: "The picture is transparent, empty or black in the receiving application", fix: "A standard Unreal scene writes alpha 0 into the viewport. Set the sender's Alpha to Opaque (Spout Sender With Options or the actor's Output section; a Spout Sender placed since 2.0 starts with Alpha Auto, opaque for viewport and camera sources), or set the receiving Unreal's Alpha to Ignore. A Scene Capture 2D writes inverse opacity: use Alpha Invert." },
   { symptom: "The receiving application shows nothing for a 10-bit or float stream", fix: "Some applications accept 8-bit streams only (the OBS Spout2 plugin is reported to). Unreal's viewport is 10-bit by default: send it with Publish As 8-bit, or use the Spout Camera Sender, which publishes 8-bit by default." },
   { symptom: "Wrong colours or gamma", fix: "Without output options the sender changes no pixels: start with Final Color (HDR) in Linear Working Color Space and an RGBA8 sRGB render target. A 16-bit float or 10-bit render target that looks too dark elsewhere holds linear values: send it with Publish As 8-bit or Color sRGB. A Force Linear Gamma source needs Color Space Linear on the receiver." },
   { symptom: "Viewport stream too bright in Unreal", fix: "The viewport is sent as display (sRGB-encoded) values in 10 bits, which Auto reads as linear. Set Color Space to sRGB on the receiving Unreal; an Optional Output Render Target must then be RGBA16f." },

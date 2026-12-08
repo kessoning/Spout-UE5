@@ -6,8 +6,9 @@ Hey! These are my casual, plain-English notes on what I've been changing in the 
 
 ## DECEMBER 2026 UPDATES
 
-I started on the next version, 1.2.0, and it's all about how the picture looks once it leaves Unreal. It isn't out
-yet: these notes are what's working on my machine so far.
+I started on the next version, and it grew enough that it's now going to be 2.0 instead of 1.2. It isn't out yet:
+the first test build is called 2.0 release candidate, and these notes are what's working on my machine so far. A lot
+of it is about how the picture looks once it leaves Unreal.
 
 The thing people asked about most: other apps showing your Unreal stream as see-through, or not at all. Unreal leaves
 the "transparency" part of the picture empty, and a lot of apps take that literally. Senders now have an Alpha
@@ -30,15 +31,32 @@ so it costs about as much as a second screen would. The frame cap helps here too
 Senders can also be paused now: the stream stays up and the other app keeps showing the last picture, instead of
 losing the connection. And on the receiving side, Unreal can ignore or flip the transparency of what it receives.
 
+Two things for people who build bigger setups. A sender can now send a little piece of text along with every frame,
+like a frame number, a cue name or a camera position, and the app on the other end reads it with the matching frame.
+It's the same mechanism the official Spout tools use, so it works both ways with other Spout apps too. And a sender can
+tap the receiver on the shoulder each time a new frame is ready, so a receiver that listens for it picks the frame up
+right away instead of checking now and then. Both are off unless you turn them on.
+
+Camera senders can use that text too. Turn on "Publish Camera Data" and every frame carries where the camera was,
+which way it pointed, its zoom, and the frame number and timecode. Another Unreal project reads it with a single node,
+so it can line up its own camera, a projection or an overlay with the picture. Other apps get the same values as a
+small, readable block of text.
+
+I also cleaned out an old fallback mode from the very early days that nobody should need anymore, along with a pile of
+hidden test switches. If you never touched the console settings, nothing changes for you. An experiment I'd added
+to make the older receive mode wait a moment for each new frame is gone as well: it never got reliable enough, and the
+frame tap above does the job properly. A few old Blueprint nodes for listing senders still work, but Unreal now
+suggests their newer replacements when you compile.
+
 A small one that bugged me: the Spout actors had a chunky black square as their icon in the Outliner. They now get a
 clean white Spout logo that blends in with Unreal's own icons, and the new camera sender gets it too.
 
 The documentation website got a full refresh too. It was still describing the very first version, so it now covers
-everything up to 1.2: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
+everything up to 2.0: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
 the level, and an up-to-date troubleshooting list.
 
 I tested all of this on my laptop with Unreal 5.6 to 5.9 first, and now that I have 5.3, 5.4 and 5.5 installed again,
-on those too. So 1.2 works on every version from 5.3 to 5.9, same as before. Next up is getting it ready for Fab.
+on those too. So it works on every version from 5.3 to 5.9, same as before.
 
 ---
 

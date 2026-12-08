@@ -27,7 +27,7 @@ in the Details panel.
 6. Optional, to send a camera instead of the game view: set the sender's **Send From** to **Camera** and pick a Cine
    Camera Actor in its Camera section, or add a **Spout Camera Sender** component to the camera itself. The sender's
    **Output** section sets alpha, 8-bit or 16-bit float, colours, size and a frame-rate cap (see the
-   [sender guide](SENDER.md#output-options-since-120)).
+   [sender guide](SENDER.md#output-options-since-20)).
 
 ## 1. Send the game viewport
 

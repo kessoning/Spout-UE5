@@ -3,8 +3,8 @@
 All Blueprint nodes are static functions on `USpoutBPFunctionLibrary` (category `Spout`). The
 C++ signatures below are the source of truth. Pin names in Blueprint match the parameter names.
 
-`GlobalShutdown()` and `EnsureSpoutInitialized()` exist in the class but are not Blueprint
-functions and are not callable from Blueprints.
+`CloseAllStreams()` exists in the class for the plugin's own use but is not a Blueprint function and is not callable
+from Blueprints.
 
 ## Summary
 
@@ -13,16 +13,21 @@ functions and are not callable from Blueprints.
 | Spout Sender | `bool` | Spout |
 | Spout Sender With Options | `bool` | Spout |
 | Close Sender | `void` | Spout |
+| Set Spout Frame Data | `bool` | Spout |
+| Get Spout Frame Data | `bool` | Spout |
+| Get Spout Camera Data | `bool` | Spout |
+| Parse Spout Camera Data | `bool` (pure) | Spout |
 | Spout Receiver With Material | `bool` | Spout |
 | Spout Receiver | `bool` | Spout |
 | Release Receiver Material Binding | `bool` | Spout |
+| Set Spout Receiver Wait For Sender Sync | `void` | Spout |
 | Close Receiver | `void` | Spout |
 | Get Spout Stream Status | `FSpoutStreamStatus` | Spout |
 | Get Spout Runtime Status | `FSpoutRuntimeStatus` | Spout |
-| Spout Info | `bool` | Spout |
-| Get Sender Info | `bool` | Spout |
+| Spout Info (deprecated) | `bool` | Spout |
+| Get Sender Info (deprecated) | `bool` | Spout |
 | Set Max Senders | `int32` | Spout |
-| Get Max Senders | `void` | Spout |
+| Get Max Senders (deprecated) | `void` | Spout |
 | Get Max Spout Senders | `int32` (pure) | Spout |
 | List Spout Senders | `bool` | Spout |
 | Get Spout Receiver Session Info | `FSpoutReceiverSessionInfo` (pure) | Spout |
@@ -51,7 +56,7 @@ game thread.
 - Call it: every frame on Tick or on a timer, continuously, to request continuous frame updates.
 - Common mistakes: leaving the render target empty while using the TextureRenderTarget2D source;
   calling it once instead of continuously; using a name that does not match the receiver.
-- `Camera` (since 1.2.0) is refused with `false` and a throttled warning: it is a source of the Spout Sender actor
+- `Camera` (since 2.0) is refused with `false` and a throttled warning: it is a source of the Spout Sender actor
   and the Spout Camera Sender component (below), and a node call names no camera.
 
 ## Spout Sender With Options
@@ -63,10 +68,10 @@ static bool SpoutSenderWithOptions(FName SpoutName,
                                    const FSpoutSendOptions& Options);
 ```
 
-Since 1.2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a
-frame-rate cap ([FSpoutSendOptions](#struct-fspoutsendoptions)). Everything else is as Spout Sender. Leave Options
-unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout Sender; any other value adds
-one GPU pass per published frame for this name. See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-120).
+Since 2.0. Spout Sender with output options: alpha, published format, colour values, size, vertical flip and a
+frame-rate cap, and the frame sync signal ([FSpoutSendOptions](#struct-fspoutsendoptions)). Everything else is as
+Spout Sender. Leave Options unconnected, or use Make Spout Send Options with its defaults, and it is exactly Spout
+Sender; changing a picture option adds one GPU pass per published frame for this name. See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-20).
 
 - Returns: as Spout Sender. A frame the frame-rate cap skips returns `true` with nothing queued, and receivers keep
   the last frame.
@@ -84,6 +89,69 @@ Removes the sender with this name and releases its shared handle. Scoped to the 
 only, so a receiver using the same name is unaffected.
 
 - Call it: when you want to stop publishing a stream.
+
+## Set Spout Frame Data
+
+```cpp
+static bool SetSpoutFrameData(FName SpoutName, const FString& Text, int32 BufferSize = 4096);
+```
+
+Since 2.0. Sets a text that the sender of this name publishes with its frames, for receivers to read beside the
+picture: a frame number, a timecode, camera values as JSON, anything that describes the frame. Any receiver of the
+stream can read it, in this game with [Get Spout Frame Data](#get-spout-frame-data) or in another Spout application
+through the Spout SDK's memory buffer (`ReadMemoryBuffer`).
+
+- Call it before the Spout Sender call of the frame it belongs to. Every later frame of the name carries the same
+  text until it is set again; set an empty text to clear it.
+- `BufferSize` (advanced pin) is the most bytes the text may take, as UTF-8: 4096 by default, between 64 bytes and
+  1 MB. It is fixed when the first frame with data is published; to change it, close the sender.
+- Returns `false`, with a warning in the log, when the text takes more bytes than the buffer: the text is not cut and
+  the previous one stays. Also `false` for an empty name.
+- The text is written only when it changed, before the frame is published. If another application is reading the
+  buffer at that moment the write is tried again with the next frame rather than waiting.
+- Closing the sender removes its text.
+
+## Get Spout Frame Data
+
+```cpp
+static bool GetSpoutFrameData(FName SpoutName, FString& Text);
+```
+
+Since 2.0. Reads the text that the sender of this name publishes with its frames, from this game (Set Spout Frame
+Data) or from another Spout application that writes the Spout SDK's memory buffer (`WriteMemoryBuffer`).
+
+- Returns `true` with the text while the sender runs and publishes data. `false` with an empty text when it does not:
+  the sender is not running, or publishes no data. A sender that starts publishing data is found within half a
+  second.
+- Call it after the receive of the same frame: the text belongs to the frame most recently published, which is the
+  frame a receive returns.
+- It does not need a receiver: reading the text of a sender does not receive its picture.
+
+## Get Spout Camera Data
+
+```cpp
+static bool GetSpoutCameraData(FName SpoutName, FSpoutCameraData& CameraData);
+```
+
+Since 2.0. Reads the view a camera sender rendered its latest frame with, when that sender publishes it (Publish
+Camera Data on the [Spout Sender actor](#spout-sender-aspoutsenderactor) with Send From Camera, or on the
+[Spout Camera Sender](#spout-camera-sender-uspoutcamerasendercomponent)). Use it to drive a matching camera, a
+projection or an overlay in the receiving game.
+
+- Returns `true` with the record while the sender runs and publishes one. `false`, with `CameraData` unchanged, when
+  it does not, or when its frame data is another text.
+- Reads the same buffer as [Get Spout Frame Data](#get-spout-frame-data), with the same timing: call it after the
+  receive of the frame, and a sender that starts publishing is found within half a second.
+- See [Struct: FSpoutCameraData](#struct-fspoutcameradata) for the fields.
+
+## Parse Spout Camera Data
+
+```cpp
+static bool ParseSpoutCameraData(const FString& Text, FSpoutCameraData& CameraData);
+```
+
+Since 2.0. Reads a camera record from a text, for example one Get Spout Frame Data returned or one saved earlier.
+Returns `false`, with `CameraData` unchanged, when the text is not a camera record. Pure: it has no execution pins.
 
 ## Spout Receiver With Material (recommended for Blueprint)
 
@@ -110,7 +178,7 @@ Unchanged targets skip repeat copies. Same-name consumers must agree on resolved
 from both); conflicting calls return false without changing the existing output. Close the receiver before
 changing interpretation, or let a source pixel-format change establish a new interpretation.
 The advanced `Async Receive` input (`bAsyncReceive`, default true) follows the same per-name rule;
-see [Async Receive](#async-receive). So does the advanced `Alpha` input (since 1.2.0; `Use`, `Ignore` or
+see [Async Receive](#async-receive). So does the advanced `Alpha` input (since 2.0; `Use`, `Ignore` or
 `Invert`, see [ESpoutReceiveAlpha](#espoutreceivealpha)): a call asking for another Alpha than the session's is
 refused as `AlphaConflict` until Close Receiver.
 
@@ -134,7 +202,7 @@ static bool SpoutReceiver(const FName SpoutName,
 ```
 
 Receives a stream and updates the outputs. `OptionalOutputRenderTarget`, `ColorSpace`,
-`Async Receive` (`bAsyncReceive`, on by default) and `Alpha` (since 1.2.0, `Use` by default) are advanced-display pins
+`Async Receive` (`bAsyncReceive`, on by default) and `Alpha` (since 2.0, `Use` by default) are advanced-display pins
 (hidden until expanded). `Alpha` `Ignore` makes each received frame opaque and `Invert` turns its alpha into 1 - alpha,
 in the received texture and the output render target; it belongs to the session like the colour space.
 
@@ -222,7 +290,25 @@ limits, are in [limitations](LIMITATIONS.md#async-receive-the-default). Until th
 - **Console variables:** no console variable selects the receive mode; the old
   `r.Spout.AsyncReceive` has been removed.
   `r.Spout.AsyncReceive.GpuPriority` (default 0) remains a diagnostic for Async Receive sessions.
-  `r.Spout.FrameWaitMs` applies to the synchronous path only.
+
+---
+
+## Set Spout Receiver Wait For Sender Sync
+
+```cpp
+static void SetSpoutReceiverWaitForSenderSync(FName SpoutName, bool bWait);
+```
+
+Since 2.0. Makes the [asynchronous receive](#async-receive) of this name take each frame as soon as the sender signals
+that it published it, instead of looking for a new frame every quarter of a millisecond. The sender must signal frame
+sync: [Signal Frame Sync](#struct-fspoutsendoptions) in this plugin, or `SetFrameSync` in an application built with
+the Spout SDK.
+
+- Call it once, before or after the first receive; it lasts until the receiver of the name is closed.
+- Without signals the receiver still looks for a new frame every 2 ms, so a sender that does not signal is still
+  received, only less promptly than without this setting.
+- Several receivers of one sender: each signal wakes one of them; the others take the frame at their next 2 ms check.
+- The synchronous receive does not wait: it takes the newest frame when it runs.
 
 ---
 
@@ -261,6 +347,10 @@ collects it normally.
 static bool SpoutInfo(TArray<FSenderStruct>& Senders);
 ```
 
+Deprecated in 2.0: use [List Spout Senders](#list-spout-senders), which also reports each sender's format, whether
+it is published by this game and whether it can be received. The node still works and shows a deprecation warning
+when a Blueprint that uses it is compiled.
+
 Fills an array with one entry per active sender in the Spout registry. For each entry only
 `Name`, `Width`, `Height`, and `bIsAlive` (set to true) are populated. The other `FSenderStruct`
 fields are left at their defaults.
@@ -273,6 +363,9 @@ fields are left at their defaults.
 ```cpp
 static bool GetSenderInfo(FName SpoutName, FSenderStruct& OutSenderStruct);
 ```
+
+Deprecated in 2.0: use [List Spout Senders](#list-spout-senders) and look for the name in its result. The node still
+works and shows a deprecation warning when a Blueprint that uses it is compiled.
 
 Looks up one sender by name and fills `Name`, `Width`, `Height`, and `bIsAlive`.
 
@@ -297,7 +390,10 @@ actually in effect afterwards. It does not echo the requested value back.
 static void GetMaxSenders(int32& Max);
 ```
 
-Reads the current maximum sender count into `Max`.
+Deprecated in 2.0: use [Get Max Spout Senders](#get-max-spout-senders), the pure node that returns the same value.
+The node still works and shows a deprecation warning when a Blueprint that uses it is compiled.
+
+Reads the current maximum sender count into `Max`. `0` when Spout is unavailable.
 
 ## Get Max Spout Senders
 
@@ -305,8 +401,8 @@ Reads the current maximum sender count into `Max`.
 static int32 GetMaxSpoutSenders();
 ```
 
-The same limit as Get Max Senders, as a pure node that returns it: no execution pins are needed. `0` when Spout
-is unavailable.
+The maximum number of senders Spout's shared registry tracks, as a pure node: no execution pins are needed. `0`
+when Spout is unavailable. Replaces Get Max Senders.
 
 ## List Spout Senders
 
@@ -346,7 +442,7 @@ black.
     default). Each consumer makes one, so a fifth consumer of one stream is refused until the limit is raised
     (Project Settings > Plugins > Spout). It is also logged once in a while.
   - `OtherGpu`: the sender's texture is on another graphics card than Unreal's.
-  - `AlphaConflict` (since 1.2.0): the call asked for another Alpha than the session's, fixed until Close Receiver.
+  - `AlphaConflict` (since 2.0): the call asked for another Alpha than the session's, fixed until Close Receiver.
 
 ## Create Texture Render Target 2D
 
@@ -387,7 +483,7 @@ Blueprint instead of an asset.
 
 Two actors in the Place Actors panel (category **Spout**) that send and receive while the game plays, with no
 Blueprint, and, since 1.1.0, also while the level is edited (Send In Editor, Receive In Editor). They call the
-functions above; everything here can also be read and set from Blueprint. Since 1.2.0 a component, the Spout Camera
+functions above; everything here can also be read and set from Blueprint. Since 2.0 a component, the Spout Camera
 Sender, sends a camera's view the same way (below).
 
 **Streams in the editor.** Send In Editor and Receive In Editor are off by default and work only while Project
@@ -409,9 +505,10 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
 | Send From | Game Viewport Only | Spout Sender: Send Texture From |
 | Texture Render Target (shown for the render-target mode) | none | Spout Sender: Texture Render Target 2D |
 | Send In Editor | off | (actor) - also send while the level is edited (above). In the editor, Game Viewport Only sends the level editor's active viewport and Game Viewport (Whole Window) the level editor's window |
-| Paused (since 1.2.0) | off | (actor) - keeps the name published but sends no new frames; receivers keep the last one |
-| Output Options (since 1.2.0): Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate | the defaults of [FSpoutSendOptions](#struct-fspoutsendoptions); Alpha is Auto for a sender placed or spawned since 1.2.0 whose Blueprint class or template leaves it at Unchanged | Spout Sender With Options: Options |
-| Camera, Camera Resolution (1920x1080), Match Camera Aspect Ratio (on), Camera Show Only Actors, Camera Hidden Actors (shown for Send From Camera, since 1.2.0) | - | (actor) - the camera sent and how it is rendered (see the Spout Camera Sender) |
+| Paused (since 2.0) | off | (actor) - keeps the name published but sends no new frames; receivers keep the last one |
+| Output Options (since 2.0): Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate | the defaults of [FSpoutSendOptions](#struct-fspoutsendoptions); Alpha is Auto for a sender placed or spawned since 2.0 whose Blueprint class or template leaves it at Unchanged | Spout Sender With Options: Options |
+| Camera, Camera Resolution (1920x1080), Match Camera Aspect Ratio (on), Camera Show Only Actors, Camera Hidden Actors (shown for Send From Camera, since 2.0) | - | (actor) - the camera sent and how it is rendered (see the Spout Camera Sender) |
+| Publish Camera Data (shown for Send From Camera, since 2.0) | off | (actor) - each frame carries the view it was rendered with, read by [Get Spout Camera Data](#get-spout-camera-data) |
 | Status, Publishing (read-only, Play, and in the editor with Send In Editor) | - | Get Spout Stream Status |
 
 - Sends every frame while playing (Tick, after the frame's game work), and in the editor with Send In Editor; stops
@@ -430,7 +527,7 @@ copy of a receiver shares the editor receiver's stream. Closing a level closes t
 
 ### Spout Camera Sender (`USpoutCameraSenderComponent`)
 
-Since 1.2.0. A component (Add > Spout Camera Sender) for a camera actor, or any actor or Blueprint with a camera
+Since 2.0. A component (Add > Spout Camera Sender) for a camera actor, or any actor or Blueprint with a camera
 component: it sends that camera's view by itself. It is a Scene Capture 2D that follows the camera every frame
 (location, rotation, field of view from a Cine Camera's filmback and focal length, orthographic width, post-process
 settings with focus and depth of field) and renders into its own 16-bit float render target, Final Color (with tone
@@ -444,6 +541,7 @@ curve). Its Scene Capture settings (Show Only and Hidden actors, show flags) app
 | Resolution | 1920x1080 | the width and height rendered |
 | Match Camera Aspect Ratio | on | the height is the width divided by the camera's aspect ratio |
 | Paused, Send In Editor | off | as on the Spout Sender actor |
+| Publish Camera Data | off | each frame carries the view it was rendered with, read by [Get Spout Camera Data](#get-spout-camera-data) |
 | Output Options | Alpha Auto, the rest at their defaults | Publish As Same As Source publishes 8-bit display values (what the viewport shows); 16-bit Float publishes the linear values |
 | Status, Publishing (read-only) | - | as on the Spout Sender actor |
 
@@ -463,7 +561,7 @@ curve). Its Scene Capture settings (Show Only and Hidden actors, show flags) app
 | Choose Running Sender (editor) | - | List Spout Senders (fills Sender Name; shows each sender's size and format and marks senders on another GPU) |
 | Receive In Editor | off | (actor) - also receive, and show the screen, while the level is edited (above) |
 | Color Space | Auto | Color Space |
-| Alpha (since 1.2.0) | Use | Alpha |
+| Alpha (since 2.0) | Use | Alpha |
 | Async Receive (advanced) | on | Async Receive |
 | Output Render Target | none | Optional Output Render Target |
 | Show Display, Display Height (180 cm), Keep Aspect Ratio, When Sender Is Lost (Hold Last Frame), Brightness | - | (actor screen) |
@@ -513,7 +611,7 @@ curve). Its Scene Capture settings (Show Only and Hidden actors, show flags) app
 | `GameViewport` (0), shown as "Game Viewport (Whole Window)" | Uses the whole back buffer of the window that shows the game viewport. In Play In Editor that is the whole editor window. |
 | `TextureRenderTarget2D` (1) | Uses a user-provided `UTextureRenderTarget2D`. |
 | `GameViewportOnly` (2), shown as "Game Viewport Only" | Uses only the game viewport's rectangle of that back buffer, copied on the GPU: no editor toolbars or panels in Play In Editor; the scene, HUD and UMG widgets on the viewport are included. Sends only while the game is running. |
-| `Camera` (3, since 1.2.0) | A camera's view, rendered for the stream: a source of the Spout Sender actor (Send From) and of the Spout Camera Sender component. The Spout Sender nodes refuse it. |
+| `Camera` (3, since 2.0) | A camera's view, rendered for the stream: a source of the Spout Sender actor (Send From) and of the Spout Camera Sender component. The Spout Sender nodes refuse it. |
 
 `GameViewportOnly` was appended: the existing numeric values are unchanged. The display name of `GameViewport` changed,
 to tell it apart from the new value.
@@ -543,11 +641,11 @@ the `Async Receive` input; see [Async Receive](#async-receive).
 | Value | Meaning |
 |---|---|
 | `Synchronous` | The render thread takes the sender's texture and waits for the copy. Selected by turning Async Receive off. Also what the status reports for a name with no receiver session. |
-| `AsyncBeta` (shown as Async Receive) | Async Receive, the default: a worker thread takes the sender's texture and waits for the copy; the render thread queues a copy of the newest completed image. The value keeps its earlier name so that saved Blueprint values stay valid. |
+| `Async` (shown as Async Receive) | Async Receive, the default: a worker thread takes the sender's texture and waits for the copy; the render thread queues a copy of the newest completed image. Called `AsyncBeta` before 2.0; saved Blueprint values and actors load with the new name. C++ code that names `ESpoutReceiveMode::AsyncBeta` must use `ESpoutReceiveMode::Async`. |
 
 ### ESpoutReceiveAlpha
 
-Since 1.2.0. What a receiver does with the alpha of each received frame (the Alpha input of both receive nodes, the
+Since 2.0. What a receiver does with the alpha of each received frame (the Alpha input of both receive nodes, the
 Spout Receiver actor's Alpha). One per receiver session, like the colour space.
 
 | Value | Meaning |
@@ -558,10 +656,11 @@ Spout Receiver actor's Alpha). One per receiver session, like the colour space.
 
 ## Struct: FSpoutSendOptions
 
-Since 1.2.0. How a sender publishes its frames: the Options input of Spout Sender With Options, the Output section of
+Since 2.0. How a sender publishes its frames: the Options input of Spout Sender With Options, the Output section of
 the Spout Sender actor and of the Spout Camera Sender component. Make it with Make Spout Send Options. The defaults
-send the source as it is, with no extra work; any other value adds one GPU pass per published frame for that name.
-See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-120).
+send the source as it is, with no extra work; any other value of the picture fields (all but `bSignalFrameSync`)
+adds one GPU pass per published frame for that name.
+See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#output-options-since-20).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -571,10 +670,33 @@ See the [sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SEN
 | `Size` | `ESpoutSendSize` | `SameAsSource` | `SameAsSource`; `Percentage` (`SizePercentage`, 1 to 400, default 50); `Fixed` (`FixedSize`, default 1920x1080). A reduction is filtered. |
 | `bFlipVertically` | `bool` | `false` | Publishes the picture upside down. |
 | `MaxFrameRate` | `float` | `0` | The most frames published per second; 0 publishes every frame. Frames may come up to 40% of an interval early, so a game whose frame times jitter does not lose frames to the cap. |
+| `bSignalFrameSync` | `bool` | `false` | Since 2.0 (advanced). Signals the Spout SDK's frame sync event after each published frame, so receivers that wait for it take the frame at once. Adds no GPU pass. |
 
 A source holds display values when it is a viewport or an 8-bit render target with its sRGB flag (Force Linear
 Gamma off), and linear values otherwise (8-bit with Force Linear Gamma, 10-bit, 16-bit float). A camera publishes 8-bit
 display values when Publish As is Same As Source.
+
+## Struct: FSpoutCameraData
+
+Since 2.0. The view a camera sender rendered a frame with, read by
+[Get Spout Camera Data](#get-spout-camera-data) and [Parse Spout Camera Data](#parse-spout-camera-data). All fields
+are read-only in Blueprint.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `Frame` | `int64` | The sending game's frame number. Increases by one per engine frame; use it to tell frames apart. |
+| `Time` | `double` | The sending world's time, in seconds. |
+| `Timecode` | `FString` | The engine's timecode for the frame (`hh:mm:ss:ff`), empty when the sending game has none. |
+| `TimecodeRate` | `FFrameRate` | The timecode's frame rate; 0/1 without a timecode. |
+| `Location` | `FVector` | The camera's world location, in centimetres. |
+| `Rotation` | `FRotator` | The camera's world rotation. |
+| `FieldOfView` | `float` | The horizontal field of view, in degrees (a Cine Camera's, from its filmback and focal length). |
+| `bOrthographic` | `bool` | True for an orthographic camera. |
+| `OrthoWidth` | `float` | The orthographic view width, in centimetres. |
+| `Width`, `Height` | `int32` | The size of the frame the camera was rendered at. |
+
+The record's text, for reading it in another application, is described in the
+[sender guide](https://github.com/kessoning/Spout-UE5/blob/main/Docs/SENDER.md#camera-sender-since-20).
 
 ## Struct: FSenderStruct
 

@@ -56,7 +56,7 @@ The receiver has two implementations, selected at runtime by the console variabl
 
 | Value | Path | Behavior |
 |---|---|---|
-| `1` (default) | GPU-direct | Opens the sender's shared DX11 texture and copies it into the UE RHI destination on the GPU: by default the plugin's native DX11 device copies it into a plugin-owned slot and Unreal copies the slot into the destination (with the synchronous receive the render thread waits at most 100 ms for the native copy; with Async Receive, the default, a worker thread does the copy and the waiting, see [Async Receive](#async-receive)); with `r.Spout.SharedSlotInterop 0`, through D3D11-on-12 wrapping (see [Limitations](LIMITATIONS.md#interop-path)). No staging texture, no Map/Unmap, no per-frame CPU copy. |
+| `1` (default) | GPU-direct | Opens the sender's shared DX11 texture and copies it into the UE RHI destination on the GPU: by default the plugin's native DX11 device copies it into a plugin-owned slot and Unreal copies the slot into the destination (with the synchronous receive the render thread waits at most 100 ms for the native copy; with Async Receive, the default, a worker thread does the copy and the waiting, see [Async Receive](#async-receive)). No Unreal texture is wrapped for DX11 (see [Limitations](LIMITATIONS.md#interop-path)). No staging texture, no Map/Unmap, no per-frame CPU copy. |
 | `0` | Legacy CPU readback | Copies into a CPU-readable staging texture, maps it, and uploads via `FRHICommandList::UpdateTexture2D`. Kept for debugging and parity with older builds. More expensive at high resolution. |
 
 Both paths produce visually identical output. The difference is performance only. Unless you
@@ -114,7 +114,7 @@ cannot tell the receiver which one it is. Auto follows the Spout convention that
 gamma-encoded, which is correct for an sRGB source. For a sender that publishes linear 8-bit data,
 such as a Force Linear Gamma render target, set Color Space to Linear.
 
-## Alpha (since 1.2.0)
+## Alpha (since 2.0)
 
 The Alpha pin of both receive nodes (advanced) and the Spout Receiver actor's **Alpha** decide what happens to the
 alpha of each received frame: **Use** (the default) keeps it, **Ignore** makes it 1 (opaque), for senders whose alpha
@@ -127,7 +127,7 @@ same with every Alpha value.
 Alpha belongs to the receiver session, like Color Space: the first accepted receive for a name decides it, and a call
 asking for another one is refused as Alpha Conflict until Close Receiver. A Spout Receiver actor sharing a stream with
 another consumer joins the settings in effect and says so in its Status. A sender can also fix alpha at the source
-with its own Alpha option (see the [sender guide](SENDER.md#output-options-since-120)).
+with its own Alpha option (see the [sender guide](SENDER.md#output-options-since-20)).
 
 ## Shared-texture access
 
@@ -153,6 +153,21 @@ frame is shown for one extra Unreal frame (in 60 fps testing, 87 to 89 % of fram
 10-second windows, about 99 % over whole runs). Running Unreal faster than the sender reduces this
 but does not guarantee every frame. Keyed-mutex senders that hold their texture for long periods
 can also cause runs of skipped frames. See [LIMITATIONS.md](LIMITATIONS.md#performance-and-diagnostics).
+
+## Frame data and frame sync (since 2.0)
+
+**Frame data.** [Get Spout Frame Data](BLUEPRINT_API.md#get-spout-frame-data) reads the text a sender publishes with
+its frames: a sender in Unreal that uses Set Spout Frame Data, or an application built with the Spout SDK that writes
+its memory buffer (`WriteMemoryBuffer`). Call it after the receive of the same frame. It returns `false` with an
+empty text while the sender is not running or publishes no text; a sender that starts publishing text is found within
+half a second. Reading the text does not need a receiver.
+
+**Frame sync.** By default the asynchronous receive looks for a new frame every quarter of a millisecond. With
+[Set Spout Receiver Wait For Sender Sync](BLUEPRINT_API.md#set-spout-receiver-wait-for-sender-sync) on, it waits for
+the sender's frame sync signal instead and takes each frame as soon as the sender publishes it. The sender must signal frame sync (Signal Frame Sync in this plugin, `SetFrameSync` in
+Spout SDK applications). Without signals the receiver still checks every 2 ms, so a sender that does not signal is
+received, only less promptly. When several receivers wait for one sender, each signal wakes one of them and the
+others take the frame at their next check. The synchronous receive does not wait for the signal.
 
 ## Materials
 

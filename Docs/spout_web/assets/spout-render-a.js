@@ -196,7 +196,7 @@ window.RENDER_A = function () {
           <p style="margin-top:0"><strong>Texture Render Target 2D.</strong> Sends a render target you provide: fill it with a SceneCapture2D, a <code>Draw Material to Render Target</code> call or any other render-to-texture method. The render target is resolved on the game thread and copied on the render thread.</p>
         </div>
         <div class="panel" data-mode-panel="cam" hidden>
-          <p style="margin-top:0"><strong>Camera (since 1.2.0).</strong> A source of the Spout Sender actor: pick the camera in its Camera section and the scene is rendered again for the stream. The Spout Sender nodes refuse it. The Spout Camera Sender component does the same from the camera itself. See <a href="#camera">Camera Sender</a>.</p>
+          <p style="margin-top:0"><strong>Camera (since 2.0).</strong> A source of the Spout Sender actor: pick the camera in its Camera section and the scene is rendered again for the stream. The Spout Sender nodes refuse it. The Spout Camera Sender component does the same from the camera itself. See <a href="#camera">Camera Sender</a>.</p>
         </div>
       </div>
     </div>
@@ -206,7 +206,7 @@ window.RENDER_A = function () {
     <div class="reveal">${C.leadList([
       "Drag <strong>Spout Sender</strong> from Place Actors (category Spout) into the level and press Play. It sends Game Viewport Only by default; its Details panel has the node's settings plus Output, Camera and Paused.",
       "<strong>Send In Editor</strong> (with Startup Policy Editor and Play) also sends while the level is edited. When Play starts, Play's copy takes the name over; the editor's sender continues when Play ends. See <a href=\"#editor\">Editor Streams</a>.",
-      "<strong>Paused</strong> (since 1.2.0) keeps the name published but sends no new frames: receivers keep the last one and do not lose the stream. <strong>Enabled</strong> off, by contrast, closes the stream.",
+      "<strong>Paused</strong> (since 2.0) keeps the name published but sends no new frames: receivers keep the last one and do not lose the stream. <strong>Enabled</strong> off, by contrast, closes the stream.",
       "Status and Publishing say what it is doing: Publishing is true only while frames are actually being published. A newly placed sender gets a unique name (<code>UE Spout Sender</code>, <code>UE Spout Sender 2</code>, ...)."
     ])}</div>
 
@@ -239,7 +239,7 @@ window.RENDER_A = function () {
   /* ===================== 9. OUTPUT OPTIONS ===================== */
   out.push(C.section("output", `
     ${C.secHead("09", "Workflow", "Output Options",
-      "Since 1.2.0. The Spout Sender actor's <strong>Output</strong> section, the Spout Camera Sender's, and the <strong>Spout Sender With Options</strong> node change how frames are published. With every option at its default the source is published as it is and nothing extra runs; any other value adds one GPU pass per published frame for that name, which writes a copy of the frame with the options applied and publishes that copy.")}
+      "Since 2.0. The Spout Sender actor's <strong>Output</strong> section, the Spout Camera Sender's, and the <strong>Spout Sender With Options</strong> node change how frames are published. With every option at its default the source is published as it is and nothing extra runs; any other value adds one GPU pass per published frame for that name, which writes a copy of the frame with the options applied and publishes that copy.")}
     <div class="tbl-wrap reveal">
       <table class="data">
         <thead><tr><th>Option</th><th>Values</th><th>What it does</th></tr></thead>
@@ -250,7 +250,7 @@ window.RENDER_A = function () {
     <h3 class="block-title reveal">Display and linear values</h3>
     <div class="reveal"><p>Which values a source holds follows the plugin's convention: viewports and 8-bit render targets with their sRGB flag (Force Linear Gamma off) hold sRGB display values; 8-bit render targets with Force Linear Gamma, 10-bit and 16-bit float render targets hold linear values. The Color option converts between the two with the exact sRGB curve, so a 16-bit float Final Color (HDR) render target published as 8-bit shows in a receiver as it does in Unreal, instead of too dark. An 8-bit sRGB render target is read through its sRGB view; publishing it as display values again gives back every byte exactly.</p></div>
 
-    <div class="reveal">${C.callout("tip", "New Spout Senders are opaque", "A Spout Sender placed or spawned since 1.2.0 starts with Alpha <strong>Auto</strong>, so a viewport stream is opaque, unless its Blueprint class or spawn template sets another Alpha. Spout Senders saved with an earlier version keep Unchanged, and the Spout Sender node is unchanged. Reset to Default on Alpha sets Unchanged, the class default.")}</div>
+    <div class="reveal">${C.callout("tip", "New Spout Senders are opaque", "A Spout Sender placed or spawned since 2.0 starts with Alpha <strong>Auto</strong>, so a viewport stream is opaque, unless its Blueprint class or spawn template sets another Alpha. Spout Senders saved with an earlier version keep Unchanged, and the Spout Sender node is unchanged. Reset to Default on Alpha sets Unchanged, the class default.")}</div>
 
     <h3 class="block-title reveal">Viewport sources and cost</h3>
     <div class="reveal">${C.leadList([
@@ -265,7 +265,7 @@ window.RENDER_A = function () {
   /* ===================== 10. CAMERA SENDER ===================== */
   out.push(C.section("camera", `
     ${C.secHead("10", "Workflow", "Camera Sender",
-      "Since 1.2.0. Send a camera's view, rendered for the stream by a Scene Capture that follows the camera, while the viewport shows something else.")}
+      "Since 2.0. Send a camera's view, rendered for the stream by a Scene Capture that follows the camera, while the viewport shows something else.")}
     <div class="grid grid-2 reveal">
       <div class="panel"><h3 class="block-title" style="margin-top:0">${ICON.send(16)} Spout Sender actor, Send From Camera</h3><p style="font-size:14.5px;margin:0">Pick the camera (usually a Cine Camera Actor) in the actor's <strong>Camera</strong> section and set <strong>Camera Resolution</strong>. Show Only and Hidden actor lists choose what is rendered.</p></div>
       <div class="panel"><h3 class="block-title" style="margin-top:0">${ICON.target(16)} Spout Camera Sender component</h3><p style="font-size:14.5px;margin:0">Add it to a camera actor, or to any actor or Blueprint with a camera component (Add &gt; Spout Camera Sender). It sends that camera by itself, with no Spout Sender actor; its <strong>Camera</strong> property can point at another camera. It has the actor's Enabled, Spout Name, Paused, Send In Editor and Output settings.</p></div>
@@ -309,7 +309,7 @@ window.RENDER_A = function () {
       "<strong>Receiving an Unreal viewport stream: use sRGB.</strong> The viewport is sent as display values in 10 bits, which Auto reads as linear (too bright). An Optional Output Render Target must then be RGBA16f. HDR back buffers are not decoded."
     ])}</div>
 
-    <h3 class="block-title reveal">Alpha (since 1.2.0)</h3>
+    <h3 class="block-title reveal">Alpha (since 2.0)</h3>
     <div class="reveal"><p><strong>Use</strong> (default) keeps the sender's alpha, <strong>Ignore</strong> makes it 1 (opaque), for senders whose alpha is not an opacity, and <strong>Invert</strong> makes it 1 - alpha, for a sender that publishes inverse opacity (a Scene Capture's, for example). Ignore and Invert rewrite the alpha of each new frame with one small GPU pass, so the material and the output render target get it too; the colour is not touched. On the actor's opaque screen alpha is not visible, so the picture looks the same.</p></div>
 
     <h3 class="block-title reveal">One session per name</h3>
@@ -386,7 +386,7 @@ window.RENDER_A = function () {
       </div>
     </div>
     <div class="reveal"><p>Recommended render target format: <code>RGBA8 sRGB</code> (start here). <code>RGB10A2</code> is also tested and useful to reduce banding. The tested combination is Final Color (HDR) in Linear Working Color Space with an RGBA8 sRGB render target.</p></div>
-    <div class="reveal">${C.callout("tip", "Output options help (since 1.2.0)", "With a 16-bit float render target, Publish As 8-bit or Color sRGB sends display values that other applications show correctly. A capture's alpha is inverse opacity (0 where something was drawn): Alpha Invert turns it into opacity, Alpha Opaque ignores it. To send a camera, the <a href=\"#camera\">Camera Sender</a> sets this up for you.")}</div>
+    <div class="reveal">${C.callout("tip", "Output options help (since 2.0)", "With a 16-bit float render target, Publish As 8-bit or Color sRGB sends display values that other applications show correctly. A capture's alpha is inverse opacity (0 where something was drawn): Alpha Invert turns it into opacity, Alpha Opaque ignores it. To send a camera, the <a href=\"#camera\">Camera Sender</a> sets this up for you.")}</div>
 
     <h3 class="block-title reveal">Black-output checklist</h3>
     <div class="reveal panel" id="black-checklist">

@@ -18,31 +18,24 @@ accepted work, not proof that a foreign application displayed a frame.
 
 ## Interop path
 
-Spout shares Direct3D 11 textures; Unreal renders with Direct3D 12. The plugin has two ways to move
-pixels between them, chosen once per process:
+Spout shares Direct3D 11 textures; Unreal renders with Direct3D 12. The plugin moves pixels between
+them through its own shared "slot" textures:
 
-| Setting | Default | Meaning |
-|---|---|---|
-| r.Spout.SharedSlotInterop | 1 | 1: the shared-slot path. 0: the D3D11-on-12 path of earlier releases. Read once, when the process first uses Spout; a later change applies at the next process start |
-
-- **Shared-slot path (default).** The plugin does not wrap any of Unreal's textures for Direct3D 11.
+- **Shared-slot path.** The plugin does not wrap any of Unreal's textures for Direct3D 11.
   It creates its own "slot" textures on Unreal's Direct3D 12 device, opens them on a separate native
   Direct3D 11 device on the same adapter, and orders the two devices with fences. A receive copies
   the sender's texture into a slot on the native device and Unreal copies the slot into its
   destination; the render thread waits at most 100 ms for the native copy. A send copies the source
   into a slot on Unreal's queue, waits at most 1 s for that copy, and the native device copies the
   slot into the Spout texture under the stream's access lock. A copy that does not finish in time is
-  not published, and a stream whose slot objects fail stops transferring and logs why. There is no
-  live switching and no automatic fallback to the other path.
-- **D3D11-on-12 path (`r.Spout.SharedSlotInterop 0`).** Unreal's textures are wrapped for Direct3D 11
-  through a D3D11-on-12 device that shares the engine's graphics queue, as in earlier releases. It is
-  kept as a fallback. The release qualification of this version runs the default path; qualify the
-  fallback in your own workload before relying on it.
-- The log names the path the process latched: `Spout interop path latched for this process: ...`.
-  At the first Spout call it also says which path started and whether the D3D11-on-12 device was
-  needed: `Spout interop initialized: shared-slot path, D3D11-on-12 device not needed.` (or
-  `wrap path, D3D11-on-12 device created.`). Since 1.1.0 that device is created only for the
-  D3D11-on-12 path; earlier releases created it on both paths.
+  not published, and a stream whose slot objects fail stops transferring and logs why.
+- **Requirement.** The native Direct3D 11 device must be created on the adapter Unreal renders with.
+  When it cannot be, Spout is unavailable in that process and the log says so once, as an error
+  (`Spout is unavailable in this process: ...`); senders and receivers then do nothing. Releases
+  before 2.0 had a second path that wrapped Unreal's textures through a D3D11-on-12 device
+  (`r.Spout.SharedSlotInterop 0`); 2.0 removed it, and the setting no longer exists.
+- The log names the path at the first Spout call: `Spout interop path latched for this process: ...`
+  and `Spout interop initialized: shared-slot path.`.
 
 ## Formats and color
 
@@ -56,7 +49,7 @@ pixels between them, chosen once per process:
   publishes the back buffer unchanged: by default in Unreal Engine 5 that is `R10G10B10A2_UNORM`
   holding display (sRGB-encoded) values, with the alpha Unreal wrote (0 in a standard scene; it is
   sent as it is, not made opaque).
-- Output options (since 1.2.0; Spout Sender With Options, the Spout Sender actor's Output section, the Spout Camera
+- Output options (since 2.0; Spout Sender With Options, the Spout Sender actor's Output section, the Spout Camera
   Sender) are applied by one GPU pass per published frame for that name, into a plugin texture of the output's size
   and format that is then published like a render target:
   - With every option at its default no pass runs and nothing changes. Any other value costs the pass and one more
@@ -83,10 +76,10 @@ pixels between them, chosen once per process:
   - A Game Viewport (Whole Window) name whose options start or stop changing its frames is published again: its plain
     frames go through the viewport path and its converted frames through the render-target path, and one name stays
     on one path.
-- Receive Alpha (since 1.2.0): Ignore and Invert rewrite only the alpha of each new received frame, in place, with
+- Receive Alpha (since 2.0): Ignore and Invert rewrite only the alpha of each new received frame, in place, with
   fixed-function blending (one small pass); RGB10A2 keeps its 2-bit alpha codes (inverted code by code). One Alpha per
   receiver session, like the colour interpretation.
-- The camera sender (since 1.2.0) renders the scene again, at its own resolution, with a Scene Capture 2D: Final Color
+- The camera sender (since 2.0) renders the scene again, at its own resolution, with a Scene Capture 2D: Final Color
   (with tone curve), linear 16-bit float, with temporal history kept between its renders. What it shows follows the
   Scene Capture's own rules (show flags, post-process volumes, Show Only and Hidden lists); a Scene Capture is not
   always identical to the main viewport (some screen-space effects and the HUD and UMG widgets are not in it).
@@ -102,8 +95,8 @@ pixels between them, chosen once per process:
   needs sRGB; on Auto or Linear the image looks too bright.
 - The 10-bit sRGB decode. The received texture is RGBA16F, 8 bytes per pixel instead of 4, so an
   optional output render target must be RGBA16f; a target of another format is left untouched and
-  the mismatch is logged. On the default shared-slot path the decode pass replaces the copy that
-  path would otherwise run. On the legacy wrap path and the CPU readback path the frame is first
+  the mismatch is logged. On the GPU path the decode pass replaces the copy that path would
+  otherwise run. On the CPU readback path the frame is first
   written into a per-receiver 10-bit intermediate texture (4 more bytes per pixel) and the decode
   pass follows in the same render command. No frame of delay is added. The decode runs on the
   synchronous receive only: Async Receive handles 8-bit senders, so a decoded session falls back to
@@ -178,41 +171,17 @@ Since 1.1.0, Edit > Project Settings > Plugins > Spout sets these variables and 
 at project-setting priority. A value given in a `[ConsoleVariables]` ini section, on the command line
 or in the console takes precedence, and the editor logs which variable kept such a value.
 
-### Experimental receive settings (off by default)
+### Removed experimental receive settings
 
-These four settings are experimental. They are off by default and they are not part of the
-qualified behaviour of this release. With both `r.Spout.FrameWaitMs` and `r.Spout.FrameCountRecheck`
-at 0 none of the operations below runs, and a receiver behaves as described elsewhere in this
-document. That was checked by counting those operations in a run with both at 0, not by a
-side-by-side performance comparison with the previous build.
-
-| Variable | Default | Purpose |
-| --- | ---: | --- |
-| r.Spout.FrameCountRecheck | 0 | 1: read the sender's frame notification again while texture access is held, and copy on a receive call that found nothing new when the sender published since the previous call |
-| r.Spout.FrameWaitMs | 0 | Longest time, in milliseconds (0 to 1), one receive call waits for the sender's next frame when it found none and the sender's publication history says one is due. Implies the recheck |
-| r.Spout.FrameWaitBudgetMs | 1 | Total new-frame wait per render frame across all receivers, in milliseconds (0 to 1) |
-| r.Spout.FrameWaitPollUs | 150 | Interval between polls inside a wait, in microseconds (50 to 1000) |
-
-What they do and do not do:
-
-- One millisecond is the limit of both the wait of one receive call and the wait of all receivers
-  together in one render frame, in every build configuration. A larger value of either setting is
-  read as one millisecond.
-- The wait runs on the render thread, before any texture access is taken, and keeps that thread
-  busy while it waits. It is only attempted for a sender that publishes a Spout frame count and
-  whose recent publications were regular enough to predict. A source slower than Unreal's own frame
-  rate is not waited for.
-- They use Spout's public frame-count calls only. The frame count is treated as a notification that
-  something was published, never as the identity of an image: another receiver reading the same
-  sender lowers the count for an instant, so two equal counts do not prove two equal images.
-- Three quantities are kept apart. A *notification* is the sender's count having moved. A *copy* is
-  a transfer that completed. A *delivery* is a copy counted in `Frames` and handed to materials and
-  output targets. Every completed copy is a delivery, with these settings on or off. With the
-  recheck on, a copy can be made without a notification, and such a copy can repeat the image that
-  was already delivered; it is still counted as a delivery, because telling a repeat from a new
-  image would mean trusting a count.
-- A receiver still samples a single shared texture that the sender overwrites. These settings do
-  not make receiving lossless between independent clocks, and they do not remove latency.
+2.0 removes the four experimental receive settings `r.Spout.FrameWaitMs`,
+`r.Spout.FrameWaitBudgetMs`, `r.Spout.FrameWaitPollUs` and `r.Spout.FrameCountRecheck`, which were
+off by default. They served only the synchronous receive. In the measured runs the new-frame wait
+did not reach its delivery target (distinct frames delivered stayed below 99.95 %), and while it
+waited it kept the render thread busy, about 0.3 to 0.45 ms per frame at the median and 0.6 to
+0.75 ms at the 99th percentile. Async Receive, the default, takes each new frame without it, and
+[frame sync](RECEIVER.md#frame-data-and-frame-sync-since-20) takes it as soon as the sender
+publishes. Setting one of these variables in an ini file or in the console no longer has any
+effect.
 
 ### Async Receive (the default)
 
@@ -251,7 +220,6 @@ the end of October 2026 it was an opt-in beta, off by default.
 - **Console variables.** No console variable selects the receive mode; the old
   `r.Spout.AsyncReceive` has been removed.
   `r.Spout.AsyncReceive.GpuPriority` (default 0) is a diagnostic for Async Receive sessions.
-  `r.Spout.FrameWaitMs` and the frame-count recheck apply to the synchronous path only.
 - **Measured against the synchronous receive.** On the RTX 2060 laptop, UE 5.8 packaged, in a
   GPU-bound test scene at the highest Unreal scalability level at which the scene alone meets the
   release test's frame-pacing limits, receiving the plugin's native test sender at 1080p. That
@@ -363,8 +331,6 @@ the end of October 2026 it was an opt-in beta, off by default.
   copy in progress before they return, and the log warns every 5 seconds while a wait goes on. The
   worker's GPU objects are released only once their work is proven finished. A closed receiver
   leaves no worker thread behind.
-- It runs on either [interop path](#interop-path). Its tests and the measurement above used the
-  default shared-slot path; the D3D11-on-12 path was exercised only by targeted checks.
 - Untested: senders other than the plugin's native test sender and the plugin's own sender, other
   GPUs and machines, and sender rates other than about 60 fps (one 60 fps sender into a 30 fps
   Unreal excepted, above).
@@ -462,13 +428,11 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
   access contention can still lose frames, and Spout has no per-frame acknowledgement.
 - A keyed-mutex sender (one that shares its texture with a DXGI keyed mutex instead of Spout's
   named access mutex) that holds its texture for long periods can cause runs of consecutive skipped
-  frames, with or without the access wait. On the D3D11-on-12 path (`r.Spout.SharedSlotInterop 0`)
-  Unreal's receive path acquires keyed textures through its D3D11-on-12 device, which shares the
-  engine's graphics queue, so a long keyed hold also delays Unreal's own GPU work on that texture. On
-  the default shared-slot path the plugin's native Direct3D 11 device acquires them, and a long hold
-  delays the native copy the render thread waits for (at most 100 ms). The figures below were
-  measured on the D3D11-on-12 path of an earlier 1.0.0 build and were not repeated on the
-  shared-slot path. Tested scope: one 1080p 60 fps keyed sender (a native test
+  frames, with or without the access wait. The plugin's native Direct3D 11 device acquires keyed
+  textures, and a long hold delays the native copy the render thread waits for (at most 100 ms). The
+  figures below were measured with an earlier 1.0.0 build, which acquired keyed textures through a
+  D3D11-on-12 device sharing the engine's graphics queue, and were not repeated with the current
+  path. Tested scope: one 1080p 60 fps keyed sender (a native test
   application) received by a UE 5.8 packaged game at 60 fps. Holding the texture 20 ms on every
   tenth frame delivered 84 % of distinct frames at the default wait, with up to 14 consecutive
   frames skipped, in a 60-second run; a run alternating the setting every 5 seconds delivered 89 %
@@ -601,9 +565,9 @@ Measured on one desktop (NVIDIA GeForce RTX 4090, Windows 11) in a packaged UE 5
 against the same build with that change switched off, in alternating runs of 60 seconds, two passes, the machine
 otherwise idle. The figures belong to that machine and those scenarios.
 
-- **First Spout call:** the D3D11-on-12 device is created only for the D3D11-on-12 path. The first call of a 1080p
-  send took 48.1 ms in both passes with the device and 36.3 and 32.7 ms without it. On the D3D11-on-12 path
-  (`r.Spout.SharedSlotInterop 0`) the device is created as before.
+- **First Spout call:** the D3D11-on-12 device was no longer created for the default path. The first call of a
+  1080p send took 48.1 ms in both passes with the device and 36.3 and 32.7 ms without it. (2.0 removed that device
+  altogether.)
 - **Receiver memory budget:** a receiver reserves budget for a CPU readback only when it creates one (see the
   estimates above). With one 4K 8-bit stream sent and received in the same game (default path), the budget's peak
   fell from 464.6 MB to 331.9 MB,

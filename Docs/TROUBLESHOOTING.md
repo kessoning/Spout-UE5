@@ -200,9 +200,9 @@ the current setting.
 - Without output options the plugin does not color-correct on send. Adjust the render target format and the
   SceneCapture2D Capture Source. The tested combination is Final Color (HDR) in Linear Working
   Color Space with an RGBA8 sRGB render target.
-- Since 1.2.0 the sender can convert: a 16-bit float or 10-bit render target that looks too dark in another
+- Since 2.0 the sender can convert: a 16-bit float or 10-bit render target that looks too dark in another
   application holds linear values; send it with Publish As 8-bit, or with Color sRGB (match the viewport), from Spout
-  Sender With Options or the Spout Sender actor's Output section (see the [sender guide](SENDER.md#output-options-since-120)).
+  Sender With Options or the Spout Sender actor's Output section (see the [sender guide](SENDER.md#output-options-since-20)).
 - Try RGBA8 sRGB first; if you see banding, try RGB10A2.
 - The shared format does not say whether 8-bit bytes are sRGB or linear: the sender publishes
   plain `_UNORM` for both, so receivers follow the Spout convention that 8-bit bytes are
@@ -221,7 +221,7 @@ the current setting.
 
 - A standard Unreal scene writes alpha 0 into the viewport, and many applications show alpha 0 as transparent. Set the
   sender's Alpha to Opaque (Spout Sender With Options, or the Spout Sender actor's Output section; a Spout Sender
-  placed since 1.2.0 starts with Alpha Auto, which is opaque for viewport and camera sources). On the receiving side
+  placed since 2.0 starts with Alpha Auto, which is opaque for viewport and camera sources). On the receiving side
   in Unreal, set the Spout Receiver's Alpha to Ignore.
 - A Scene Capture 2D writes inverse opacity (alpha 0 where something was drawn): use Alpha Invert on the sender, or on
   the receiving Unreal.

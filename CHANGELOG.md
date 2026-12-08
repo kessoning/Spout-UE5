@@ -1,12 +1,45 @@
 # Changelog
 
-## 1.2.0 - unreleased
+## 2.0.0-rc.1 - unreleased
 
-Camera, alpha and colour. Additive: nothing that existing Blueprints, C++ callers, console variables or saved assets
-rely on was removed or renamed, and every new option defaults to sending what 1.1.0 sent, except Alpha on newly placed
-Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12.
+Release candidate for 2.0, the first release after 1.1.0: everything below is new since 1.1.0. Camera senders, output
+options and receive alpha; per-frame data and frame synchronisation shared with other Spout applications; and the
+removal of the D3D11-on-12 fallback and the development switches that 1.x kept for diagnosis. Blueprints, C++ callers
+and saved assets made with 1.x keep working; the console variables that were removed are listed under Removed, and
+Moving from 1.x below says what to check. Every new option defaults to sending what 1.1.0 sent, except Alpha on newly
+placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12.
+
+### Moving from 1.x
+- Install over the previous version and rebuild the project; no asset or Blueprint needs to change.
+- If a project or a configuration file sets one of the console variables listed under Removed, delete the line: the
+  engine reports an unknown variable and ignores it, and the plugin behaves as with each one's 1.x default.
+- C++ code that names `ESpoutReceiveMode::AsyncBeta` must use `ESpoutReceiveMode::Async`. Blueprints and saved
+  values need nothing: a core redirect (`Config/BaseSpoutPlugin.ini`) loads the old value as the new one.
+- Calls to the deprecated functions listed under Deprecated still compile and work, with a deprecation warning that
+  names the replacement.
+- A Blueprint class derived from the Spout function library (`USpoutBPFunctionLibrary`) must be reparented to
+  `UBlueprintFunctionLibrary`; its own functions are unaffected. Function libraries are not meant to be subclassed and
+  no example did so.
 
 ### Added
+- **Frame data:** a sender publishes a text with its frames, such as JSON, read by any receiver of the stream, here or
+  in another Spout application, through the Spout SDK's per-sender shared memory (`<sender>_map`, the layout of
+  `SpoutSharedMemory`).
+  - **Set Spout Frame Data** (`USpoutBPFunctionLibrary::SetSpoutFrameData`, Buffer Size 4096 bytes by default, at most
+    1 MB) sets the text of a sender name; each later frame of that name carries it until it changes. The text is
+    written before the frame is published, only when it changed, and never waits more than 1 ms for another
+    application holding the buffer (the next frame tries again). A text larger than its buffer is refused with a
+    warning, not cut.
+  - **Get Spout Frame Data** (`GetSpoutFrameData`) reads the text a sender published. False while the sender does not
+    run or publishes no data; a read that finds the buffer busy returns the last text read.
+- **Frame synchronisation:** the Spout SDK's per-sender event (`<sender>_Sync_Event`, the event of `SpoutFrameCount`'s
+  frame sync), so a receiver can take each frame as soon as it is published.
+  - **Signal Frame Sync** (`FSpoutSendOptions::bSignalFrameSync`, off by default) signals the event after each frame
+    of the name is published.
+  - **Set Spout Receiver Wait For Sender Sync** (`SetSpoutReceiverWaitForSenderSync`) makes the asynchronous receiver
+    of a name wake on that signal instead of polling every 250 µs; it still checks every 2 ms, so a sender that stops
+    signalling, or several receivers of one sender (one wakes per signal), are still received. The synchronous
+    receive does not wait.
 - **Output options for senders** (`FSpoutSendOptions`, `SpoutSendOptions.h`): Alpha (`ESpoutSendAlpha`: Unchanged,
   Opaque, Invert, Premultiply, Auto), Publish As (`ESpoutSendFormat`: Same As Source, Bgra8, Rgba16Float), Color
   (`ESpoutSendColor`: Auto, SRGB, Linear), Output Size (`ESpoutSendSize`: Same As Source, Percentage, Fixed),
@@ -36,6 +69,13 @@ Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, D
     Camera's filmback and focal length, orthographic width, post-process settings) with a Scene Capture on demand
     (`CaptureScene`, rendering state persisted), Final Color (with tone curve) into a 16-bit float render target;
     Publish As Same As Source publishes 8-bit display values, Alpha Auto is opaque (`SpoutCameraCapture.h`).
+  - **Publish Camera Data** (`bPublishCameraData`, off by default) on both: each frame carries, as its frame data,
+    the view it was rendered with: frame number, world time, timecode when the engine has one, location, rotation,
+    field of view or orthographic width, and size. The record is one line of JSON (`"type":"spout-camera"`,
+    `"version":1`, Unreal units: centimetres and degrees, Z up), so any Spout application can read it; while the
+    option is on it replaces text set with Set Spout Frame Data for that name, and turning it off clears it.
+  - **Get Spout Camera Data** (`GetSpoutCameraData`) reads a sender's record into `FSpoutCameraData`; **Parse Spout
+    Camera Data** (`ParseSpoutCameraData`) reads one from a text. Both are false for any other frame data.
 - **Paused** on the Spout Sender actor and the camera component (`SetPaused`): the name stays claimed and published,
   no frame is sent.
 - **Receive Alpha** (`ESpoutReceiveAlpha`: Use, Ignore, Invert): a trailing `Alpha` parameter on Spout Receiver and
@@ -72,6 +112,37 @@ Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64-bit, D
   Blueprint's construction script does not mistake its predecessor's name, still unregistering, for another
   application's sender. A camera component keeps its stream when the editor registers it again (property edits); it
   closes it when destroyed.
+- **`ESpoutReceiveMode::AsyncBeta` is now `ESpoutReceiveMode::Async`**, the name the editor already showed (Async
+  Receive). `+EnumRedirects` in the new `Config/BaseSpoutPlugin.ini` map saved `AsyncBeta` values in assets, levels and
+  Blueprint pins to `Async`. The file is listed in `Config/FilterPlugin.ini` so every archive ships it, and
+  `build.ps1`'s archive audit and `Scripts/Validate-Documentation.ps1` check that it does.
+- `USpoutBPFunctionLibrary` is no longer `Blueprintable`, and `GlobalShutdown` is private to the module (it runs at
+  module shutdown and releases the process-wide Direct3D and Spout resources that every stream uses).
+
+### Deprecated
+These still work and will be removed in a later major version. Each shows a deprecation warning in Blueprints and C++
+naming its replacement.
+- **Spout Info** (`USpoutBPFunctionLibrary::SpoutInfo`) and **Get Sender Info** (`GetSenderInfo`): use **List Spout
+  Senders**, which also reports each sender's format, source application and graphics card.
+- **Get Max Senders** (`GetMaxSenders(int32&)`): use **Get Max Spout Senders** (`GetMaxSpoutSenders`), a pure node
+  that returns the value.
+
+### Removed
+- **The D3D11-on-12 fallback path** and `r.Spout.SharedSlotInterop`: every send and receive now uses the shared-slot
+  path, the 1.1.0 default, on the plugin's native Direct3D 11 device. The log line at the first Spout use reads
+  `Spout interop initialized: shared-slot path.`
+- Development switches that 1.1.0 documented as diagnostic only: `r.Spout.Dev.AsyncSend` (the asynchronous
+  render-target send is always used; the synchronous one remains only as the fallback when the asynchronous sender
+  cannot start), `r.Spout.Dev.AsyncSend.DrainAfter`, `r.Spout.Dev.ReserveReceiverOpenBudget`,
+  `r.Spout.Dev.ResolveSendsTogether`, `r.Spout.Dev.ReleaseViewportTextures` and `r.Spout.Dev.CreateOn12Device`.
+  What remains is what each did at its default.
+- The experimental new-frame wait of the synchronous receive and its four console variables, `r.Spout.FrameWaitMs`,
+  `r.Spout.FrameWaitBudgetMs`, `r.Spout.FrameWaitPollUs` and `r.Spout.FrameCountRecheck`, all off by default. It did
+  not meet its delivery target (the share of distinct frames delivered stayed below 99.95 % in the measured runs),
+  and while it waited it kept the render thread busy for 0.30 to 0.45 ms per frame at the median and 0.60 to 0.75 ms
+  at the 99th percentile, for the synchronous receive only. Async Receive, the default, takes each new frame without
+  it, and frame sync (above) takes a frame as soon as it is published. Setting one of these variables no longer has
+  any effect. The instrument CSV keeps its frame-wait columns, at their default values, so its layout does not change.
 
 ### Checks
 - Automation suite, 214 tests (203 plus 11 new): 212 of 212 on UE 5.6, 5.7, 5.8 and 5.9 before the editor icons

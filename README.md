@@ -13,7 +13,7 @@ Hi, I'm Kesson, a new media artist and creative technologist. I built this plugi
 
 The plugin shares live GPU textures between Unreal Engine and other Windows applications through [Spout](https://spout.zeal.co/), with no disk or network transfer: send Unreal's game view or any render target out, and bring other applications' streams in.
 
-**Version 1.2.0** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
+**Version 2.0.0-rc.1 (release candidate)** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
 
 In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category Rendering).
 
@@ -25,14 +25,18 @@ In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category
 - **Receive** into a texture, your own material, a render target, or the receiver actor's built-in screen.
 - **Stream while you edit:** the actors can also send and receive while the level is edited, without Play.
 - **Project Settings page** (Plugins > Spout) for the startup policy, the default sender name and the stream limits.
+- **Frame data and frame sync:** a text published with each frame (or a camera sender's view, as JSON), and receivers that take each frame as soon as the sender signals it.
 - **Colour control:** a per-receiver Color Space setting (Auto, sRGB, Linear), including exact decoding of Unreal viewport streams, and a per-receiver Alpha setting (Use, Ignore, Invert).
 - **Formats:** BGRA8, RGBA8, RGB10A2 and RGBA16F.
 - **GPU to GPU:** the plugin bridges Unreal's DirectX 12 renderer and Spout's DirectX 11 shared textures.
 - **Blueprint nodes and a C++ API**, with example content and a full user manual (PDF) in every download.
 
-## What's new in 1.2.0
+## What's new in 2.0
 
-Camera, alpha and colour. Nothing that existing Blueprints, C++ callers or saved assets rely on was removed or renamed, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources.
+Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settings that only kept old behaviour available. Saved Blueprints and assets keep working, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources. See [Moving from 1.x](CHANGELOG.md#moving-from-1x) in the changelog for what was removed.
+
+- **Frame data:** **Set Spout Frame Data** publishes a text with a sender's frames (a frame number, a cue, camera values as JSON) and **Get Spout Frame Data** reads it, from Unreal or from any application that uses the Spout SDK's memory buffer.
+- **Frame sync:** **Signal Frame Sync** in a sender's output options signals each published frame, and **Set Spout Receiver Wait For Sender Sync** makes a receiver take each frame as soon as it is signalled. Compatible with the Spout SDK's `SetFrameSync` and `WaitFrameSync`.
 
 - **Output options for senders:** the Spout Sender actor's new **Output** section, and the new **Spout Sender With Options** node, choose how frames are published: **Alpha** (Unchanged, Opaque, Invert, Premultiply, Auto), **Publish As** (Same As Source, 8-bit, 16-bit Float), **Color** (Auto, sRGB to match the viewport, Linear), **Output Size** (a percentage or a fixed size, with a filtered reduction), **Flip Vertically** and **Max Frame Rate**. With the defaults nothing extra runs; any other value adds one GPU pass per published frame.
 - **Opaque by default for new senders:** a standard scene writes alpha 0, which many applications show as transparent. A Spout Sender placed from now on starts with Alpha Auto (opaque for viewport and camera sources). Existing senders and the Spout Sender node are unchanged.
@@ -40,6 +44,9 @@ Camera, alpha and colour. Nothing that existing Blueprints, C++ callers or saved
 - **Camera sender:** Send From **Camera** on the Spout Sender actor, or a **Spout Camera Sender** component on a camera, sends that camera's view: it follows a Cine Camera's lens, filmback, focus and post-process settings, at the resolution you choose, with Show Only and Hidden actor lists. It renders the scene once more.
 - **Paused** on the Spout Sender actor (and the camera component) keeps the name published while sending nothing: receivers keep the last frame.
 - **Alpha on receive:** the receive nodes and the Spout Receiver actor take **Alpha** (Use, Ignore, Invert).
+- **Camera data:** **Publish Camera Data** on a camera sender sends, with every frame, the view it was rendered with (location, rotation, field of view, projection, frame number, time and timecode) as JSON. **Get Spout Camera Data** reads it in another Unreal game; other applications read the JSON from the sender's frame data.
+- **Deprecated:** **Spout Info**, **Get Sender Info** and **Get Max Senders** still work but show a warning when a Blueprint that uses them is compiled. Use **List Spout Senders** and **Get Max Spout Senders** instead.
+- **Removed:** the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](CHANGELOG.md#moving-from-1x).
 
 ## What's new in 1.1.0
 
@@ -54,6 +61,7 @@ Editor workflow, clearer answers when a receiver stays black, and lighter stream
 - **Lighter** (measured on one desktop, UE 5.8): the first Spout call takes about 33-36 ms instead of 48 ms; a 4K receiver reserves six frames of the memory budget instead of ten; with four senders, the end-of-frame work for asynchronous sends takes about 0.5 ms instead of 1.3 ms; and a viewport sender's own textures are released when its last sender closes.
 - **Spout SDK 2.007.018**, the official release. The SDK header sets the plugin never used are no longer bundled.
 - Shipping builds no longer contain the development switches; the retired `r.Spout.AsyncReceive` was removed.
+- **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop`; the plugin always uses the shared-slot path, the default since 1.0.0.
 
 ## What's new in 1.0.1
 
@@ -107,7 +115,7 @@ The plugin is free.
 | **GitHub Releases** | Free precompiled ZIPs for UE 5.3 to 5.9, one per engine version | [Latest release](https://github.com/kessoning/Spout-UE5/releases/latest) |
 | **Source** | Custom builds and modifications | https://github.com/kessoning/Spout-UE5 |
 
-A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_1.2.0_UE5.7_Win64.zip` for UE 5.7).
+A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_2.0.0-rc.1_UE5.7_Win64.zip` for UE 5.7).
 
 ## Installation
 

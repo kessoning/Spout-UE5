@@ -74,9 +74,9 @@ runtime default.
   Color Space as the SceneCapture2D Capture Source paired with an RGBA8 sRGB render target.
 - If colors look washed out or too dark in the external application, revisit the render target
   format and the SceneCapture2D Capture Source before anything else.
-- Since 1.2.0 the sender can also change the published format and values (Spout Sender With Options, the Spout
+- Since 2.0 the sender can also change the published format and values (Spout Sender With Options, the Spout
   Sender actor's Output section): Publish As 8-bit, 16-bit Float or Same As Source, and Color Auto, sRGB (match the
   viewport) or Linear. A 16-bit float render target published as 8-bit with Color Auto carries sRGB display values,
-  so other applications show it as Unreal does. See the [sender guide](SENDER.md#output-options-since-120).
+  so other applications show it as Unreal does. See the [sender guide](SENDER.md#output-options-since-20).
 
 See [SCENECAPTURE2D.md](SCENECAPTURE2D.md) for capture setup and the black-output cause.
