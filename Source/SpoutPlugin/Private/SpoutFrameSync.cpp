@@ -16,6 +16,7 @@
 
 #include "SpoutLimits.h"
 #include "SpoutModule.h"
+#include "Tasks/Task.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -55,6 +56,7 @@ namespace
 
 		virtual void EnableFrameCount(const ANSICHAR* Utf8Name) override
 		{
+			FrameCount.RefreshFrameCountSetting();
 			FrameCount.EnableFrameCount(Utf8Name);
 		}
 
@@ -106,6 +108,55 @@ namespace
 	TArray<TUniquePtr<ISpoutFrameSyncBackend>> GFrameSyncBackendPool;
 	constexpr int32 GFrameSyncBackendPoolCapacity = 64;
 
+	// Constructing an SDK backend enumerates every display mode (spoutFrameCount's refresh-rate query), several
+	// milliseconds that would otherwise land on the game thread for each new receiver and on the render thread for
+	// each new sender. A background task keeps this many spare backends ready, so creating up to that many streams
+	// at once never constructs one on a hot thread. Guarded by the pool mutex.
+	constexpr int32 GFrameSyncBackendPrewarmTarget = 8;
+	bool GFrameSyncBackendPrewarmEnabled = false;
+	bool GFrameSyncBackendPrewarmRunning = false;
+	UE::Tasks::FTask GFrameSyncBackendPrewarmTask;
+
+	void RunFrameSyncBackendPrewarm()
+	{
+		for (;;)
+		{
+			{
+				FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+				if (!GFrameSyncBackendPrewarmEnabled || GFrameSyncBackendPool.Num() >= GFrameSyncBackendPrewarmTarget)
+				{
+					GFrameSyncBackendPrewarmRunning = false;
+					return;
+				}
+			}
+			TUniquePtr<ISpoutFrameSyncBackend> Backend;
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(Spout_PrewarmSdkFrameCount);
+				Backend = MakeUnique<FSpoutSdkFrameSyncBackend>();
+			}
+			FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+			if (GFrameSyncBackendPrewarmEnabled && GFrameSyncBackendPool.Num() < GFrameSyncBackendPoolCapacity)
+			{
+				GFrameSyncBackendPool.Add(MoveTemp(Backend));
+			}
+			// Anything not pooled is destroyed as Backend goes out of scope. The drain waits for this task before
+			// Spout.dll can unload, so the destructor still has its code.
+		}
+	}
+
+	/** Starts the background fill when it is enabled, idle and the pool is below its target. Pool mutex held. */
+	void LaunchFrameSyncBackendPrewarmLocked()
+	{
+		if (!GFrameSyncBackendPrewarmEnabled || GFrameSyncBackendPrewarmRunning
+			|| GFrameSyncBackendPool.Num() >= GFrameSyncBackendPrewarmTarget)
+		{
+			return;
+		}
+		GFrameSyncBackendPrewarmRunning = true;
+		GFrameSyncBackendPrewarmTask = UE::Tasks::Launch(TEXT("SpoutFrameSyncBackendPrewarm"), &RunFrameSyncBackendPrewarm,
+			UE::Tasks::ETaskPriority::BackgroundNormal);
+	}
+
 	static_assert(static_cast<DWORD>(SpoutLimits::MaxAccessWaitMs) == FSpoutSafeFrameCount::MaxAccessWaitMs,
 		"The setting's clamp and the SDK adapter's clamp must agree.");
 #endif
@@ -123,16 +174,50 @@ TUniquePtr<ISpoutFrameSyncBackend> MakeSpoutSdkFrameSyncBackend()
 
 	{
 		FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+		TUniquePtr<ISpoutFrameSyncBackend> Recycled;
 		if (GFrameSyncBackendPool.Num() > 0)
 		{
-			TUniquePtr<ISpoutFrameSyncBackend> Recycled = MoveTemp(GFrameSyncBackendPool.Last());
+			Recycled = MoveTemp(GFrameSyncBackendPool.Last());
 			GFrameSyncBackendPool.RemoveAt(GFrameSyncBackendPool.Num() - 1);
+		}
+		// Refill behind every take, so the next stream finds a spare too.
+		LaunchFrameSyncBackendPrewarmLocked();
+		if (Recycled)
+		{
 			return Recycled;
 		}
 	}
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_ConstructSdkFrameCount);
 	return MakeUnique<FSpoutSdkFrameSyncBackend>();
+}
+
+void StartSpoutSdkFrameSyncBackendPrewarm()
+{
+#if PLATFORM_WINDOWS
+	if (!FSpoutModule::IsSpoutDllLoaded())
+	{
+		return;
+	}
+	FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+	GFrameSyncBackendPrewarmEnabled = true;
+	LaunchFrameSyncBackendPrewarmLocked();
+#endif
+}
+
+void WaitForSpoutSdkFrameSyncBackendPrewarm()
+{
+#if PLATFORM_WINDOWS
+	UE::Tasks::FTask Task;
+	{
+		FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+		Task = GFrameSyncBackendPrewarmTask;
+	}
+	if (Task.IsValid())
+	{
+		Task.Wait();
+	}
+#endif
 }
 
 void RecycleSpoutSdkFrameSyncBackend(TUniquePtr<ISpoutFrameSyncBackend> Backend)
@@ -154,11 +239,26 @@ void RecycleSpoutSdkFrameSyncBackend(TUniquePtr<ISpoutFrameSyncBackend> Backend)
 void DrainSpoutSdkFrameSyncBackendPool()
 {
 #if PLATFORM_WINDOWS
+	// Stop the background fill and wait for it before taking the pool: it constructs and destroys SDK objects, and the
+	// module unloads Spout.dll right after its drain. Looped, so a fill started again from another thread while this
+	// one waited is waited for as well.
 	TArray<TUniquePtr<ISpoutFrameSyncBackend>> Doomed;
+	for (;;)
 	{
-		FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
-		Doomed = MoveTemp(GFrameSyncBackendPool);
-		GFrameSyncBackendPool.Reset();
+		UE::Tasks::FTask Running;
+		{
+			FSpoutScopeLock Lock(&GFrameSyncBackendPoolMutex);
+			GFrameSyncBackendPrewarmEnabled = false;
+			if (!GFrameSyncBackendPrewarmTask.IsValid() || GFrameSyncBackendPrewarmTask.IsCompleted())
+			{
+				GFrameSyncBackendPrewarmTask = UE::Tasks::FTask();
+				Doomed = MoveTemp(GFrameSyncBackendPool);
+				GFrameSyncBackendPool.Reset();
+				break;
+			}
+			Running = GFrameSyncBackendPrewarmTask;
+		}
+		Running.Wait();
 	}
 	// Destroyed outside the lock: the SDK destructor is not something to hold a mutex across.
 	Doomed.Reset();
@@ -174,6 +274,11 @@ int32 NumPooledSpoutSdkFrameSyncBackends()
 int32 MaxPooledSpoutSdkFrameSyncBackends()
 {
 	return GFrameSyncBackendPoolCapacity;
+}
+
+int32 SpoutSdkFrameSyncBackendPrewarmTarget()
+{
+	return GFrameSyncBackendPrewarmTarget;
 }
 
 FSpoutFrameSync::FSpoutFrameSync(TUniquePtr<ISpoutFrameSyncBackend> InBackend)

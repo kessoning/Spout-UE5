@@ -9,6 +9,7 @@
 #include "SpoutModule.h"
 #include "Containers/StringConv.h"
 #include "DynamicRHI.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHIGlobals.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -37,6 +38,7 @@ bool FSpoutNativeDevice::EnsureCreated(FString& OutWhy)
 	{
 		return true;
 	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_NativeDeviceCreate);
 	auto Refuse = [this, &OutWhy](const FString& Why)
 	{
 		DisabledWhy = Why;

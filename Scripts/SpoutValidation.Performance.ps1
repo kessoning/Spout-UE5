@@ -72,7 +72,11 @@ function Test-SpoutPerformanceResult {
                 $problems.Add('Observed delivery is below 90% of published opportunities')
             }
             # A viewport stream is published once per rendered frame, so its target is the measured frames.
-            $targetDeliveries = if ($Scenario -like 'viewport*') { $frames * $wantedStreams } else { $Seconds * $deliveryHz * $wantedStreams }
+            # A run that observes one work frame in N counts the opportunities of those frames only.
+            $observeEveryField = $Result.delivery.PSObject.Properties['observeEvery']
+            $observeEvery = if ($observeEveryField) { Get-SpoutPerformanceNumber $observeEveryField.Value 'delivery.observeEvery' -Integer } else { 1 }
+            if ($observeEvery -lt 1 -or $observeEvery -gt 15) { $problems.Add('Reported observation interval is outside 1 to 15') }
+            $targetDeliveries = if ($Scenario -like 'viewport*') { $frames * $wantedStreams } else { $Seconds * $deliveryHz * $wantedStreams / [math]::Max(1, $observeEvery) }
             if ($observed -lt $targetDeliveries * 0.9) {
                 $problems.Add('Observed delivery is below 90% of the requested target rate')
             }

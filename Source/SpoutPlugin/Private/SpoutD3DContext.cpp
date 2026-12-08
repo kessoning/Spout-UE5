@@ -15,6 +15,7 @@
 #include "SpoutNativeDevice.h"
 #include "SpoutSharedSlot.h"
 
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "RHI.h"
 
 FSpoutD3DContext& FSpoutD3DContext::Get()
@@ -40,6 +41,7 @@ void FSpoutD3DContext::InitializeIfNeeded()
 void FSpoutD3DContext::Initialize()
 {
 #if PLATFORM_WINDOWS
+	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_InteropInitialize);
 	if (!GDynamicRHI) return;
 	if (GDynamicRHI->GetInterfaceType() != ERHIInterfaceType::D3D12)
 	{
@@ -91,6 +93,9 @@ void FSpoutD3DContext::Initialize()
 	}
 	bInitialized = true;
 	UE_LOG(LogSpoutPlugin, Log, TEXT("Spout interop initialized: %s path."), SpoutInterop::ToString(SpoutInterop::GetMode()));
+	// The module starts the spare frame-count objects at load; this covers commandlets and a context initialized again
+	// after a shutdown, which stops them.
+	StartSpoutSdkFrameSyncBackendPrewarm();
 #endif
 }
 

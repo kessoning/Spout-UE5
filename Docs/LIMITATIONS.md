@@ -551,8 +551,12 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
 - Native connect/registration failures retry with backoff from 10 ms to 1 second. A changed native
   identity resets that backoff. Repeated diagnostics are throttled; unsupported RHI is latched.
 - Closing and reopening a stream reuses a pooled SDK frame-synchronisation object instead of
-  constructing one, which measured about 15 ms per role on the RTX 4090 development desktop. The
-  pool is bounded (64 objects) and holds no kernel handles; native shared textures are never pooled.
+  constructing one, which measured about 15 ms per role on the RTX 4090 development desktop and 5 to
+  8 ms on the RTX 5080 laptop (the SDK lists every display mode to find the refresh rate). Since 2.0
+  a background task also keeps eight spare objects ready from the time the plugin loads, so the
+  first streams of a session do not build them on the game or render thread either; a stream opened
+  when no spare is left builds its own, as before. The pool is bounded (64 objects) and holds no
+  kernel handles; native shared textures are never pooled.
 - Get Spout Stream Status exposes accepted queued requests, queue rejections, submitted frames,
   access misses and native failures. Get Spout Runtime Status exposes active roles, queue peaks and
   reservation totals/rejections. These are snapshots, not cross-process delivery acknowledgments.

@@ -135,9 +135,9 @@ public:
 
 	/**
 	 * True when a closed backend may be handed to a later stream instead of being destroyed.
-	 * Only the SDK backend says yes: constructing spoutFrameCount queries the display mode and
-	 * timer resolution, which is comparatively expensive, and a stream restart constructs two of
-	 * them. Every other backend keeps this default and is destroyed rather than pooled.
+	 * Only the SDK backend says yes: constructing spoutFrameCount enumerates the display modes,
+	 * which takes milliseconds, and a stream restart constructs two of them. Every other backend
+	 * keeps this default and is destroyed rather than pooled.
 	 */
 	virtual bool IsRecyclable() const { return false; }
 };
@@ -158,8 +158,22 @@ TUniquePtr<ISpoutFrameSyncBackend> MakeSpoutSdkFrameSyncBackend();
 void RecycleSpoutSdkFrameSyncBackend(TUniquePtr<ISpoutFrameSyncBackend> Backend);
 
 /**
- * Destroys every pooled backend. Must run before Spout.dll is unloaded, because the SDK
- * destructor is in that DLL; FSpoutD3DContext::Shutdown calls it.
+ * Starts keeping a few spare backends ready, built by a background task, and refills them after every take. The module
+ * calls it at load (outside commandlets) and the interop context once initialized; calling it while the fill runs does
+ * nothing more. Does nothing when Spout.dll is not loaded.
+ */
+void StartSpoutSdkFrameSyncBackendPrewarm();
+
+/** Blocks until the background fill, if one is running, has finished. Tests and the drain. */
+void WaitForSpoutSdkFrameSyncBackendPrewarm();
+
+/** Number of spare backends the background fill keeps ready. */
+int32 SpoutSdkFrameSyncBackendPrewarmTarget();
+
+/**
+ * Stops the background fill, waits for it, and destroys every pooled backend. Must run before Spout.dll is unloaded,
+ * because the SDK destructor is in that DLL; FSpoutD3DContext::Shutdown calls it. The fill stays stopped until
+ * StartSpoutSdkFrameSyncBackendPrewarm is called again.
  */
 void DrainSpoutSdkFrameSyncBackendPool();
 

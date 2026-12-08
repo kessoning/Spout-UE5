@@ -58,6 +58,10 @@ param(
     [ValidateRange(0,3600)][int] $WarmupSeconds = 5,
     [ValidateRange(1,32)][int] $Streams = 4,
 
+    # Run the pixel observer (a render-queue drain and a one-pixel readback per stream) on one work frame in N.
+    # 1 checks every frame; a larger value lets the frame timings approach the cost of the streams alone.
+    [ValidateRange(1,15)][int] $ObserveEvery = 1,
+
     # Explicit diagnostic override; zero preserves the plugin's configured default.
     [ValidateRange(0,65536)][int] $RetainedBudgetMiB = 0,
 
@@ -319,6 +323,7 @@ foreach ($scenarioPass in $scenarioPasses)
         "-SpoutPerfSeconds=$Seconds",
         "-SpoutPerfWarmupSeconds=$WarmupSeconds",
         "-SpoutPerfStreams=$Streams",
+        "-SpoutPerfObserveEvery=$ObserveEvery",
         "-SpoutNativePeer=$($nativeTools.Executable)",
         '-unattended', '-nopause', '-nosplash', '-NoSound',
         '-windowed',
@@ -458,6 +463,7 @@ $aggregate = [ordered] @{
     MeasuredSeconds = $Seconds
     WarmupSeconds = $WarmupSeconds
     StreamCount   = $Streams
+    ObserveEvery  = $ObserveEvery
     Repeat        = $Repeat
     MachineLoadPath = $machineLoadPath
     TraceEnabled  = [bool] $Trace
@@ -487,6 +493,7 @@ $summary = New-Object System.Text.StringBuilder
 [void] $summary.AppendLine("| Engine | UE $EngineVersion |")
 [void] $summary.AppendLine("| Configuration | $Configuration |")
 [void] $summary.AppendLine("| Measured window | ${Seconds}s after ${WarmupSeconds}s warmup |")
+[void] $summary.AppendLine("| Pixel observer | one work frame in $ObserveEvery |")
 if ($aggregate.Host.Gpus -and @($aggregate.Host.Gpus).Count -gt 0)
 {
     $inventory = @($aggregate.Host.Gpus | ForEach-Object { "$($_.Name) (driver $($_.DriverVersion))" }) -join '; '

@@ -86,6 +86,7 @@ namespace SpoutHostTest
 
 		void RecordSample(float DeltaSeconds);
 		void ObserveDelivery();
+		bool IsObservedFrame(int32 InFrameIndex) const { return ObserveEvery <= 1 || InFrameIndex % ObserveEvery == 0; }
 		void WriteResults();
 		void FailAndFinish(const FString& Reason);
 
@@ -113,6 +114,15 @@ namespace SpoutHostTest
 		bool bUnconsumed = false;
 		int32 ConsumerAcceptedReceives = 0;
 		int32 ConsumerRejectedReceives = 0;
+		/**
+		 * The pixel observer drains the render queue and reads one pixel back per stream, which costs far more render
+		 * time than the streams themselves. With -SpoutPerfObserveEvery=N it runs on every Nth work frame only, and
+		 * the delivery gate counts the opportunities of those frames, so the mean frame timings approach the cost of
+		 * the streams alone while every observed frame is still checked. N is at most 15, so at least one frame in 15
+		 * still carries the observer and the 95th and 99th percentiles keep including it. 1 (the default) observes
+		 * every frame; some scenarios always do (see Start).
+		 */
+		int32 ObserveEvery = 1;
 
 		double WarmupSeconds = 5.0;
 		double MeasureSeconds = 60.0;

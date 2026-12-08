@@ -264,7 +264,10 @@ bool FSpoutAsyncStream::Initialize(EPixelFormat PixelFormat, FString& OutWhy)
 		FSpoutScopeLock Lock(&StateMutex);
 		Gate.Reset(); // the stream opens: the current image is owed, whatever the notifications say
 	}
-	Thread = FRunnableThread::Create(this, *FString::Printf(TEXT("SpoutAsyncReceive %s"), *Name.ToString()), 0, TPri_Normal);
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncStreamStartWorker);
+		Thread = FRunnableThread::Create(this, *FString::Printf(TEXT("SpoutAsyncReceive %s"), *Name.ToString()), 0, TPri_Normal);
+	}
 	if (!Thread)
 	{
 		OutWhy = TEXT("the worker thread could not be started");
@@ -287,6 +290,7 @@ FSpoutAsyncStream::~FSpoutAsyncStream()
 		// The worker sees the request between transfers. One in progress runs to its end and gives access back
 		// only once its copy is proven finished or the worker's device was removed: on a stalled GPU this join
 		// waits that long (WaitForProof warns every 5 s).
+		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncStreamStopWorker);
 		Thread->WaitForCompletion();
 		delete Thread;
 		Thread = nullptr;

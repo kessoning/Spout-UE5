@@ -215,6 +215,21 @@ namespace SpoutHostTest
 			Instance->StreamCount = FMath::Clamp(Streams, 1, 32);
 		}
 
+		// At most a quarter second between observations at the 60 Hz work rate, so the stalled-stream check (0.5 s)
+		// still sees progress. Some scenarios always observe every frame:
+		// - the idle receiver publishes once a second;
+		// - the viewport scenarios observe without draining the render queue;
+		// - the restart scenarios close and reopen streams every 30, 60 or 120 frames. Every such period is a multiple
+		//   of most sampling intervals, so a sampled observer would land on the reopen frames far more often than one
+		//   frame in the period and the delivery ratio would no longer be comparable with full observation.
+		FParse::Value(FCommandLine::Get(), TEXT("-SpoutPerfObserveEvery="), Instance->ObserveEvery);
+		Instance->ObserveEvery = FMath::Clamp(Instance->ObserveEvery, 1, 15);
+		if (Instance->Scenario == EPerfScenario::IdleReceiver || Instance->Scenario == EPerfScenario::StartupShutdown ||
+			Instance->Scenario == EPerfScenario::ResizeChurn || Instance->Scenario == EPerfScenario::RestartPaced)
+		{
+			Instance->ObserveEvery = 1;
+		}
+
 		Instance->GpuLoadCopies = Instance->Scenario == EPerfScenario::ViewportWindow ? DefaultViewportGpuLoadCopies : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("-SpoutPerfGpuLoadCopies="), Instance->GpuLoadCopies);
 		Instance->GpuLoadCopies = FMath::Clamp(Instance->GpuLoadCopies, 0, 2000);
@@ -542,7 +557,7 @@ namespace SpoutHostTest
 
 			if (bPublishThisFrame)
 			{
-				if (bMeasuring) ExpectedDeliveries += StreamCount;
+				if (bMeasuring && IsObservedFrame(InFrameIndex)) ExpectedDeliveries += StreamCount;
 				const bool Suppress=bMeasuring && FParse::Param(FCommandLine::Get(),TEXT("SpoutPerfSuppressTransfers"));
 				if (!Suppress) PublishTimes.Add(InFrameIndex,FPlatformTime::Seconds());
 				// Bound diagnostic history even during arbitrarily long runs.
@@ -755,7 +770,10 @@ namespace SpoutHostTest
 		for (int32 Index = 0; bUsesReceiver && Index < StreamCount; ++Index)
 			PreviousReceiverSubmissions[Index] = USpoutBPFunctionLibrary::GetSpoutStreamStatus(SenderNames[Index], ESpoutType::Receiver).FramesSubmitted;
 		DriveScenario(FrameIndex);
-		ObserveDelivery();
+		if (bViewportSend || IsObservedFrame(FrameIndex))
+		{
+			ObserveDelivery();
+		}
 
 		const double Now = FPlatformTime::Seconds();
 		const double Elapsed = Now - StartTimeSeconds;
@@ -828,7 +846,7 @@ namespace SpoutHostTest
 		{
 			// A viewport stream is published once per rendered frame, so its target follows the frames, not 60 Hz.
 			const double TargetDeliveries=bViewportSend ? static_cast<double>(MeasuredFrames)*StreamCount
-				: MeasureSeconds*(Scenario==EPerfScenario::IdleReceiver?1.0:60.0)*StreamCount;
+				: MeasureSeconds*(Scenario==EPerfScenario::IdleReceiver?1.0:60.0)*StreamCount/ObserveEvery;
 			const double MaxSilence=Scenario==EPerfScenario::IdleReceiver ? 1.5 : 0.5;
 			for (double LastProgress : LastProgressTimes)
 			{
@@ -925,8 +943,11 @@ namespace SpoutHostTest
 		for(double LastProgress : LastProgressTimes) MaxNoProgressSeconds=FMath::Max(MaxNoProgressSeconds,FPlatformTime::Seconds()-LastProgress);
 		if (bViewportSendersClosed) MaxNoProgressSeconds=MaxNoProgressWhileSending;
 		Json += FString::Printf(TEXT("  \"maxNoProgressSeconds\":%.6f,\n"),MaxNoProgressSeconds);
-		Json += FString::Printf(TEXT("  \"delivery\": {\"targetHz\":60,\"expected\":%d,\"observed\":%d,\"ratio\":%.6f,\"drops\":%d,\"corrupt\":%d,\"staleObservations\":%d,\"maxObserverQueueDepth\":1,\"observerSeconds\":%.6f,\"latencyMeanMs\":%s,\"latencyP95Ms\":%s,\"timingScope\":\"host including serialized pixel observer; baseline has no streams\"},\n"),
-			ExpectedDeliveries,ObservedDeliveries,ExpectedDeliveries?double(ObservedDeliveries)/ExpectedDeliveries:1.0,FMath::Max(0,ExpectedDeliveries-ObservedDeliveries),PixelMismatches,StaleObservations,ValidationSeconds,*JsonNumber(Mean(DeliveryLatenciesMs)),*JsonNumber(Percentile(SortedLatency,0.95)));
+		const FString TimingScope = ObserveEvery > 1
+			? FString::Printf(TEXT("host with the serialized pixel observer on one work frame in %d; expected and observed count those frames only; baseline has no streams"), ObserveEvery)
+			: FString(TEXT("host including serialized pixel observer; baseline has no streams"));
+		Json += FString::Printf(TEXT("  \"delivery\": {\"targetHz\":60,\"expected\":%d,\"observed\":%d,\"ratio\":%.6f,\"drops\":%d,\"corrupt\":%d,\"staleObservations\":%d,\"maxObserverQueueDepth\":1,\"observeEvery\":%d,\"observerSeconds\":%.6f,\"latencyMeanMs\":%s,\"latencyP95Ms\":%s,\"timingScope\":\"%s\"},\n"),
+			ExpectedDeliveries,ObservedDeliveries,ExpectedDeliveries?double(ObservedDeliveries)/ExpectedDeliveries:1.0,FMath::Max(0,ExpectedDeliveries-ObservedDeliveries),PixelMismatches,StaleObservations,ObserveEvery,ValidationSeconds,*JsonNumber(Mean(DeliveryLatenciesMs)),*JsonNumber(Percentile(SortedLatency,0.95)),*TimingScope);
 		Json += TEXT("  \"schema\": \"spouthosttest-performance/1\",\n");
 		Json += FString::Printf(TEXT("  \"scenario\": \"%s\",\n"), *EscapeJson(ScenarioName));
 		Json += FString::Printf(TEXT("  \"passed\": %s,\n"), bPassed ? TEXT("true") : TEXT("false"));

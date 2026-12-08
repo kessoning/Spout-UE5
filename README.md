@@ -1,7 +1,7 @@
 # Spout Texture Sharing for Unreal Engine 5
 
 ![Fab: coming soon](https://img.shields.io/badge/Fab-coming%20soon-lightgrey)
-[![GitHub Releases: v1.2.0](https://img.shields.io/badge/GitHub%20Releases-v1.2.0-2ea44f)](https://github.com/kessoning/Spout-UE5/releases/latest)
+[![GitHub Releases: v1.1.0](https://img.shields.io/badge/GitHub%20Releases-v1.1.0-2ea44f)](https://github.com/kessoning/Spout-UE5/releases/latest)
 ![Unreal Engine 5.3 to 5.9](https://img.shields.io/badge/Unreal%20Engine-5.3%20to%205.9-313131)
 ![Windows 64-bit, DirectX 12](https://img.shields.io/badge/Windows%2064--bit-DirectX%2012-0078D6)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -48,7 +48,7 @@ Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settin
 - **Media Framework:** a **Spout Media Source** asset plays a sender in a Media Player, so it shows on a Media Texture, and a **Spout Media Output** asset publishes a viewport or a render target through Media Capture (Create Media Capture, then Capture Active Scene Viewport or Capture Texture Render Target 2D). See [Media Framework](https://github.com/kessoning/Spout-UE5/blob/main/Docs/MEDIA_FRAMEWORK.md).
 - **Camera data:** **Publish Camera Data** on a camera sender sends, with every frame, the view it was rendered with (location, rotation, field of view, projection, frame number, time and timecode) as JSON. **Get Spout Camera Data** reads it in another Unreal game; other applications read the JSON from the sender's frame data.
 - **Deprecated:** **Spout Info**, **Get Sender Info** and **Get Max Senders** still work but show a warning when a Blueprint that uses them is compiled. Use **List Spout Senders** and **Get Max Spout Senders** instead.
-- **Removed:** the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](CHANGELOG.md#moving-from-1x).
+- **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop` (every stream uses the shared-slot path, the default since 1.0.0), the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](CHANGELOG.md#moving-from-1x).
 
 ## What's new in 1.1.0
 
@@ -63,7 +63,6 @@ Editor workflow, clearer answers when a receiver stays black, and lighter stream
 - **Lighter** (measured on one desktop, UE 5.8): the first Spout call takes about 33-36 ms instead of 48 ms; a 4K receiver reserves six frames of the memory budget instead of ten; with four senders, the end-of-frame work for asynchronous sends takes about 0.5 ms instead of 1.3 ms; and a viewport sender's own textures are released when its last sender closes.
 - **Spout SDK 2.007.018**, the official release. The SDK header sets the plugin never used are no longer bundled.
 - Shipping builds no longer contain the development switches; the retired `r.Spout.AsyncReceive` was removed.
-- **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop`; the plugin always uses the shared-slot path, the default since 1.0.0.
 
 ## What's new in 1.0.1
 

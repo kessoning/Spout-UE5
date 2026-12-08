@@ -105,6 +105,23 @@ public:
 	/** Upper bound on one access attempt's wait. Callers clamp too; this keeps INFINITE out. */
 	static constexpr DWORD MaxAccessWaitMs = 10;
 
+	/**
+	 * Re-reads the machine-wide frame-counting switch that SpoutSettings stores in the registry. The SDK reads it
+	 * only in its constructor, and the plugin pools these objects and builds them ahead of time, so the value is
+	 * refreshed whenever an object starts counting for a name. Mirrors the constructor: with counting off, every
+	 * frame is new.
+	 */
+	void RefreshFrameCountSetting()
+	{
+		DWORD Value = 0;
+		m_bFrameCount = spoututils::ReadDwordFromRegistry(HKEY_CURRENT_USER, "Software\\Leading Edge\\Spout", "Framecount", &Value)
+			&& Value == 1;
+		if (!m_bFrameCount)
+		{
+			m_bIsNewFrame = true;
+		}
+	}
+
 	// Waits at most TimeoutMs (clamped to MaxAccessWaitMs) for a peer to release the texture;
 	// zero only tries. The wait ends as soon as access is granted. Windows scheduling can make
 	// the elapsed time exceed TimeoutMs.

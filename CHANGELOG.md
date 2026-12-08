@@ -148,6 +148,12 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   another Unreal's viewport stream, instead of receiving them synchronously. A 10-bit session with Color Space sRGB is
   decoded from the worker's slot in place of its copy. A refusal for the sender's format is now limited to formats no
   receive accepts.
+- **The first streams of a session no longer build their frame-count objects on the game or rendering thread.** The
+  Spout SDK's frame-count object lists every display mode to find the refresh rate when it is made: 5 to 8 ms on the
+  RTX 5080 laptop, about 15 ms on the RTX 4090 desktop. A background task now keeps eight spare objects ready from the
+  time the plugin loads (in a commandlet, from the first Spout use); a stream opened when none is left builds its own,
+  as before. In a paired measurement of ten scenarios (packaged UE 5.8 game, RTX 5080 laptop), steady-state frame,
+  game, render and GPU times did not change.
 - `USpoutBPFunctionLibrary` is no longer `Blueprintable`, and `GlobalShutdown` is private to the module (it runs at
   module shutdown and releases the process-wide Direct3D and Spout resources that every stream uses).
 - `CloseReceiver` on a receiver that is already closed (by the end of Play, or by another caller of the same name)
@@ -178,7 +184,7 @@ naming its replacement.
 
 ### Removed
 - **The D3D11-on-12 fallback path** and `r.Spout.SharedSlotInterop`: every send and receive now uses the shared-slot
-  path, the 1.1.0 default, on the plugin's native Direct3D 11 device. The log line at the first Spout use reads
+  path, the default since 1.0.0, on the plugin's native Direct3D 11 device. The log line at the first Spout use reads
   `Spout interop initialized: shared-slot path.`
 - Development switches that 1.1.0 documented as diagnostic only: `r.Spout.Dev.AsyncSend` (the asynchronous
   render-target send is always used; the synchronous one remains only as the fallback when the asynchronous sender
@@ -198,6 +204,9 @@ naming its replacement.
   was placed). It now says what the example receives, how to change the stream and where the picture is shown, and
   the Output Render Target tooltip names the 8-bit render target that comes with the example. An automation test
   fails if an example's comment is empty or the placeholder.
+- Frame counting switched on or off in SpoutSettings (the Spout utility that comes with the Spout SDK, not the
+  project settings) now applies to every stream opened afterwards. Since 1.0.0 a stream that reused a closed stream's
+  frame-count object kept the setting read when that object was first made, until Unreal restarted.
 
 ### Checks
 - Automation suite, 214 tests (203 plus 11 new): 212 of 212 on UE 5.6, 5.7, 5.8 and 5.9 before the editor icons

@@ -73,6 +73,9 @@ Test-MeasurementCase 'String counter cannot be coerced into a number' {param($s)
 Test-MeasurementCase 'Boolean counter cannot be coerced into a number' {param($s) $s.delivery.observed=$true} $false 'JSON number'
 Test-MeasurementCase 'Fractional delivery count is rejected' {param($s) $s.delivery.observed=3599.5} $false 'fractional'
 Test-MeasurementCase 'Negative delivery count is rejected' {param($s) $s.delivery.observed=-1} $false 'nonnegative'
+Test-MeasurementCase 'Sampled observation counts the observed frames only' {param($s) $s.delivery | Add-Member observeEvery 4; $s.delivery.expected=900;$s.delivery.observed=900} $true
+Test-MeasurementCase 'Sampled observation cannot conceal a below-target workload' {param($s) $s.delivery | Add-Member observeEvery 4; $s.delivery.expected=700;$s.delivery.observed=700} $false 'target rate'
+Test-MeasurementCase 'Observation interval is bounded' {param($s) $s.delivery | Add-Member observeEvery 60; $s.delivery.expected=60;$s.delivery.observed=60} $false 'observation interval'
 Test-MeasurementCase 'Observed count cannot exceed opportunities' {param($s) $s.delivery.observed=3601} $false 'exceed'
 Test-MeasurementCase 'Delivery opportunities cannot exceed measured work' {param($s) $s.results.frameCount=120} $false 'exceed the measured work'
 Test-MeasurementCase 'Reduced stream count cannot qualify requested workload' {param($s) $s.configuration.streamCount=0} $false 'stream count'

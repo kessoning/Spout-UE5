@@ -71,6 +71,13 @@ Blueprints you saved with an older version open just like before. Save them once
 While I was in there I noticed the receiver example's note in its Blueprint only said "Comment", which wasn't much
 help. It now explains what the example does and how to point it at your own stream.
 
+I also went looking for hiccups. Every time a stream started, the plugin had to ask Windows about every display mode
+your screen supports, which took several milliseconds right in the middle of a frame, once for the sender and once
+for the receiver. It now does that ahead of time in the background, so starting a handful of streams no longer gives
+you a little stutter. While I was in there I found that turning frame counting on or off in the SpoutSettings app
+could be ignored until you restarted Unreal, if you had closed a stream earlier in the session. Now it applies to the
+next stream you open.
+
 The documentation website got a full refresh too. It was still describing the very first version, so it now covers
 everything up to 2.0: the drag-and-drop actors, the camera sender, the new output settings, streaming while you edit
 the level, and an up-to-date troubleshooting list.

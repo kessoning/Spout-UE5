@@ -15,7 +15,9 @@ FString FSpoutModule::GetBuildSourceIdentity()
 }
 #include "SpoutAsyncSend.h"
 #include "SpoutBPFunctionLibrary.h"
+#include "SpoutFrameSync.h"
 
+#include "CoreGlobals.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -157,13 +159,19 @@ namespace
 
 void FSpoutModule::StartupModule()
 {
-	// Nothing to initialize eagerly; D3D/Spout resources are created on first use.
+	// D3D and Spout resources are created on first use; only spare frame-count objects are built ahead (below).
 	UE_LOG(LogSpoutPlugin, Log, TEXT("Spout Plugin Loaded"));
 
 #if PLATFORM_WINDOWS
 	// Explicitly load Spout.dll so its delay-loaded imports bind on first Spout call
 	// instead of crashing with 0xC06D007E.
 	SpoutDllHandle = LoadSpoutRuntime();
+	// Spare frame-count objects, built by a background task now rather than on the game or render thread when the
+	// first streams open. A commandlet starts them only if it initializes the interop context.
+	if (!IsRunningCommandlet())
+	{
+		StartSpoutSdkFrameSyncBackendPrewarm();
+	}
 	// The asynchronous sender's flush and frame-end hooks (the default render-target send). They do nothing
 	// while no asynchronous sender exists.
 	FSpoutAsyncSendStream::RegisterHooks();
@@ -179,6 +187,10 @@ void FSpoutModule::ShutdownModule()
 #if PLATFORM_WINDOWS
 	// After the shutdown: its flush step needs the flush hook to resolve what asynchronous senders still owe.
 	FSpoutAsyncSendStream::UnregisterHooks();
+	// The context shutdown above already drained the frame-sync pool. Draining again costs nothing and keeps the spare
+	// backends and their background fill, whose SDK code lives in Spout.dll, from outliving the DLL if that shutdown
+	// returned early.
+	DrainSpoutSdkFrameSyncBackendPool();
 	if (SpoutDllHandle != nullptr)
 	{
 		FPlatformProcess::FreeDllHandle(SpoutDllHandle);

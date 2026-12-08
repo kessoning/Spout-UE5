@@ -160,6 +160,10 @@ namespace
 
 		// Spout sender list is shared process-wide; guard with the mutex.
 		FSpoutScopeLock SpoutLock(&Context.GetSpoutMutex());
+		// The SDK opens, maps and closes the sender's info section on every call: most of a receive's game-thread
+		// cost. Kept per call on purpose, because that section's existence is how every Spout process learns that a
+		// sender is still there; holding it open would keep a departed sender alive for all of them.
+		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_SenderInfoRead);
 		return SenderNames->GetSenderInfo(Utf8Name, OutWidth, OutHeight, OutHandle, OutFormat);
 	}
 

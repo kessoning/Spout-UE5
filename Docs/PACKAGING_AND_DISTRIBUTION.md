@@ -253,7 +253,13 @@ separately built host with Spout disabled and no Spout module/SDK dependency). T
 same host configuration, window and pacing, and attests its own compiled host identity plus Spout's
 absence. These measurements are not a claim about unobserved asynchronous throughput.
 `observerSeconds` includes waiting for queued plugin work as well as reading pixels; it cannot be
-subtracted to derive an isolated plugin cost. The observer keeps at most one frame per stream in
+subtracted to derive an isolated plugin cost. To measure frame timings with less observer
+influence, pass `-ObserveEvery N` (1 to 15): the observer then runs on one work frame in N, and the
+delivery gate counts the opportunities of those frames only. Every observed frame is still checked
+for its exact pixel, and the result records the interval. This lowers the mean timings only: at least
+one frame in 15 still carries the observer, so the 95th and 99th percentiles still include it. The
+idle-receiver, viewport and restart scenarios (`resizechurn`, `startupshutdown`, `restartpaced`)
+always observe every frame, because sampling would land on their reopen frames. The observer keeps at most one frame per stream in
 flight and reports observed loss, rather than estimating transfers from accepted API calls. The
 release gates cover ordinary transfer, resize churn and a paced close/reopen workload (one 1080p
 stream closed and reopened every two seconds). The twice-per-second close/reopen stress case

@@ -13,6 +13,7 @@
 #include "SpoutModule.h"
 #include "SpoutStreamRegistry.h"
 #include "Containers/StringConv.h"
+#include "CoreGlobals.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "HAL/PlatformTime.h"
@@ -84,6 +85,16 @@ namespace
 	FString UniqueRestartName(const TCHAR* Suffix)
 	{
 		return FString::Printf(TEXT("SpoutRestart_%s_%s"), *FGuid::NewGuid().ToString(EGuidFormats::Digits), Suffix);
+	}
+
+	// These tests drain the pool, which also stops the background fill, so that they can count exactly. Afterwards
+	// the fill runs again where the module or the interop context would have started it.
+	void RestoreFrameSyncBackendPrewarm()
+	{
+		if (!IsRunningCommandlet() || FSpoutD3DContext::Get().IsInitialized())
+		{
+			StartSpoutSdkFrameSyncBackendPrewarm();
+		}
 	}
 }
 
@@ -165,6 +176,57 @@ bool FSpoutRestartPool::RunTest(const FString&)
 
 	DrainSpoutSdkFrameSyncBackendPool();
 	TestEqual(TEXT("draining destroys every pooled backend"), NumPooledSpoutSdkFrameSyncBackends(), 0);
+	RestoreFrameSyncBackendPrewarm();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutRestartPrewarm, "SpoutPlugin.Restart.FrameSyncBackendPrewarmKeepsSparesReady", SPOUT_RESTART_FLAGS)
+bool FSpoutRestartPrewarm::RunTest(const FString&)
+{
+	if (!FSpoutModule::IsSpoutDllLoaded())
+	{
+		AddInfo(TEXT("Spout.dll is not loaded in this process; there is no SDK backend to build."));
+		return true;
+	}
+
+	const int32 Target = SpoutSdkFrameSyncBackendPrewarmTarget();
+	TestTrue(TEXT("the fill keeps at least one spare"), Target > 0);
+	TestTrue(TEXT("the fill stays within the pool's bound"), Target <= MaxPooledSpoutSdkFrameSyncBackends());
+
+	DrainSpoutSdkFrameSyncBackendPool();
+	TestEqual(TEXT("a drained pool is empty"), NumPooledSpoutSdkFrameSyncBackends(), 0);
+
+	StartSpoutSdkFrameSyncBackendPrewarm();
+	WaitForSpoutSdkFrameSyncBackendPrewarm();
+	TestEqual(TEXT("the background fill reaches its target"), NumPooledSpoutSdkFrameSyncBackends(), Target);
+
+	{
+		// Taking spares starts a refill behind them; the streams keep theirs.
+		TArray<TUniquePtr<FSpoutFrameSync>> Streams;
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			Streams.Add(MakeUnique<FSpoutFrameSync>(MakeSpoutSdkFrameSyncBackend()));
+		}
+		WaitForSpoutSdkFrameSyncBackendPrewarm();
+		TestEqual(TEXT("the pool is refilled after a take"), NumPooledSpoutSdkFrameSyncBackends(), Target);
+
+		const FString Name = UniqueRestartName(TEXT("Prewarm"));
+		const FTCHARToUTF8 Utf8(*Name);
+		TestTrue(TEXT("a prebuilt backend opens a name"), Streams[0]->Open(Utf8.Get()));
+		Streams[0]->Close();
+	}
+	TestEqual(TEXT("closed streams return their backends to the pool"), NumPooledSpoutSdkFrameSyncBackends(), Target + 3);
+
+	DrainSpoutSdkFrameSyncBackendPool();
+	TestEqual(TEXT("the drain empties the pool"), NumPooledSpoutSdkFrameSyncBackends(), 0);
+	{
+		TUniquePtr<FSpoutFrameSync> Stream = MakeUnique<FSpoutFrameSync>(MakeSpoutSdkFrameSyncBackend());
+		WaitForSpoutSdkFrameSyncBackendPrewarm();
+		TestEqual(TEXT("a drained pool stays empty: the drain stops the fill"), NumPooledSpoutSdkFrameSyncBackends(), 0);
+	}
+
+	DrainSpoutSdkFrameSyncBackendPool();
+	RestoreFrameSyncBackendPrewarm();
 	return true;
 }
 
@@ -227,6 +289,7 @@ bool FSpoutRestartPixels::RunTest(const FString&)
 	}
 
 	DrainSpoutSdkFrameSyncBackendPool();
+	RestoreFrameSyncBackendPrewarm();
 	return true;
 }
 #endif
