@@ -1444,6 +1444,10 @@ namespace
 								const bool bInstrumentViewport = SpoutInstrument::IsEnabled();
 								const uint64 TViewport0 = bInstrumentViewport ? SpoutInstrument::Now() : 0;
 							)
+							// The converted names run after the slot lock is released: their sends take the session lock,
+							// which ranks above the viewport's slot (SpoutLockRank.h). The copy they read stays alive through
+							// this reference, and the render thread keeps the GPU work in order.
+							FTextureRHIRef ConvertSource;
 							if (bCropToViewport)
 							{
 								// Game Viewport Only (or the level editor's viewport): copy the viewport's rectangle out
@@ -1464,7 +1468,7 @@ namespace
 											&ViewportSlotRefusedFor
 										);
 									}
-									SendConverted(Cropped);
+									ConvertSource = Cropped;
 								}
 							}
 							else
@@ -1485,13 +1489,13 @@ namespace
 								if (ConvertedSends.Num() > 0)
 								{
 									// A back buffer is not shader-readable: the pass reads a copy of the whole window.
-									const FTextureRHIRef Whole = CropBackBufferOnRenderThread(RHICmdList, BackBufferCopy,
+									ConvertSource = CropBackBufferOnRenderThread(RHICmdList, BackBufferCopy,
 										FIntRect(FIntPoint::ZeroValue, BackBufferCopy->GetSizeXY()));
-									if (Whole.IsValid())
-									{
-										SendConverted(Whole);
-									}
 								}
+							}
+							if (ConvertSource.IsValid())
+							{
+								SendConverted(ConvertSource);
 							}
 							SPOUT_INSTRUMENT(const uint64 TViewport1 = bInstrumentViewport ? SpoutInstrument::Now() : 0;)
 
