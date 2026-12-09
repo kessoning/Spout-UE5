@@ -112,6 +112,8 @@ namespace SpoutHostTest
 		constexpr int32 DefaultViewportGpuLoadCopies = 105;
 		/** The release scenario samples memory this long after its senders close, for one second. */
 		constexpr double ReleaseSettleSeconds = 3.0;
+		/** Every scenario does its work at this rate, and the engine is capped to it while a scenario runs. */
+		constexpr float WorkRateHz = 60.0f;
 
 		/** Dedicated GPU memory this process uses on Unreal's adapter, as DXGI reports it, or -1 when it cannot be read. */
 		int64 QueryLocalVideoMemoryBytes()
@@ -233,6 +235,14 @@ namespace SpoutHostTest
 		Instance->GpuLoadCopies = Instance->Scenario == EPerfScenario::ViewportWindow ? DefaultViewportGpuLoadCopies : 0;
 		FParse::Value(FCommandLine::Get(), TEXT("-SpoutPerfGpuLoadCopies="), Instance->GpuLoadCopies);
 		Instance->GpuLoadCopies = FMath::Clamp(Instance->GpuLoadCopies, 0, 2000);
+
+		// The engine runs at the harness's 60 Hz work rate. Uncapped, it ticks several times per work frame, and the
+		// sampled game, render and GPU times (the engine's figures for its last frame) mostly describe frames in which
+		// the plugin did nothing. The engine's wait for the cap is idle time, so it is not counted as game-thread time.
+		if (IConsoleVariable* MaxFps = IConsoleManager::Get().FindConsoleVariable(TEXT("t.MaxFPS")))
+		{
+			MaxFps->Set(WorkRateHz, ECVF_SetByCode);
+		}
 
 		Instance->StartTimeSeconds = FPlatformTime::Seconds();
 
@@ -761,11 +771,13 @@ namespace SpoutHostTest
 			StartTimeSeconds=FPlatformTime::Seconds();
 		}
 
+		// A quarter interval of tolerance: with the engine capped at the work rate, a tick that comes a little early
+		// relative to the schedule would otherwise skip a whole frame and record a doubled interval.
 		const double WorkNow=FPlatformTime::Seconds();
-		if (WorkNow<NextWorkSeconds) return true;
+		if (WorkNow<NextWorkSeconds-0.25/WorkRateHz) return true;
 		const float WorkDelta=LastWorkSeconds>0.0 ? static_cast<float>(WorkNow-LastWorkSeconds) : DeltaSeconds;
 		LastWorkSeconds=WorkNow;
-		NextWorkSeconds=FMath::Max(NextWorkSeconds+1.0/60.0,WorkNow);
+		NextWorkSeconds=FMath::Max(NextWorkSeconds+1.0/WorkRateHz,WorkNow);
 		++FrameIndex;
 		for (int32 Index = 0; bUsesReceiver && Index < StreamCount; ++Index)
 			PreviousReceiverSubmissions[Index] = USpoutBPFunctionLibrary::GetSpoutStreamStatus(SenderNames[Index], ESpoutType::Receiver).FramesSubmitted;
