@@ -432,7 +432,8 @@ window.RENDER_A = function () {
       "A sender is a live stream: no duration, no seeking, no audio. Play and Pause are the only controls; Pause keeps the current frame.",
       "Every engine frame the player takes the newest frame the sender has published, and the Media Texture follows the sender's size.",
       "While the sender is missing the Media Texture keeps its last frame and the player keeps looking; frames resume as soon as the sender runs again. The reason is logged once under <code>LogSpoutMedia</code>.",
-      "Media Players, Spout Receiver actors and receive nodes can show one sender together: they share one receiver, and the first one fixes its Color Space and Alpha. Give them all the same settings."
+      "Media Players, Spout Receiver actors and receive nodes can show one sender together: they share one receiver, and the first one fixes its Color Space and Alpha. Give them all the same settings.",
+      "<strong>Open Url</strong> with <code>spout://</code> and the sender name exactly as the sender spells it (for example <code>spout://TouchDesigner</code>) plays a sender without a Spout Media Source asset, with the default settings."
     ])}</div>
 
     <h3 class="block-title reveal">What the output publishes</h3>

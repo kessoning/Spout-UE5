@@ -11,7 +11,7 @@ manual and the documentation cannot say different things.
 - Engine target: Unreal Engine 5.3 - 5.9 (Win64)
 - Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutMedia (Runtime), SpoutPluginEditor (Editor)
 - Platform: Windows 64-bit, DirectX 12 RHI
-- Documentation date: 2026-12-04
+- Documentation date: 2026-12-09
 
 ---
 
@@ -137,8 +137,9 @@ Show Plugin Content in the Content Browser settings to see them under `SpoutPlug
 
 Projects saved with 1.x keep working: references to the old `/SpoutPlugin/Content` paths and the old names
 (`BP_SpoutSenderExample_`, `RT_SpoutSenderTest_`, `RT_SpoutReceiverTest`) are redirected to the new ones when the
-project loads. Resave the assets that use them to store the new paths. Text paths in C++ or config files, such as
-`/SpoutPlugin/Content/M_SpoutMaterial.M_SpoutMaterial`, are not rewritten and should be updated by hand.
+project loads. Resave the assets that use them to store the new paths. Object paths written as text in C++ or
+config files, such as `/SpoutPlugin/Content/RT_SpoutSenderTest_.RT_SpoutSenderTest_`, should be updated by hand,
+because the redirects do not cover the renamed assets there.
 
 ### Plugin structure
 

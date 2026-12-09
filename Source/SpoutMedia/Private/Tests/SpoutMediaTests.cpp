@@ -365,81 +365,103 @@ bool FSpoutMediaPlayerFrames::RunTest(const FString& Parameters)
 	return true;
 }
 
+namespace SpoutMediaTests
+{
+	/**
+	 * A Media Player shows a running sender through its Media Texture, opened either with a Spout Media Source or
+	 * with a spout:// URL (which uses the default settings).
+	 */
+	bool RunMediaTextureTest(FAutomationTestBase& Test, bool bOpenByUrl)
+	{
+		struct FState
+		{
+			FName Name;
+			TArray<FColor> Want;
+			TStrongObjectPtr<UTextureRenderTarget2D> Target;
+			TStrongObjectPtr<USpoutMediaSource> Source;
+			TStrongObjectPtr<UMediaPlayer> Player;
+			TStrongObjectPtr<UMediaTexture> Texture;
+			double Deadline = 0.0;
+			FString Problem;
+		};
+		TSharedRef<FState> State = MakeShared<FState>();
+		State->Name = UniqueName(bOpenByUrl ? TEXT("TextureUrl") : TEXT("Texture"));
+		State->Want = ExtremePattern();
+		State->Target.Reset(NewTarget(PF_B8G8R8A8));
+		Test.TestTrue(TEXT("The test frame is uploaded"), Fill(State->Target.Get(), State->Want));
+		if (!Test.TestTrue(TEXT("The sender starts"), Send(State->Name, State->Target.Get())))
+		{
+			USpoutBPFunctionLibrary::CloseSender(State->Name);
+			return false;
+		}
+
+		// The asset's defaults (Auto color space, async receive), as a user would first use it. A URL carries no
+		// options, so the player falls back to the same defaults.
+		State->Source.Reset(NewObject<USpoutMediaSource>(GetTransientPackage()));
+		State->Source->SenderName = State->Name;
+		State->Player.Reset(NewObject<UMediaPlayer>(GetTransientPackage()));
+		State->Player->PlayOnOpen = true;
+		State->Texture.Reset(NewObject<UMediaTexture>(GetTransientPackage()));
+		State->Texture->SetMediaPlayer(State->Player.Get());
+		State->Texture->UpdateResource();
+		// The URL is written out as the documentation describes it, not taken from the asset.
+		const FString Url = FString::Printf(TEXT("spout://%s"), *State->Name.ToString());
+		const bool bOpened = bOpenByUrl
+			? Test.TestTrue(TEXT("The Media Player opens the spout:// URL"), State->Player->OpenUrl(Url))
+			: Test.TestTrue(TEXT("The Media Player opens the Spout Media Source"), State->Player->OpenSource(State->Source.Get()));
+		if (!bOpened)
+		{
+			State->Texture->SetMediaPlayer(nullptr);
+			USpoutBPFunctionLibrary::CloseSender(State->Name);
+			FlushRenderingCommands();
+			return false;
+		}
+		State->Deadline = FPlatformTime::Seconds() + 20.0;
+
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([&Test, State]() -> bool
+		{
+			// The sender keeps publishing, as a running application does.
+			Send(State->Name, State->Target.Get());
+			bool bShown = false;
+			if (State->Player->IsPlaying())
+			{
+				TArray<FColor> Got;
+				FIntPoint GotSize;
+				ReadResource(State->Texture->GetResource(), Got, GotSize);
+				// The Media Texture may convert the frame to its own output, so only the color extremes are compared.
+				State->Problem = FirstMismatch(Got, GotSize, State->Want, 2, /*bCompareAlpha*/ false);
+				bShown = State->Problem.IsEmpty();
+			}
+			else
+			{
+				State->Problem = TEXT("the Media Player is not playing");
+			}
+			if (!bShown && FPlatformTime::Seconds() < State->Deadline)
+			{
+				return false;
+			}
+			Test.TestTrue(FString::Printf(TEXT("The Media Texture shows the sender's frame (%s)"), *State->Problem), bShown);
+			Test.TestTrue(TEXT("The Media Player uses the Spout player"), State->Player->GetPlayerName() == SpoutMedia::PlayerName);
+			State->Player->Close();
+			State->Texture->SetMediaPlayer(nullptr);
+			USpoutBPFunctionLibrary::CloseSender(State->Name);
+			FlushRenderingCommands();
+			return true;
+		}));
+		return true;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutMediaTextureShowsSender, "SpoutPlugin.Media.MediaTextureShowsSender", SPOUT_MEDIA_LATENT_FLAGS)
 bool FSpoutMediaTextureShowsSender::RunTest(const FString& Parameters)
 {
-	using namespace SpoutMediaTests;
+	return SpoutMediaTests::RunMediaTextureTest(*this, /*bOpenByUrl*/ false);
+}
 
-	struct FState
-	{
-		FName Name;
-		TArray<FColor> Want;
-		TStrongObjectPtr<UTextureRenderTarget2D> Target;
-		TStrongObjectPtr<USpoutMediaSource> Source;
-		TStrongObjectPtr<UMediaPlayer> Player;
-		TStrongObjectPtr<UMediaTexture> Texture;
-		double Deadline = 0.0;
-		FString Problem;
-	};
-	TSharedRef<FState> State = MakeShared<FState>();
-	State->Name = UniqueName(TEXT("Texture"));
-	State->Want = ExtremePattern();
-	State->Target.Reset(NewTarget(PF_B8G8R8A8));
-	TestTrue(TEXT("The test frame is uploaded"), Fill(State->Target.Get(), State->Want));
-	if (!TestTrue(TEXT("The sender starts"), Send(State->Name, State->Target.Get())))
-	{
-		USpoutBPFunctionLibrary::CloseSender(State->Name);
-		return false;
-	}
-
-	// The asset's defaults: Auto color space and async receive, as a user would first use it.
-	State->Source.Reset(NewObject<USpoutMediaSource>(GetTransientPackage()));
-	State->Source->SenderName = State->Name;
-	State->Player.Reset(NewObject<UMediaPlayer>(GetTransientPackage()));
-	State->Player->PlayOnOpen = true;
-	State->Texture.Reset(NewObject<UMediaTexture>(GetTransientPackage()));
-	State->Texture->SetMediaPlayer(State->Player.Get());
-	State->Texture->UpdateResource();
-	if (!TestTrue(TEXT("The Media Player opens the Spout Media Source"), State->Player->OpenSource(State->Source.Get())))
-	{
-		State->Texture->SetMediaPlayer(nullptr);
-		USpoutBPFunctionLibrary::CloseSender(State->Name);
-		FlushRenderingCommands();
-		return false;
-	}
-	State->Deadline = FPlatformTime::Seconds() + 20.0;
-
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]() -> bool
-	{
-		// The sender keeps publishing, as a running application does.
-		Send(State->Name, State->Target.Get());
-		bool bShown = false;
-		if (State->Player->IsPlaying())
-		{
-			TArray<FColor> Got;
-			FIntPoint GotSize;
-			ReadResource(State->Texture->GetResource(), Got, GotSize);
-			// The Media Texture may convert the frame to its own output, so only the color extremes are compared.
-			State->Problem = FirstMismatch(Got, GotSize, State->Want, 2, /*bCompareAlpha*/ false);
-			bShown = State->Problem.IsEmpty();
-		}
-		else
-		{
-			State->Problem = TEXT("the Media Player is not playing");
-		}
-		if (!bShown && FPlatformTime::Seconds() < State->Deadline)
-		{
-			return false;
-		}
-		TestTrue(FString::Printf(TEXT("The Media Texture shows the sender's frame (%s)"), *State->Problem), bShown);
-		TestTrue(TEXT("The Media Player uses the Spout player"), State->Player->GetPlayerName() == SpoutMedia::PlayerName);
-		State->Player->Close();
-		State->Texture->SetMediaPlayer(nullptr);
-		USpoutBPFunctionLibrary::CloseSender(State->Name);
-		FlushRenderingCommands();
-		return true;
-	}));
-	return true;
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutMediaTextureShowsSenderByUrl, "SpoutPlugin.Media.MediaTextureShowsSenderByUrl", SPOUT_MEDIA_LATENT_FLAGS)
+bool FSpoutMediaTextureShowsSenderByUrl::RunTest(const FString& Parameters)
+{
+	return SpoutMediaTests::RunMediaTextureTest(*this, /*bOpenByUrl*/ true);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutMediaOutputSettings, "SpoutPlugin.Media.OutputNameAndCaptureSettings", SPOUT_MEDIA_FLAGS)

@@ -48,9 +48,10 @@ Spout now also plugs into Unreal's own video tools. Make a "Spout Media Source",
 regular Media Player shows that stream like a video, on a Media Texture you can use in any material or widget. It goes
 the other way too: a "Spout Media Output" lets Unreal's Media Capture send a viewport or a render target out over Spout,
 with the same output settings as the senders. If you already work with Media Players and Media Capture, Spout now fits
-right in. If you just need a texture in a material, the receiver actor is still the lighter way to go. To make this
-work, turning on Spout now also turns on two plugins that come with Unreal (Media IO Framework and OpenColorIO), so
-don't be surprised to see them switched on.
+right in. You can even skip the asset: ask a Media Player to open spout:// followed by the sender's name, and it plays
+that stream with the usual settings. If you just need a texture in a material, the receiver actor is still the lighter
+way to go. To make this work, turning on Spout now also turns on two plugins that come with Unreal (Media IO
+Framework and OpenColorIO), so don't be surprised to see them switched on.
 
 I also cleaned out an old fallback mode from the very early days that nobody should need anymore, along with a pile of
 hidden test switches. If you never touched the console settings, nothing changes for you. An experiment I'd added

@@ -48,6 +48,13 @@ which Media Capture needs.
 - The Media Player's **Time Delay** has no effect: each frame is shown as soon as it arrives.
 - **Close** on the Media Player stops receiving.
 
+### Opening a sender by URL
+
+A Media Player can also play a sender without a Spout Media Source asset: call **Open Url** with `spout://`
+followed by the sender name exactly as the sender spells it, for example `spout://TouchDesigner`. The name is not
+percent-encoded. A player opened this way uses the default settings (Color Space Auto, Alpha Use, Async Receive
+on); use a Spout Media Source for anything else.
+
 ### Sharing a sender with other receivers
 
 Media Players, Spout Receiver actors and receive nodes can all show the same sender at once; they share one receiver

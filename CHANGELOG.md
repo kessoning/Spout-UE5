@@ -101,7 +101,7 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
     player's Media Texture. Sender Name, Color Space, Alpha and Async Receive work as on the receive nodes. The player
     takes the newest frame on every engine frame, supports Play and Pause, keeps the last frame while the sender is
     missing and resumes when it returns. It shares the receiver of a name with the receive nodes and the Spout
-    Receiver actor.
+    Receiver actor. A Media Player's Open Url also plays `spout://<sender name>` directly, with the default settings.
   - **Spout Media Output** (`USpoutMediaOutput`, `SpoutMediaOutput.h`) publishes what a Media Capture made from it
     captures (Capture Active Scene Viewport or Capture Texture Render Target 2D) as a sender, with the same output
     options as Spout Sender With Options (Alpha Auto for a new asset). The capture hands the plugin the texture
@@ -129,7 +129,7 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   (`Resources/Spout_16.svg` and `Resources/Spout_64.svg`, vector brushes like the editor's own class icons), in place of
   the plugin's icon with its black square. `Icon128.png` stays the plugin's icon in the Plugins window.
 - `build.ps1`'s archive audit and `Scripts/ReleaseSources.psd1` name the new shader file and the two icons.
-- **Documentation website** (`Docs/spout_web`) rewritten for 1.2.0; it described 1.0. New sections: the drag-and-drop
+- **Documentation website** (`Docs/spout_web`) rewritten for 2.0; it described 1.0. New sections: the drag-and-drop
   actors, output options, the camera sender, editor streams and Project Settings, and the actors and component
   reference; every Blueprint node, enum and `FSpoutSendOptions`; current limitations and troubleshooting. Its version
   and engine range come from `spout-data.js` only. Long signatures wrap in their boxes.
