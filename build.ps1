@@ -398,6 +398,41 @@ function Test-BuildToolContention
             $text -match 'DynamicCompilation\.CompileAssembly')
 }
 
+function Wait-OtherBuildToolExit
+{
+    <#
+    .SYNOPSIS
+        After a build lost to another UnrealBuildTool, waits until no UnrealBuildTool runs. Returns the seconds waited.
+
+    .DESCRIPTION
+        UBT allows one instance per engine installation through a named mutex. A build that passes -WaitMutex (an IDE
+        or another project's build script) queues behind the release's builds, but the UBT that RunUAT BuildPlugin
+        starts does not wait: it fails at once with "A conflicting instance of UnrealBuildTool is already running".
+        BuildPlugin starts several UBT invocations in a row, so a build queued on the same machine takes the mutex
+        between two of them, and retrying straight away fails again for as long as that build runs.
+
+        The mutex's name is a version-specific hash of UBT's own path, so it is not probed here. This runs only after
+        a failure that Test-BuildToolContention attributed to contention, when this script's UBT has already exited;
+        every UnrealBuildTool process still running then belongs to another build. It never kills anything, and on
+        timeout the retry is attempted anyway.
+    #>
+    param(
+        [int] $TimeoutSeconds = 3600,
+        [int] $PollSeconds = 10
+    )
+
+    $waited = 0
+    while ($waited -lt $TimeoutSeconds)
+    {
+        $others = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+            Where-Object { $_.Name -match '^(dotnet|UnrealBuildTool)\.exe$' -and $_.CommandLine -match 'UnrealBuildTool' })
+        if ($others.Count -eq 0) { break }
+        Start-Sleep -Seconds $PollSeconds
+        $waited += $PollSeconds
+    }
+    return $waited
+}
+
 function Get-GitInfo
 {
     param([string] $RepoRoot)
@@ -1143,10 +1178,12 @@ try
                 if ($uatExit -eq 0 -and -not $uatProcess.TimedOut -and -not $uatProcess.CleanupFailed) { break }
                 if ($uatProcess.TimedOut -or $uatProcess.CleanupFailed) { $uatExit = -1; break }
 
-                # Contention is retried; anything else fails the release on its first attempt.
-                if ($attempt -le 3 -and (Test-BuildToolContention $uatLog))
+                # Contention is retried once the other build has finished; anything else fails the release on its
+                # first attempt.
+                if ($attempt -le 10 -and (Test-BuildToolContention $uatLog))
                 {
-                    Write-Step "UE $version : shared UnrealBuildTool state was locked by another build; retrying"
+                    $otherWait = Wait-OtherBuildToolExit
+                    Write-Step "UE $version : shared UnrealBuildTool state was locked by another build; retrying after waiting ${otherWait}s for it"
                     continue
                 }
 
