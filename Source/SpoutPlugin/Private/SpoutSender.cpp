@@ -1444,9 +1444,10 @@ namespace
 								const bool bInstrumentViewport = SpoutInstrument::IsEnabled();
 								const uint64 TViewport0 = bInstrumentViewport ? SpoutInstrument::Now() : 0;
 							)
-							// The converted names run after the slot lock is released: their sends take the session lock,
-							// which ranks above the viewport's slot (SpoutLockRank.h). The copy they read stays alive through
-							// this reference, and the render thread keeps the GPU work in order.
+							// The plain send holds the viewport's slot lock throughout, and checks each name with the session
+							// inside it (the slot ranks first, SpoutLockRank.h). The converted names use their own slots, so
+							// they run after that lock is released. The copy they read stays alive through this reference,
+							// and the render thread keeps the GPU work in order.
 							FTextureRHIRef ConvertSource;
 							if (bCropToViewport)
 							{

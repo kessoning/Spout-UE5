@@ -32,6 +32,37 @@ bool FSpoutLockRankInOrder::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLockRankViewportSend, "SpoutPlugin.LockOrder.ViewportSendChainIsInOrder", SPOUT_LOCKRANK_FLAGS)
+bool FSpoutLockRankViewportSend::RunTest(const FString&)
+{
+	// The viewport's plain send: its slot lock is held while each name is checked with the session and the stream's
+	// registry entry, resource and the native context are used.
+	FSpoutMutex Slot(ESpoutLockRank::ViewportSlot);
+	FSpoutMutex Session(ESpoutLockRank::Session);
+	FSpoutMutex Registry(ESpoutLockRank::Registry);
+	FSpoutMutex Resource(ESpoutLockRank::Resource);
+	FSpoutMutex Context(ESpoutLockRank::NativeContext);
+
+	SpoutLockRank::FScopedCapture Capture;
+	{
+		FSpoutScopeLock A(&Slot);
+		{
+			FSpoutScopeLock B(&Session);
+		}
+		FSpoutScopeLock C(&Registry);
+		FSpoutScopeLock D(&Resource);
+		FSpoutScopeLock E(&Context);
+	}
+	TestEqual(TEXT("the session and the stream locks taken under the viewport's slot are not a violation"), Capture.Num(), 0);
+
+	{
+		FSpoutScopeLock A(&Session);
+		FSpoutScopeLock B(&Slot);
+	}
+	TestEqual(TEXT("the viewport's slot taken under the session is caught"), Capture.Num(), 1);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutLockRankInversion, "SpoutPlugin.LockOrder.AnInversionIsCaught", SPOUT_LOCKRANK_FLAGS)
 bool FSpoutLockRankInversion::RunTest(const FString&)
 {

@@ -33,14 +33,18 @@
  */
 enum class ESpoutLockRank : uint8
 {
+	/**
+	 * The viewport sender's shared-slot send (SpoutSender.cpp). Held across the whole send of the viewport's image, which
+	 * checks each name with the session and takes the registry and resource locks, so it ranks before the session. It is
+	 * only ever taken with no other lock held.
+	 */
+	ViewportSlot,
 	/** FSpoutSession::Mutex. Sender installation runs under it and takes the registry and resource locks. */
 	Session,
 	/** FSpoutPendingSenders::Mutex: the names whose sender installation is queued. */
 	PendingSenders,
 	/** The viewport sender's window state (SpoutSender.cpp). */
 	ViewportWindow,
-	/** The viewport sender's shared-slot send (SpoutSender.cpp). */
-	ViewportSlot,
 	/** FSpoutStreamRegistry::Mutex: the map of streams. Entries are destroyed after it is released. */
 	Registry,
 	/** FSpoutStreamEntry::ResourceMutex: one stream's shared texture, handle, registration and slots. */
