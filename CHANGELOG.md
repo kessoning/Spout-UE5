@@ -14,7 +14,7 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
 - If a project or a configuration file sets one of the console variables listed under Removed, delete the line: the
   engine reports an unknown variable and ignores it, and the plugin behaves as with each one's 1.x default.
 - C++ code that names `ESpoutReceiveMode::AsyncBeta` must use `ESpoutReceiveMode::Async`. Blueprints and saved
-  values need nothing: a core redirect (`Config/BaseSpoutPlugin.ini`) loads the old value as the new one.
+  values need nothing: a core redirect (`Config/DefaultSpoutPlugin.ini`) loads the old value as the new one.
 - Calls to the deprecated functions listed under Deprecated still compile and work, with a deprecation warning that
   names the replacement.
 - A Blueprint class derived from the Spout function library (`USpoutBPFunctionLibrary`) must be reparented to
@@ -115,7 +115,7 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   actor's screen) and `T_SpoutDisplayDefault`; `/SpoutPlugin/Examples` holds `BP_SpoutSenderExample`,
   `BP_SpoutReceiverExample`, `RT_SpoutSenderExample` and `RT_SpoutReceiverExample`. The trailing underscores and the
   `Test` render target names are gone. `+PackageRedirects`, `+ObjectRedirects` and a `+ClassRedirects` in
-  `Config/BaseSpoutPlugin.ini` map the 1.x paths and names, including the generated class of the sender example, which
+  `Config/DefaultSpoutPlugin.ini` map the 1.x paths and names, including the generated class of the sender example, which
   child Blueprints and placed actors reference.
 - **New Spout Sender actors use Alpha Auto** (`PostActorCreated`, now in every build, when Alpha is still the class
   default Unchanged): opaque for viewport and camera sources, unchanged for render targets. An Alpha set by a Blueprint
@@ -141,9 +141,11 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
   application's sender. A camera component keeps its stream when the editor registers it again (property edits); it
   closes it when destroyed.
 - **`ESpoutReceiveMode::AsyncBeta` is now `ESpoutReceiveMode::Async`**, the name the editor already showed (Async
-  Receive). `+EnumRedirects` in the new `Config/BaseSpoutPlugin.ini` map saved `AsyncBeta` values in assets, levels and
-  Blueprint pins to `Async`. The file is listed in `Config/FilterPlugin.ini` so every archive ships it, and
-  `build.ps1`'s archive audit and `Scripts/Validate-Documentation.ps1` check that it does.
+  Receive). `+EnumRedirects` in the new `Config/DefaultSpoutPlugin.ini` map saved `AsyncBeta` values in assets, levels
+  and Blueprint pins to `Async`. The file uses the `Default` prefix, which every supported engine reads and UE 5.8 and
+  later expect (they report a `Base` plugin configuration file as deprecated at every editor start). The file is listed
+  in `Config/FilterPlugin.ini` so every archive ships it, and `build.ps1`'s archive audit and
+  `Scripts/Validate-Documentation.ps1` check that it does.
 - **Async Receive takes 10-bit and 16-bit float senders** (RGB10A2, RGBA16F and their typeless variants), such as
   another Unreal's viewport stream, instead of receiving them synchronously. A 10-bit session with Color Space sRGB is
   decoded from the worker's slot in place of its copy. A refusal for the sender's format is now limited to formats no

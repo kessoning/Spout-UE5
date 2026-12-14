@@ -234,8 +234,8 @@ foreach ($entry in @('/LICENSE', '/THIRD_PARTY_NOTICES.md', '/README.md'))
 }
 
 # BuildPlugin leaves Config/ out of archives unless it is listed; the redirects keep 1.x assets and saved values loading.
-Add-Check -Name 'packaging.filterShipsRedirects' -Passed ($filterText -match [regex]::Escape('/Config/BaseSpoutPlugin.ini')) `
-    -Detail 'Config/FilterPlugin.ini ships Config/BaseSpoutPlugin.ini (core redirects) into every archive' -Expected '/Config/BaseSpoutPlugin.ini'
+Add-Check -Name 'packaging.filterShipsRedirects' -Passed ($filterText -match [regex]::Escape('/Config/DefaultSpoutPlugin.ini')) `
+    -Detail 'Config/FilterPlugin.ini ships Config/DefaultSpoutPlugin.ini (core redirects) into every archive' -Expected '/Config/DefaultSpoutPlugin.ini'
 
 # The Spout SDK lives under Source/ThirdParty (Fab technical requirement 4.3.7.3.d) and ships with Source/ by default.
 Add-Check -Name 'licensing.sdkInsideSource' -Passed (Test-Path -LiteralPath (Join-Path $RepoRoot 'Source\ThirdParty\Spout\lib\amd64\Spout.dll') -PathType Leaf) `

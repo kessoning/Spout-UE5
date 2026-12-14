@@ -106,7 +106,7 @@ enum class ESpoutReceiveMode : uint8
 	/**
 	 * Async Receive, the default: a worker thread takes the sender's texture and waits for the copy, and the
 	 * render thread only queues a copy of the newest completed image. Named AsyncBeta before 2.0; a core redirect
-	 * (Config/BaseSpoutPlugin.ini) maps values saved under that name.
+	 * (Config/DefaultSpoutPlugin.ini) maps values saved under that name.
 	 */
 	Async       UMETA(DisplayName = "Async Receive")
 };

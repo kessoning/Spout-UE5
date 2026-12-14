@@ -31,7 +31,7 @@
         @{ Path = 'Source/...';                  Category = 'source';     Note = 'The runtime, editor and shader modules, and the Spout SDK under Source/ThirdParty. The automation tests compile only with the SpoutTests.enable marker.' }
         @{ Path = 'Shaders/...';                 Category = 'source';     Note = 'Global shader source of the SpoutPluginShaders module (the 10-bit sRGB decode, the send conversion and the receive alpha passes); compiled by the editor and cooked into packaged games.' }
         @{ Path = 'Config/FilterPlugin.ini';     Category = 'packaging';  Note = 'Tells BuildPlugin to ship the documentation and the licensing files.' }
-        @{ Path = 'Config/BaseSpoutPlugin.ini';  Category = 'packaging';  Note = 'Core redirects that keep assets saved with earlier versions loading after renames.' }
+        @{ Path = 'Config/DefaultSpoutPlugin.ini';  Category = 'packaging';  Note = 'Core redirects that keep assets saved with earlier versions loading after renames.' }
         @{ Path = 'Content/...';                 Category = 'content';    Note = 'Example Blueprints and assets.' }
         @{ Path = 'Resources/...';               Category = 'content';    Note = 'Plugin icon, required by the descriptor, and the editor''s flat class icons (Spout_16.svg, Spout_64.svg).' }
         @{ Path = 'LICENSE';                     Category = 'licensing';  Note = 'AUD-011. build.ps1 fails the release when this is absent from the repo or any ZIP.' }

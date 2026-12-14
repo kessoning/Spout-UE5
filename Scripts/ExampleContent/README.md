@@ -22,7 +22,7 @@ Commandlet `-run=SpoutExampleAsset -Mode=<mode> -Out=<report.json>`:
 
 The automation test `SpoutPlugin.Examples.ShippedAssetsLoadAndCompile` checks the result on every engine,
 `SpoutPlugin.Examples.ExamplesConnectWithTheirDefaults` runs both examples against each other, and
-`SpoutPlugin.Examples.OldContentPathsRedirect` checks that the 1.x paths in `Config/BaseSpoutPlugin.ini` still resolve.
+`SpoutPlugin.Examples.OldContentPathsRedirect` checks that the 1.x paths in `Config/DefaultSpoutPlugin.ini` still resolve.
 
 **Thumbnails.** A commandlet cannot render thumbnails, so a package it saves loses its Content Browser thumbnail. After
 saving, open the host project in the full editor and run `RefreshExampleThumbnails.py` (see the script for the command
