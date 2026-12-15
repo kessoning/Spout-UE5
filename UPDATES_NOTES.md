@@ -84,7 +84,14 @@ everything up to 2.0: the drag-and-drop actors, the camera sender, the new outpu
 the level, and an up-to-date troubleshooting list.
 
 I tested all of this on my laptop with Unreal 5.6 to 5.9 first, and now that I have 5.3, 5.4 and 5.5 installed again,
-on those too. So it works on every version from 5.3 to 5.9, same as before.
+on those too. Then, before calling it a release candidate, I ran my full set of release checks on every version from
+5.3 to 5.9: building it, installing it the way Fab does, opening real test projects, packaging games and running
+them, and opening a project saved with 1.1.0 to make sure upgrading doesn't break anything. Those checks caught a
+couple of things I'd missed, and they're fixed now. So it works on every version from 5.3 to 5.9, same as before.
+
+One heads-up if you build C++ projects on Unreal 5.3 or 5.4: recent versions of Visual Studio can't compile those
+two engine versions at all, with or without Spout. The fix is to install a slightly older compiler next to it, and
+the troubleshooting page now walks you through it step by step. Unreal 5.5 and later are fine.
 
 ---
 
