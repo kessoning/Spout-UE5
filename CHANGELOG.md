@@ -215,22 +215,34 @@ naming its replacement.
   frame-count object kept the setting read when that object was first made, until Unreal restarted.
 
 ### Checks
-- Automation suite, 214 tests (203 plus 11 new): 212 of 212 on UE 5.6, 5.7, 5.8 and 5.9 before the editor icons
-  (and the two tests that came with them, the icons and a receiver changing Alpha while it receives); 214 of 214 on
-  UE 5.8 with them.
-- BuildPlugin of the shipped files on UE 5.6-5.9, unity and with `-StrictIncludes` (no unity, no PCH): no plugin
-  warning. With the editor icons, UE 5.8 again (both ways): no plugin warning.
+Release gate of the candidate, with criteria written before the first run (RTX 5080 laptop, Windows 11, Direct3D 12;
+each engine built with the compiler Fab's build farm uses for it: MSVC 14.34 for UE 5.3, 14.38 for UE 5.4 to 5.6 and
+14.44 for UE 5.7 to 5.9):
+- Automation suite, 219 tests: 219 of 219 on UE 5.3, 5.4, 5.5, 5.6, 5.7, 5.8 and 5.9.
+- Release archives (BuildPlugin) on UE 5.3 to 5.9 with no warning or error; the archive audit found every expected
+  file and no other, and each archive's build ID matches its engine.
+- Fab edition: the source package builds with BuildPlugin and in a host project (editor, game Development and
+  Shipping) on UE 5.3 to 5.9, with the Windows SDK headers Fab uses, with MSVC 14.50 on UE 5.8 and 5.9, and with
+  strict includes (no unity, no PCH) on UE 5.3 and 5.9. Installed in the engine as Fab's launcher installs it, it
+  works in a Blueprint-only project on UE 5.3 to 5.9 and in a C++ project on UE 5.3 and 5.9 (editor, Play, packaged
+  Development and Shipping games), also from a read-only folder of another name. Every asset of the plugin loads and
+  compiles with no warning, with the engine's default plugins and with a minimal set.
+- Project tests with the ZIP and with the Fab package on UE 5.3 to 5.9: build, open, receive from a native Spout
+  sender, send to a native Spout receiver, package Development and Shipping, and run the packaged games.
+- The prebuilt binaries load and stream without being rebuilt on UE 5.3 to 5.9.
+- Upgrade from 1.1.0 on UE 5.3 and 5.9: a project saved with 1.1.0 builds, opens and plays with 2.0 after only the
+  plugin folder is swapped. Its saved actors load as their classes, its Blueprint receivers and a C++ caller stream
+  as before, and none of its files change.
+- Streams of the Spout Sender and Receiver actors run in the editor without Play on UE 5.3 and 5.9.
 - `Spout.Test.Viewport` (the exact viewport check, with a resize) and `Spout.Test.ViewportOptions` passed on UE 5.8:
   the flipped 8-bit opaque stream equals the plain one within 8-bit rounding, the 50% stream has half the size, and
   the whole window as 16-bit float is within 0.00048 of the exact decode, alpha inverted.
-- The pass's GPU time (`Spout.Test.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to 41 µs at 4K
-  into 8-bit, against 11 and 36 µs for a plain copy.
-- UE 5.3, 5.4 and 5.5 (installed later): 214 of 214 on each, built with the compilers Fab's build farm uses for them
-  (MSVC 14.34 for UE 5.3, 14.38 for UE 5.4 and 5.5); no plugin warning. UE 5.3 and 5.4 do not compile with MSVC 14.40
-  or later (an engine header), whatever the plugin. Three test-only fixes came from these runs: the frame-rate cap test
-  used an optional log expectation that only UE 5.6 and later accept, and a 32-bit float render target, which UE 5.3
-  asserts on (now G16); and two test files' helpers of the same name were ambiguous in a UE 5.3 unity build.
-- Not checked yet: the release gate (archives, project tests, Fab edition).
+- The output options pass's GPU time (`Spout.Test.ConvertTiming`, RTX 5080 laptop, medians): 12 µs at 1080p and 40 to
+  41 µs at 4K into 8-bit, against 11 and 36 µs for a plain copy.
+- C++ builds on UE 5.3 and 5.4 need MSVC 14.38 or older (see Changed); checked with MSVC 14.44, which stops in the
+  engine's own header on UE 5.3 and 5.4 and compiles on UE 5.5.
+- Not checked: other GPUs than NVIDIA, other Spout applications than Spout's own demo programs and test tools, and
+  installing through the Fab launcher itself (the engine install above copies what the launcher installs).
 
 ## 1.1.0 - 2026-11-29
 
