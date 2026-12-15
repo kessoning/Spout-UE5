@@ -9,6 +9,24 @@ Work top to bottom within each section. The plugin logs to the `LogSpoutPlugin` 
   example by Fab), not both.
 - Confirm you are on a supported engine (5.3 to 5.9) and have Visual Studio 2022 with the C++
   toolchain and a matching Windows SDK.
+- **UE 5.3 or 5.4, error C4668 on `'__has_feature'` in `ConcurrentLinearAllocator.h`** (often with
+  C4067 on the same line): the engine's own header does not compile with MSVC 14.40 or later
+  (Visual Studio 2022 17.10 and newer), with or without this plugin. UE 5.5 and later are not
+  affected. Install the older toolset from the Visual Studio Installer (*Individual components*,
+  *MSVC v143 - VS 2022 C++ x64/x86 build tools (v14.38-17.8)*), then select it in
+  `%APPDATA%\Unreal Engine\UnrealBuildTool\BuildConfiguration.xml`:
+
+  ```xml
+  <?xml version="1.0" encoding="utf-8" ?>
+  <Configuration xmlns="https://www.unrealengine.com/BuildConfiguration">
+    <WindowsPlatform>
+      <CompilerVersion>14.38.33130</CompilerVersion>
+    </WindowsPlatform>
+  </Configuration>
+  ```
+
+  Use the exact version folder you have under `VC\Tools\MSVC`. The release builds use MSVC 14.34
+  for UE 5.3 and 14.38 for UE 5.4.
 - Regenerate Visual Studio project files, then rebuild.
 - After an engine upgrade, clean first: delete `Project/Binaries`, `Project/Intermediate`,
   `Plugins/SpoutPlugin/Binaries`, and `Plugins/SpoutPlugin/Intermediate`, then regenerate and

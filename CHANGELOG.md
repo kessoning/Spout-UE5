@@ -136,6 +136,10 @@ placed Spout Sender actors (below). Supported engines: UE 5.3 to 5.9, Windows 64
 - `Docs/PACKAGING_AND_DISTRIBUTION.md` lists every folder and file a release archive ships (Docs, Shaders and the
   licence files were missing); `Docs/RECEIVER.md` says that alpha does not show on the Spout Receiver actor's opaque
   screen.
+- `Docs/TROUBLESHOOTING.md`, the installation guide, the manual and the README say that a C++ build on UE 5.3 or 5.4
+  needs MSVC 14.38 or older, and how to select it: with MSVC 14.40 and later the engine's own
+  `ConcurrentLinearAllocator.h` stops at warning C4668 on `__has_feature` (checked with MSVC 14.44: UE 5.3 and 5.4
+  stop there, UE 5.5 compiles).
 - Sender names released by this game's actors or camera components are remembered for 2 s, so a component remade by a
   Blueprint's construction script does not mistake its predecessor's name, still unregistering, for another
   application's sender. A camera component keeps its stream when the editor registers it again (property edits); it

@@ -77,8 +77,9 @@ It applies no gamma or colour change when sending, unless an output option asks 
 - The engine's Media IO Framework plugin, which Unreal enables together with this plugin (it also enables
   OpenColorIO). It provides the Media Capture behind the Spout Media Output. Both ship with the engine.
 - For building from source and for packaging a game: Visual Studio 2022 with the C++ workload, its MSVC toolchain and
-  a Windows SDK supported by your engine version. Opening a project with the prebuilt plugin in a matching editor
-  needs no compiler.
+  a Windows SDK supported by your engine version. On UE 5.3 and 5.4 the toolchain must be MSVC 14.38 or older (the
+  engine's own headers do not compile with 14.40 and later; see Troubleshooting). Opening a project with the prebuilt
+  plugin in a matching editor needs no compiler.
 
 The Installation chapter has the details, including the packaging requirement for Blueprint-only projects.
 

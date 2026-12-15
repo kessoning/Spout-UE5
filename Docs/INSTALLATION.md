@@ -9,7 +9,9 @@ Three tasks have different requirements:
   that matches your exact engine version. No compiler is needed to open a Blueprint-only project
   with the prebuilt plugin in a matching editor.
 - **Building or modifying the source** needs Visual Studio 2022 with the *Game development with
-  C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version.
+  C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version. On UE 5.3
+  and 5.4 that toolchain must be MSVC 14.38 or older: the engine's own headers do not compile with
+  14.40 and later (see Troubleshooting, "Plugin does not compile").
 - **Packaging a game that uses the plugin** is supported with the same Visual Studio setup. See
   [Packaging a game](#packaging-a-game).
 
