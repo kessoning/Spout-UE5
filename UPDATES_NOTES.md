@@ -89,6 +89,12 @@ on those too. Then, before calling it a release candidate, I ran my full set of 
 them, and opening a project saved with 1.1.0 to make sure upgrading doesn't break anything. Those checks caught a
 couple of things I'd missed, and they're fixed now. So it works on every version from 5.3 to 5.9, same as before.
 
+I also timed 2.0 against 1.1.0, side by side, on the same laptop. Nothing got slower, the picture arrives just as
+quickly, and memory use is the same. I left two long runs going for half an hour each, one with four streams at
+once and one that keeps closing and reopening a stream every two seconds, and both stayed smooth with steady memory
+the whole time. One test looked a tiny bit slower at first, so I ran it eight more times, and 2.0 actually came out
+slightly ahead.
+
 One heads-up if you build C++ projects on Unreal 5.3 or 5.4: recent versions of Visual Studio can't compile those
 two engine versions at all, with or without Spout. The fix is to install a slightly older compiler next to it, and
 the troubleshooting page now walks you through it step by step. Unreal 5.5 and later are fine.

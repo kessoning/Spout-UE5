@@ -214,6 +214,33 @@ naming its replacement.
   project settings) now applies to every stream opened afterwards. Since 1.0.0 a stream that reused a closed stream's
   frame-count object kept the setting read when that object was first made, until Unreal restarted.
 
+### Performance
+Measured against 1.1.0 on one laptop (NVIDIA GeForce RTX 5080 Laptop GPU, Windows 11), each version in its own
+packaged UE 5.8 Development test game with its own measurement scripts. The 20 scenarios ran on 1.1.0, 2.0, 2.0 and
+1.1.0 in turn, 60 seconds each after a 5-second warm-up, every frame observed and nothing else using the GPU. The
+limits were fixed before the runs.
+- **Delivery:** every scenario met its delivery gate on both versions, except `startupshutdown` (a stream closed and
+  reopened twice a second), which fails its gate by contract at the default retention budget on both (about 37%
+  delivered).
+- **Frame time and the game, render and GPU threads:** no scenario is slower on 2.0.
+  - The limit is twice the spread between a version's two runs, at least 0.05 ms for the mean frame time, 0.5 ms for
+    the 99th percentile and 0.1 ms for each thread. The plugin-free control showed no drift between the runs.
+  - One measure went over its limit: the 4K sender's render thread, 0.22 ms slower against a limit of 0.22 ms.
+    Measured again eight times, alternating the versions, it was 1.37 ms on 2.0 against 1.45 ms on 1.1.0, and the
+    game thread and the 99th percentile were also lower on 2.0.
+- **Delivery latency (not gated):** within 0.5 ms of 1.1.0 in every scenario.
+- **Dedicated GPU memory of the test game (not gated):** within 7 MB of 1.1.0 in every steady scenario. With a
+  stream closed and reopened or resized over and over, Windows' per-process GPU memory counter keeps climbing on
+  both versions while the memory the GPU actually uses does not, so those two are not compared.
+- **30 minutes, four 1080p streams sent and received at once:** 432,000 of 432,004 frames delivered, none corrupt;
+  mean frame time 16.667 ms, 99th percentile 18.02 ms; dedicated GPU memory 1004.2 MB (median) in the first five
+  minutes and 1004.5 MB in the last five.
+- **30 minutes, a 1080p sender and receiver closed and reopened every two seconds (902 times):** 98.3% of the frames
+  delivered, which meets the scenario's gate, none corrupt. GPU memory in use rises and falls as garbage collection
+  frees the closed streams, with a median of 1834 MB in both the first and the last five minutes; the game's working
+  set grew 9 MB.
+- These numbers come from one machine; other GPUs were not measured.
+
 ### Checks
 Release gate of the candidate, with criteria written before the first run (RTX 5080 laptop, Windows 11, Direct3D 12;
 each engine built with the compiler Fab's build farm uses for it: MSVC 14.34 for UE 5.3, 14.38 for UE 5.4 to 5.6 and
