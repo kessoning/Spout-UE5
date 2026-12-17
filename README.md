@@ -143,7 +143,7 @@ A precompiled ZIP only works with the engine version it was built for. Download 
 - Windows 64-bit, Unreal Engine 5.3 to 5.9, and the **DirectX 12** RHI. The plugin does not start on any other RHI and logs `SpoutPlugin requires DX12 RHI; interop disabled for this session.`
 - Both applications sharing a stream must run on the same GPU.
 - The engine's **Media IO Framework** plugin (it also enables OpenColorIO). Unreal enables it together with Spout; both ship with the engine.
-- To build from source or package a game: Visual Studio 2022 with the *Game development with C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version. On UE 5.3 and 5.4 use MSVC 14.38 or older: the engine's own headers do not compile with 14.40 and later (see [Troubleshooting](Docs/TROUBLESHOOTING.md#plugin-does-not-compile)). Opening a project with the precompiled plugin in a matching editor needs no compiler.
+- To build from source or package a game: Visual Studio 2022 with the *Game development with C++* workload, its MSVC toolchain and a Windows SDK supported by your engine version. On UE 5.3 and 5.4 use MSVC 14.38 or older: the engine's own headers do not compile with 14.40 and later (see [Troubleshooting](https://github.com/kessoning/Spout-UE5/blob/main/Docs/TROUBLESHOOTING.md#plugin-does-not-compile)). Opening a project with the precompiled plugin in a matching editor needs no compiler.
 
 ### Precompiled ZIP
 
