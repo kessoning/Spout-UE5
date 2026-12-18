@@ -1897,8 +1897,8 @@ function Test-SpoutReleaseSourceFiltering
         @{ Pattern = '**/.claude/settings.local.json'; Path = 'Docs/spout_web/CLAUDE.md';                     Expect = $false }
         @{ Pattern = 'Artifacts/...';                  Path = 'Artifacts/Validation/run/report.json';             Expect = $true }
         @{ Pattern = 'Artifacts/...';                  Path = 'ArtifactsExtra/report.json';                   Expect = $false }
-        @{ Pattern = 'TRACK_A_*.md';                   Path = 'TRACK_A_DEVIATIONS.md';                        Expect = $true }
-        @{ Pattern = 'TRACK_A_*.md';                   Path = 'Docs/TRACK_A_DEVIATIONS.md';                   Expect = $false }
+        @{ Pattern = 'NOTES_*.md';                     Path = 'NOTES_DRAFT.md';                               Expect = $true }
+        @{ Pattern = 'NOTES_*.md';                     Path = 'Docs/NOTES_DRAFT.md';                          Expect = $false }
         @{ Pattern = 'CLAUDE.md';                      Path = 'Docs/spout_web/CLAUDE.md';                     Expect = $false }
     )
     foreach ($case in $matcherCases)

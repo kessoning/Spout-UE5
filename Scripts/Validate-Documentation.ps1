@@ -222,9 +222,9 @@ $filterPath = Join-Path $RepoRoot 'Config\FilterPlugin.ini'
 $filterText = Get-TextOrEmpty $filterPath
 
 Add-Check -Name 'licensing.licenseExists' -Passed (Test-Path -LiteralPath $licensePath -PathType Leaf) `
-    -Detail 'a root LICENSE exists (AUD-011)'
+    -Detail 'a root LICENSE exists'
 Add-Check -Name 'licensing.noticesExist' -Passed (Test-Path -LiteralPath $noticePath -PathType Leaf) `
-    -Detail 'THIRD_PARTY_NOTICES.md exists (AUD-011)'
+    -Detail 'THIRD_PARTY_NOTICES.md exists'
 
 foreach ($entry in @('/LICENSE', '/THIRD_PARTY_NOTICES.md', '/README.md'))
 {
@@ -379,16 +379,16 @@ foreach ($file in $websiteFiles)
 $correctionRecords = @('CHANGELOG.md', 'UPDATES_NOTES.md', 'Docs/CHANGELOG.md')
 
 $forbiddenClaims = @(
-    @{ Name = 'StreamPersistence'; Pattern = '(?i)Nothing keeps the stream alive|stream is not kept alive between calls|costs nothing on the frames'; Finding = 'AUD-024'; Detail = 'registration persists and idle calls still have a cost' }
-    @{ Name = 'DescriptorBetaMetadata'; Pattern = '(?i)Marked beta|VERSION\+"  \(beta\)"'; Finding = 'AUD-024'; Detail = 'descriptor beta metadata must match current implementation' }
-    @{ Name = 'ddcompiler';           Pattern = 'd3dcompiler';                                    Finding = 'AUD-012'; Detail = 'the d3dcompiler dependency was removed from SpoutPlugin.Build.cs' }
-    @{ Name = 'EnsureGammaResources'; Pattern = 'EnsureGammaResources';                           Finding = 'AUD-012'; Detail = 'the sender gamma pipeline was removed' }
-    @{ Name = 'SanitizeGamma';        Pattern = 'SanitizeGamma';                                  Finding = 'AUD-012'; Detail = 'the sender gamma pipeline was removed' }
-    @{ Name = 'gammapipeline';        Pattern = 'gamma pipeline';                                 Finding = 'AUD-012'; Detail = 'the reserved sender gamma pipeline no longer exists' }
-    @{ Name = 'RuntimeDependenciesautomaticallyBuildPlugin'; Pattern = 'RuntimeDependencies[^.]{0,80}automatically[^.]{0,80}BuildPlugin'; Finding = 'AUD-012'; Detail = 'raw BuildPlugin output does NOT receive Spout.dll from RuntimeDependencies; build.ps1 stages it explicitly' }
-    @{ Name = 'Intermediateisarestripped'; Pattern = 'Intermediate[^.]{0,40}(is |are )?stripped'; Finding = 'AUD-012'; Detail = 'release archives deliberately KEEP Intermediate/Build for no-compiler packaging' }
-    @{ Name = 'bgraFallback';         Pattern = 'fall(s|ing)? back to (BGRA8|B8G8R8A8)';          Finding = 'SPUE-002'; Detail = 'unsupported formats are refused with a logged warning, never converted to BGRA8' }
-    @{ Name = 'setMaxSendersEcho';    Pattern = 'Returns the value passed in';                    Finding = 'SPUE-003'; Detail = 'SetMaxSenders returns the limit actually in effect (0 on failure), not an echo of the request' }
+    @{ Name = 'StreamPersistence'; Pattern = '(?i)Nothing keeps the stream alive|stream is not kept alive between calls|costs nothing on the frames'; Detail = 'registration persists and idle calls still have a cost' }
+    @{ Name = 'DescriptorBetaMetadata'; Pattern = '(?i)Marked beta|VERSION\+"  \(beta\)"'; Detail = 'descriptor beta metadata must match current implementation' }
+    @{ Name = 'ddcompiler';           Pattern = 'd3dcompiler'; Detail = 'the d3dcompiler dependency was removed from SpoutPlugin.Build.cs' }
+    @{ Name = 'EnsureGammaResources'; Pattern = 'EnsureGammaResources'; Detail = 'the sender gamma pipeline was removed' }
+    @{ Name = 'SanitizeGamma';        Pattern = 'SanitizeGamma'; Detail = 'the sender gamma pipeline was removed' }
+    @{ Name = 'gammapipeline';        Pattern = 'gamma pipeline'; Detail = 'the reserved sender gamma pipeline no longer exists' }
+    @{ Name = 'RuntimeDependenciesautomaticallyBuildPlugin'; Pattern = 'RuntimeDependencies[^.]{0,80}automatically[^.]{0,80}BuildPlugin'; Detail = 'raw BuildPlugin output does NOT receive Spout.dll from RuntimeDependencies; build.ps1 stages it explicitly' }
+    @{ Name = 'Intermediateisarestripped'; Pattern = 'Intermediate[^.]{0,40}(is |are )?stripped'; Detail = 'release archives deliberately KEEP Intermediate/Build for no-compiler packaging' }
+    @{ Name = 'bgraFallback';         Pattern = 'fall(s|ing)? back to (BGRA8|B8G8R8A8)'; Detail = 'unsupported formats are refused with a logged warning, never converted to BGRA8' }
+    @{ Name = 'setMaxSendersEcho';    Pattern = 'Returns the value passed in'; Detail = 'SetMaxSenders returns the limit actually in effect (0 on failure), not an echo of the request' }
 )
 
 foreach ($claim in $forbiddenClaims)
@@ -406,7 +406,7 @@ foreach ($claim in $forbiddenClaims)
     }
 
     Add-Check -Name "staleClaim.$($claim.Name)" -Passed ($offenders.Count -eq 0) `
-        -Detail "$($claim.Finding): $($claim.Detail)$(if ($offenders.Count -gt 0) { " - found in: $($offenders -join ', ')" })"
+        -Detail "$($claim.Detail)$(if ($offenders.Count -gt 0) { " - found in: $($offenders -join ', ')" })"
 }
 
 # The render-target factory does NOT root its result, and documentation that says otherwise makes
@@ -423,7 +423,7 @@ foreach ($file in $claimScanFiles)
     }
 }
 Add-Check -Name 'staleClaim.renderTargetRooting' -Passed ($rootingClaimOffenders.Count -eq 0) `
-    -Detail "AUD-012: CreateTextureRenderTarget2D does NOT root its result$(if ($rootingClaimOffenders.Count -gt 0) { " - claimed in: $($rootingClaimOffenders -join ', ')" })"
+    -Detail "CreateTextureRenderTarget2D does NOT root its result$(if ($rootingClaimOffenders.Count -gt 0) { " - claimed in: $($rootingClaimOffenders -join ', ')" })"
 
 # =================================================================================================
 # 5. Corrected behaviour contracts must stay stated
