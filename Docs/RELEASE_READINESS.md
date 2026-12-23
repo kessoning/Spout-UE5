@@ -1,12 +1,36 @@
 # Release readiness
 
-This page ships inside the 2.0.0-rc.1 release archives. It describes what qualification of a release
+This page ships inside the 2.0.0-rc.2 release archives. It describes what qualification of a release
 consists of and what it does not cover. Do not treat historical releases or successful compilation
 as approval of changed source.
 
+## Release 2.0.0-rc.2
+
+2.0.0-rc.2 is the second release candidate for 2.0. Compared with 2.0.0-rc.1 it changes one thing: with two or more
+render-target or camera senders, the frames sent while a world ticks are handed to the GPU together right after that
+tick, instead of one by one. No setting, asset, Blueprint node or public function changed. The measured effect is in the
+changelog.
+
+The change was checked as follows, on one desktop (NVIDIA GeForce RTX 4090, Windows 11):
+
+- The complete automation suite, built with the test marker, on UE 5.3 through 5.9: 226 tests, all passed on every
+  engine. Seven are new; with parts of the change removed on purpose, exactly the tests for those parts fail.
+- Alternating runs against 2.0.0-rc.1 in packaged UE 5.8 Shipping test games, received by an independent native test
+  receiver: one to ten cameras, sizes up to 3840x2160, several frame rates, a slow receiver and a second program
+  drawing on the GPU. No scenario is slower.
+- The received images compared with 2.0.0-rc.1, 922 random starts and stops of senders, and 30 minutes with ten camera
+  senders while other programs used the machine: no wrong image, no plugin warning and stable memory.
+- Before publication: the release archives built for every engine and audited, and a test project built, played and
+  packaged (Development and Shipping) from each ZIP on UE 5.3 through 5.9.
+
+Not repeated for 2.0.0-rc.2, so the 2.0.0-rc.1 results below stand for the code it did not change: the Fab edition, projects
+saved with 1.1.0, editor-time sending by hand, the comparison with 1.1.0, the 30-minute runs on an idle machine and
+the Spout demo applications. Not covered: other GPU vendors and multi-GPU machines, TouchDesigner, Resolume and other
+applications, and driver resets.
+
 ## Release 2.0.0-rc.1
 
-2.0.0-rc.1 is the release candidate for 2.0, the first release after 1.1.0. It is published for testing before 2.0
+2.0.0-rc.1 is the first release candidate for 2.0, the first release after 1.1.0. It was published for testing before 2.0
 is declared stable. Compared with 1.1.0 it adds:
 
 - **Output options for senders** (Alpha, Publish As, Color, Output Size, Flip Vertically, Max Frame Rate) on the

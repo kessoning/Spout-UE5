@@ -1,6 +1,48 @@
 # Changelog
 
-## 2.0.0-rc.1 - unreleased
+## 2.0.0-rc.2 - 2026-12-23
+
+Second release candidate for 2.0. It changes how several senders share the GPU with Unreal; everything else is
+2.0.0-rc.1. Projects, Blueprints, settings and saved assets need no change.
+
+### Changed
+- **Several senders no longer interrupt Unreal's frame once each.** With two or more render-target or camera senders,
+  the frames sent while a world ticks are handed to the GPU together, right after that tick, instead of one by one.
+  Each hand-over made the GPU switch away from Unreal's own rendering, so the cost grew with the number of senders
+  rather than with their size.
+  - The images, the frame order and the checks that a copy has finished before it is announced are the same.
+  - When the GPU is not busy, the first senders of a frame are announced up to about 4 ms later than before, because
+    all of them now go out close together. The last one is not later.
+  - A frame sent early in a long tick is announced after that tick. A single sender works exactly as before.
+
+### Performance
+Measured against 2.0.0-rc.1 on one desktop (NVIDIA GeForce RTX 4090, Windows 11), in a packaged UE 5.8 Shipping test game
+with a heavy moving scene, game and senders limited to 60 frames per second. Four runs of each version, alternating,
+120 seconds each.
+
+| Scenario | 2.0.0-rc.1 | 2.0.0-rc.2 |
+|---|---|---|
+| Ten 1024x1024 camera senders, High | 48.5 to 53.8 fps, 99th percentile 29.0 to 31.0 ms | 59.9 to 60.0 fps, 16.8 to 17.5 ms |
+| Four 3840x2160 camera senders, Epic | 54.8 to 57.0 fps, 99th percentile 19.1 to 21.4 ms | 58.4 to 60.0 fps, 17.2 to 19.4 ms |
+
+- Every stream was published at the game's frame rate in both versions.
+- Other tested combinations (one to eight cameras, 1024x576, 30, 59.94 and unlimited frame rates, mixed sizes) were as
+  fast or faster. A scene that is too heavy for the GPU by itself stays below 60 with either version.
+- With the game window in front and the GPU nearly full, a receiver can still read the same image twice, less often
+  than with 2.0.0-rc.1.
+- These numbers come from one machine and one test scene; other GPUs were not measured.
+
+### Checks
+On one desktop (NVIDIA GeForce RTX 4090, Windows 11):
+- Automation suite, 226 tests, seven of them new for this change: 226 of 226 on UE 5.3 to 5.9.
+- Received images compared with 2.0.0-rc.1: the differences are no larger than between two runs of 2.0.0-rc.1.
+- 922 random starts and stops of senders in a packaged game: no plugin warning or error.
+- 30 minutes with ten camera senders: memory stayed stable. Other programs were using the machine, so the run says
+  nothing about a steady 60 frames per second.
+- Release archives built and audited for UE 5.3 to 5.9, and a test project built, played and packaged from each.
+- Not checked: other GPUs, and receiving in other applications than the test receivers.
+
+## 2.0.0-rc.1 - 2026-12-21
 
 Release candidate for 2.0, the first release after 1.1.0: everything below is new since 1.1.0. Camera senders, output
 options and receive alpha; per-frame data and frame synchronisation shared with other Spout applications; and the

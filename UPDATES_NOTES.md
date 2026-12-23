@@ -6,9 +6,16 @@ Hey! These are my casual, plain-English notes on what I've been changing in the 
 
 ## DECEMBER 2026 UPDATES
 
-I started on the next version, and it grew enough that it's now going to be 2.0 instead of 1.2. It isn't out yet:
-the first test build is called 2.0 release candidate, and these notes are what's working on my machine so far. A lot
-of it is about how the picture looks once it leaves Unreal.
+I started on the next version, and it grew enough that it's now going to be 2.0 instead of 1.2. The
+final version isn't out yet, but you can already try the test builds, called release candidates, and there are two of
+them now. A lot of it is about how the picture looks once it leaves Unreal.
+
+The second one exists because someone tried the first with a lot of cameras at once and their game started to
+stutter. That was a really useful report. It turned out every camera was tapping the graphics card on the shoulder
+separately, and with ten of them the game kept getting interrupted. Now they all go together, once per frame. In my
+test scene, ten cameras went from about 50 to a steady 60 frames per second. The pictures are the same and you don't
+have to change anything in your project. If your scene is already too heavy for your graphics card, this won't fix
+that part, and with a very busy card the other app can still miss a picture here and there.
 
 The thing people asked about most: other apps showing your Unreal stream as see-through, or not at all. Unreal leaves
 the "transparency" part of the picture empty, and a lot of apps take that literally. Senders now have an Alpha

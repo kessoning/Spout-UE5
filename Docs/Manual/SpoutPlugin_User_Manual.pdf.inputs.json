@@ -5,23 +5,23 @@
   "Docs/BLUEPRINT_API.md": "d02b5cdf8d3d8d8a470a8af3384699e65c26472a314679b496ebce6d0fa6860e",
   "Docs/CPP_API.md": "cf68a00b2ae637503220e57334f5311922f73e5c3eae5296abec974cc58a21ee",
   "Docs/INSTALLATION.md": "523241a07561fa952649b3657ccb4af028bf09adb79aca4a1b9f45f6dda48b16",
-  "Docs/LIMITATIONS.md": "969500cbd7a97ac4b26b9484b1baab545d35bd9d853047f7c9d16c47ed6e573a",
+  "Docs/LIMITATIONS.md": "809c0241518484a6b63bc29abee839f0467ca64652ef52708ec6c7bb626972d7",
   "Docs/MEDIA_FRAMEWORK.md": "cee86f02b645c06115dd7fc0f7d92581bc935a984385bcc8bee8a86a54ed1c5a",
-  "Docs/PACKAGING_AND_DISTRIBUTION.md": "b29b1a606fdc3ad6c95bdd566240b996e08ebc7e91cd3090fa7f65c37802f6a0",
+  "Docs/PACKAGING_AND_DISTRIBUTION.md": "12980d86aaf0d5d890fae36e02d5d6ff7f8e8f695a8be0a58bbb4b9746250db8",
   "Docs/QUICK_START.md": "283e044d6fd32d7a29bf53d1d7b588cb76a3c1a1320d7bfadd40a59134b3d76b",
   "Docs/RECEIVER.md": "ea236ed57fd90bf3a8b77000d351778b483add88a5c952ee08c5e0e3e0c45ee9",
   "Docs/RENDER_TARGETS_AND_FORMATS.md": "faa82edf7a153e2455a1c7aaeabf1b0bf2ccc4d3e53f936c6c3d96f06343a326",
   "Docs/SCENECAPTURE2D.md": "efcf7fe55104b26941ca509e3b695422d9dc2e39a1b48a49a95e0a8292273fb0",
   "Docs/SENDER.md": "9e9826a9ef5bc21fc6e4843c39ae2525d02e9d2d60d4ab5c925cd6a798dfb0a6",
   "Docs/TROUBLESHOOTING.md": "91e0798d27054ff18cbb4c0593d9636a22878a7ca15ab5f0362ee0ac83d613f3",
-  "Docs/USER_MANUAL_SOURCE.md": "3a098cb9bef74e1fb56345dd6533001bc522210e0ff3473274e6731e9bdab971",
+  "Docs/USER_MANUAL_SOURCE.md": "f5940ce2ee98ae11ba25375e64329ea62c4e9149d5cb45c75780a35b5f4436fc",
   "Docs/build_user_manual.py": "8850c8e6d4a15af8b03f201a045bd79d99d7453155de729be3b322cc9823f4bc",
-  "SpoutPlugin.uplugin": "0da9fe825d1a1841cb26cc05c328f6bec8bb5dc5b3152534d41774ba8f729510",
+  "SpoutPlugin.uplugin": "bb501728f362177ab7d69fd1c2640eadb0d6b61ce73ffcbd87f38ccddad04854",
   "build.ps1": "41495d4699a6b8cbe0f0cec0040841340f21dbdb6e0e7ded136c09d1fae2623a"
  },
  "pdf": {
   "path": "Docs/Manual/SpoutPlugin_User_Manual.pdf",
-  "sha256": "5b3c2fb44785e6be1f9b1a921e923725f5165792851026fc68e708b0ed43bd07"
+  "sha256": "fd16e7e4af7c9a59d136e4ee1752e330a4bc54de602b200ecc9cdf7df5f3fc2e"
  },
  "what": "inputs of the generated user manual (Docs/build_user_manual.py); Scripts/Validate-Documentation.ps1 checks them"
 }

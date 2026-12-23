@@ -13,7 +13,7 @@ Hi, I'm Kesson, a new media artist and creative technologist. I built this plugi
 
 The plugin shares live GPU textures between Unreal Engine and other Windows applications through [Spout](https://spout.zeal.co/), with no disk or network transfer: send Unreal's game view or any render target out, and bring other applications' streams in.
 
-**Version 2.0.0-rc.1 (release candidate)** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
+**Version 2.0.0-rc.2 (release candidate)** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
 
 In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category Rendering).
 
@@ -113,7 +113,7 @@ The full list is in the [changelog](https://github.com/kessoning/Spout-UE5/blob/
 
 ## Status and testing
 
-2.0.0-rc.1 is a release candidate: it is published for testing before 2.0 is declared stable. It was checked with the full automated test suite on every supported engine version (UE 5.3 to 5.9), on a laptop with an NVIDIA GeForce RTX 5080, and its release archives and Fab edition go through the release checks described in [Release readiness](Docs/RELEASE_READINESS.md) before they are published, including a performance comparison with 1.1.0 and projects saved with 1.1.0 opened on 2.0.0-rc.1. 1.1.0 passed its release checks: the full automated test suite on every supported engine version (UE 5.3 to 5.9), the release archives built and audited, a test project built from each download, and projects saved with 1.0.x opened and run unchanged. Its downloads were rebuilt on 2026-11-30 with two small changes, for UE 5.6 to 5.9 (see the [changelog](https://github.com/kessoning/Spout-UE5/blob/main/CHANGELOG.md)); the full automated test suite passed with those changes on these four versions. 1.0.1 passed the full automated test suite on every supported engine version. 1.0.0 was tested on every supported engine version, with automated tests and packaged Development and Shipping test games. The two newest additions (the actors and Game Viewport Only) received focused checks. Testing used Spout's own demo applications and an independent native test sender on NVIDIA GPUs.
+2.0.0-rc.2 is the second release candidate: it is published for testing before 2.0 is declared stable. It makes projects with several senders run more smoothly and changes nothing else. It passed the full automated test suite on every supported engine version (UE 5.3 to 5.9), and a test project was built, played and packaged from each download, on a desktop with an NVIDIA GeForce RTX 4090. The first release candidate, 2.0.0-rc.1, was checked with the full automated test suite on every supported engine version (UE 5.3 to 5.9), on a laptop with an NVIDIA GeForce RTX 5080, and its release archives and Fab edition went through the release checks described in [Release readiness](Docs/RELEASE_READINESS.md), including a performance comparison with 1.1.0 and projects saved with 1.1.0 opened on 2.0.0-rc.1. 1.1.0 passed its release checks: the full automated test suite on every supported engine version (UE 5.3 to 5.9), the release archives built and audited, a test project built from each download, and projects saved with 1.0.x opened and run unchanged. Its downloads were rebuilt on 2026-11-30 with two small changes, for UE 5.6 to 5.9 (see the [changelog](https://github.com/kessoning/Spout-UE5/blob/main/CHANGELOG.md)); the full automated test suite passed with those changes on these four versions. 1.0.1 passed the full automated test suite on every supported engine version. 1.0.0 was tested on every supported engine version, with automated tests and packaged Development and Shipping test games. The two newest additions (the actors and Game Viewport Only) received focused checks. Testing used Spout's own demo applications and an independent native test sender on NVIDIA GPUs.
 
 Not covered by the automated release tests:
 
@@ -134,7 +134,7 @@ The plugin is free.
 | **GitHub Releases** | Free precompiled ZIPs for UE 5.3 to 5.9, one per engine version | [Latest release](https://github.com/kessoning/Spout-UE5/releases/latest) |
 | **Source** | Custom builds and modifications | https://github.com/kessoning/Spout-UE5 |
 
-A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_2.0.0-rc.1_UE5.7_Win64.zip` for UE 5.7).
+A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_2.0.0-rc.2_UE5.7_Win64.zip` for UE 5.7).
 
 ## Installation
 
