@@ -450,6 +450,9 @@ correctness requirement and cannot be abandoned merely to satisfy a time budget.
   - Frames are announced in order, normally within a few milliseconds of the send. Measured on the
     RTX 2060 laptop: acceptance to announcement p50 0.9 ms and p99 6 ms when only sending, and p50 4
     to 7 ms and p99 12 to 20 ms while Unreal and a peer also receive.
+  - With two or more render-target or camera senders, the frames sent while a world ticks go to the GPU together, right
+    after that tick, so that the copies do not interrupt Unreal's frame once per sender. A frame sent early in a long
+    tick is therefore announced after the tick. A single sender's frames go at once.
   - A receiver in the same process, in the same frame, may therefore still see the previous frame.
   - If a peer holds the texture, the worker keeps trying in attempts of `r.Spout.AccessWaitMs`. A
     frame that a newer one replaces before it got access is skipped (superseded or abandoned), and

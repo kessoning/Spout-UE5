@@ -599,6 +599,9 @@ namespace
 		TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Stream = Sender->AsyncSend;
 		if (!Stream)
 		{
+			// A sender of this name closed earlier in the tick may still be held by its collected fill, with the name
+			// registered. Dispatching the fill stops it, so the new sender finds the name free.
+			FSpoutAsyncSendStream::DispatchCollectedFills(RHICmdList);
 			FString Why;
 			Stream = FSpoutAsyncSendStream::Create(*Sender, &InstallForAsyncSend, Why);
 			if (!Stream)
@@ -617,9 +620,10 @@ namespace
 		Identity.Height = static_cast<uint32>(SourceRHI->GetDesc().Extent.Y);
 		Identity.Format = SharedFormat;
 		Identity.PixelFormat = SourceRHI->GetFormat();
-		Stream->Send(Token, RHICmdList, SourceRHI, Bracket, Identity, Origin);
+		Stream->Send(Sender, Token, RHICmdList, SourceRHI, Bracket, Identity, Origin);
 		// If a close removed the entry meanwhile, this is its last reference: its destructor stops the stream here,
-		// which resolves the frame just accepted (its fill is already dispatched) before the worker exits.
+		// which resolves the frame just accepted (its fill is already dispatched) before the worker exits. A collected
+		// fill holds the entry until it is dispatched.
 		return true;
 	}
 
@@ -1915,6 +1919,7 @@ bool FSpoutSender::Send(FName SpoutName, ESpoutSendTextureFrom SendTextureFrom, 
 	Origin.Qpc = FPlatformTime::Cycles64();
 	// The frame carries the data set before this call, whenever it is published.
 	Origin.Extras = SpoutSenderExtras::Capture(SpoutName);
+	Origin.bCollectFill = FSpoutAsyncSendStream::CollectFillsOfThisTick();
 	// Output options that may convert travel with the command; the render thread decides from the source what they do.
 	TOptional<FSpoutSendOptions> ConvertOptions;
 	if (Options && SpoutSendConversion::MayConvert(*Options, SpoutSendConversion::ESource::RenderTarget))

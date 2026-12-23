@@ -76,7 +76,7 @@ namespace SpoutSlotRules
 			if (Value > NativeRequired) NativeRequired = Value;
 		}
 
-		/** A signal of Value was queued on Unreal's queue after the plugin's RHI copy. */
+		/** A signal of Value follows the plugin's RHI copy on Unreal's queue (queued now or with the tick's other fills). */
 		void QueueSignalQueued(std::uint64_t Value)
 		{
 			if (Value > QueueRequired) QueueRequired = Value;

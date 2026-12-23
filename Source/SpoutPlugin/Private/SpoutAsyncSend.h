@@ -8,7 +8,7 @@
  *
  * On the shared-slot path, each render-target sender entry gets one stream: a worker thread and slot
  * sets of two slots per source identity. The render thread only queues Unreal's copy of the source into a free slot
- * and the filled-fence signal, dispatches them, and hands the frame to the worker; it never waits and never takes
+ * and the filled-fence signal, dispatches them (see below), and hands the frame to the worker; it never waits and never takes
  * Spout's access. The worker waits for the fill (bounded), installs the entry's shared texture and registration for
  * the frame's identity, takes the name's access in attempts of r.Spout.AccessWaitMs, copies the slot into the shared
  * texture on the native device, waits until that copy is proven finished (fence, the event query after a failed
@@ -18,6 +18,14 @@
  * and never queues a wait on Unreal's queue. The worker is the only thread that uses the entry's shared texture,
  * registration, FrameSync access and announcement while the stream exists. Spout's named mutex is taken and given back
  * by the worker thread. The native context lock is held for one copy, signal and flush, or one query.
+ *
+ * Fills queued during a world's tick are collected and handed to the GPU together right after it: the native copies the
+ * workers then make follow each other instead of interrupting Unreal's frame once per sender, which costs the GPU a
+ * switch between the two devices each time. A send outside a world's tick, or with no other sender alive, is
+ * dispatched at once, and so is everything collected before it. A flush dispatches what is collected before it waits.
+ * So do a new stream's creation, which lets a sender closed earlier in the tick give its name back first, and a second
+ * send of a name whose fill is still collected. A collected fill holds its entry, so the entry's stream cannot be
+ * stopped before the fill is on its way.
  *
  * Every accepted frame ends in one outcome (SpoutSendRing.h): Published, Superseded (a newer frame was ready before it
  * made any access attempt), AccessAbandoned (a failed attempt, then a newer ready frame, 100 ms after it was ready, or
@@ -37,11 +45,11 @@
  *     the registration) it holds the session lock (FSpoutSession::ExecuteIfCurrent), so the render thread's token
  *     checks of every stream, and the game thread's OpenStream, wait for that installation; bounded by it. On the
  *     synchronous send the render thread spends that time installing.
- *   - a Close (FSpoutSender::Close removes the entry without a flush) while a send command still holds the entry makes
- *     that command's reference the last one, so Stop runs on the render thread: it waits for the stream's owed frames,
+ *   - a Close (FSpoutSender::Close removes the entry without a flush) while a send command or a collected fill still
+ *     holds the entry makes that reference the last one, so Stop runs on the render thread: it waits for the stream's owed frames,
  *     one access attempt each (the fill, already dispatched, at most 1 s; no installation, the token being stale; the
  *     drain's proof, unbounded only on a GPU that stalls without a removal), as the synchronous send's render thread
- *     waits for its own frame.
+ *     waits for its own frame. Several senders closed in one tick are stopped one after another.
  *
  * Lock order: the entry's ResourceMutex (installation) and FSpoutFrameSync's lock (access) are taken by the worker
  * one at a time, never with the stream's state lock. The state lock is held for one bookkeeping call, never across a
@@ -101,6 +109,7 @@ struct FSpoutSendOrigin
 {
 	int64 Tick = -1;   // GFrameCounter on the game thread at the call; -1 when unknown
 	uint64 Qpc = 0;    // FPlatformTime::Cycles64() at the call (the QPC on Windows); 0 when unknown
+	bool bCollectFill = false; // sent during a world's tick: its fill may be dispatched with the tick's other fills
 	FSpoutSendExtras Extras;
 };
 
@@ -164,7 +173,7 @@ public:
 	using FInstaller = TFunction<bool(FSpoutSenderEntry& Entry, const FSpoutStreamToken& Token, const FIdentity& Identity, TRefCountPtr<ID3D11Texture2D>& OutTexture)>;
 
 	static constexpr int32 SlotsPerSet = 2;
-	/** Bound of the worker's wait for a fill, from acceptance (as FSpoutSlotSend::FilledTimeoutMs). */
+	/** Bound of the worker's wait for a fill, from its dispatch (as FSpoutSlotSend::FilledTimeoutMs). */
 	static constexpr uint32 FilledTimeoutMs = 1000;
 	/** A ready frame that made a failed access attempt is abandoned this long after it became ready. */
 	static constexpr double AccessDeadlineSeconds = 0.1;
@@ -179,11 +188,12 @@ public:
 	virtual ~FSpoutAsyncSendStream() override;
 
 	/**
-	 * Render thread. One render-target send: queues the copy of Source into a free slot and its fill signal on
-	 * RHICmdList, dispatches them and hands the frame to the worker, or queues nothing (Not accepted, counted). Never
-	 * waits. Bracket gives the source's states, as for the synchronous send.
+	 * Render thread. One render-target send: queues the copy of Source into a free slot on RHICmdList and collects its
+	 * fill signal, or queues nothing (Not accepted, counted). The signal is dispatched and the frame handed to the worker
+	 * at once, or with the other fills of the world's tick (Origin.bCollectFill). Never waits. Holder is the entry this
+	 * stream belongs to. Bracket gives the source's states, as for the synchronous send.
 	 */
-	void Send(const FSpoutStreamToken& Token, FRHICommandListImmediate& RHICmdList, FRHITexture* Source, const SpoutRHIState::FCopyBracket& Bracket, const FIdentity& Identity,
+	void Send(const TSharedPtr<FSpoutSenderEntry>& Holder, const FSpoutStreamToken& Token, FRHICommandListImmediate& RHICmdList, FRHITexture* Source, const SpoutRHIState::FCopyBracket& Bracket, const FIdentity& Identity,
 		const FSpoutSendOrigin& Origin = FSpoutSendOrigin());
 
 	/**
@@ -208,7 +218,7 @@ public:
 	bool IsStopped() const { return bStopped.load(); }
 	FString GetFailure() const;
 
-	/** Stream objects alive in the process (tests). */
+	/** Stream objects alive in the process. */
 	static int32 GetLiveStreams();
 
 	/**
@@ -216,6 +226,13 @@ public:
 	 * WaitResolved on each.
 	 */
 	static void ResolveAllOwed();
+	/**
+	 * Game thread, for a send being queued: whether its fill may be collected, which is so during a world's tick. The
+	 * tick's end then dispatches what was collected.
+	 */
+	static bool CollectFillsOfThisTick();
+	/** Render thread: signals every collected fill, dispatches them together and wakes their workers. */
+	static void DispatchCollectedFills(FRHICommandListImmediate& RHICmdList);
 	/** Module startup and shutdown (game thread). */
 	static void RegisterHooks();
 	static void UnregisterHooks();
@@ -225,6 +242,9 @@ public:
 private:
 	struct FSet;
 	struct FWork;
+
+	/** Render thread: frame Id's fill is on its way to the GPU; wakes the worker. */
+	void FillDispatched(uint64 Id);
 
 	/** A frame's timestamps for the outcome log (state lock): one per unresolved frame, in acceptance order. */
 	struct FFrameTrace
@@ -237,6 +257,7 @@ private:
 		uint64 FirstAttemptQpc = 0;
 		uint64 AcquiredQpc = 0;
 		uint64 PublishQpc = 0;
+		double DispatchedAt = -1.0; // FPlatformTime::Seconds() when its fill was dispatched; negative while collected
 		int32 Attempts = 0;
 	};
 	/** State lock: the trace of frame Id, or null. */
@@ -342,6 +363,10 @@ namespace SpoutAsyncSendTestHooks
 	extern std::atomic<int32> FailCreations;
 	/** While above 0: a blocked frame's deadline in milliseconds instead of 100 (tests that must reach a flush or stop first). */
 	extern std::atomic<int32> AccessDeadlineMs;
+
+	/** Dispatches of fills to the GPU, and the fills they carried (counted since the process started). */
+	extern std::atomic<int32> FillDispatches;
+	extern std::atomic<int32> FillsDispatched;
 
 	/** Flush requests holding the log's lock now (RequestOutcomeLogFlushHolding); requests that triggered the wake event. */
 	extern std::atomic<int32> FlushRequestsHolding;

@@ -15,6 +15,7 @@
 //                a long native copy, a refused installation, a stream that cannot start
 //   streams      two senders with one blocked; a name sent alone keeps its sender when a second name joins it in one
 //                batch (two Game Viewport Only senders); Unreal receiving its own asynchronous send
+//   a tick       sends made while a world ticks are dispatched together after it; a flush, a close and a resize in it
 //   outcome log  r.Spout.Dev.AsyncSend.OutcomeLog: one row per frame and per refused send, reconciled with the stream's
 //                summary row and its counters; ordered, contiguous and timestamped; its wake event outlives every flush
 //                request, and the log restarts after the module's shutdown
@@ -34,8 +35,11 @@
 #include "SpoutStreamRegistry.h"
 #include "SpoutTestRenderState.h"
 #include "SpoutSharedSlot.h"
+#include "Engine/Engine.h"
+#include "Engine/Level.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
 #include "HAL/FileManager.h"
@@ -333,6 +337,36 @@ namespace SpoutAsyncSendTests
 		{
 			UMaterialInstanceDynamic* Material = nullptr;
 			USpoutBPFunctionLibrary::CloseReceiver(Name, Texture, Material);
+			FlushRenderingCommands();
+		}
+	};
+
+	/** A game world whose tick runs a body where the plugin's own senders tick (TG_PostUpdateWork). */
+	struct FTickedWorld
+	{
+		struct FBody : FTickFunction
+		{
+			TFunction<void()> Run;
+			virtual void ExecuteTick(float, ELevelTick, ENamedThreads::Type, const FGraphEventRef&) override { Run(); }
+			virtual FString DiagnosticMessage() override { return TEXT("SpoutAsyncSendTests"); }
+		};
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		// A world is ticked only with a world context.
+		FTickedWorld() { GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World); }
+		void Tick(TFunction<void()> Run)
+		{
+			FBody Body;
+			Body.Run = MoveTemp(Run);
+			Body.TickGroup = TG_PostUpdateWork;
+			Body.bCanEverTick = true;
+			Body.RegisterTickFunction(World->PersistentLevel);
+			World->Tick(LEVELTICK_All, 1.f / 60.f);
+			Body.UnRegisterTickFunction();
+		}
+		~FTickedWorld()
+		{
+			GEngine->DestroyWorldContext(World);
+			World->DestroyWorld(false);
 			FlushRenderingCommands();
 		}
 	};
@@ -1720,6 +1754,252 @@ bool FSpoutAsyncSendFlushTogether::RunTest(const FString&)
 	{
 		AS::CloseSender(Names[I]);
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickTogether, "SpoutPlugin.AsyncSend.TheSendsOfAWorldsTickAreDispatchedTogetherAfterIt", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickTogether::RunTest(const FString&)
+{
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	constexpr int32 Count = 3;
+	FName Names[Count];
+	TStrongObjectPtr<UTextureRenderTarget2D> Sources[Count];
+	for (int32 I = 0; I < Count; ++I)
+	{
+		Names[I] = AS::UniqueName(*FString::Printf(TEXT("Tick%d"), I));
+		Sources[I].Reset(AS::MakeSource(64, 32));
+		AS::Upload(Sources[I].Get(), 1 + I);
+		AS::Send(Names[I], Sources[I].Get());
+		AS::Upload(Sources[I].Get(), 10 + I);
+	}
+	const int32 Dispatches = SpoutAsyncSendTestHooks::FillDispatches;
+	const int32 Fills = SpoutAsyncSendTestHooks::FillsDispatched;
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		for (int32 I = 0; I < Count; ++I)
+		{
+			TestTrue(TEXT("a send during the tick is accepted"), AS::SendNoFlush(Names[I], Sources[I].Get()));
+			TestEqual(TEXT("and its frame is owed"), AS::Stats(Names[I]).InFlight, int64(1));
+		}
+		TestEqual(TEXT("nothing is dispatched while the world ticks"), SpoutAsyncSendTestHooks::FillDispatches.load(), Dispatches);
+	});
+	// No flush: the tick's end alone must send the frames on their way.
+	for (int32 I = 0; I < Count; ++I)
+	{
+		TestTrue(TEXT("the frame is published without a flush"), AS::WaitUntil([&] { return AS::Stats(Names[I]).Published() == 2; }, 0.5) > 0.0);
+	}
+	TestEqual(TEXT("one dispatch"), SpoutAsyncSendTestHooks::FillDispatches.load(), Dispatches + 1);
+	TestEqual(TEXT("carried every fill"), SpoutAsyncSendTestHooks::FillsDispatched.load(), Fills + Count);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		AS::CheckIdentity(*this, Names[I], TEXT("after the tick"));
+		AS::FReceiver R;
+		TestTrue(TEXT("each name carries its own image, exactly"), R.ReceiveExact(Names[I], Sources[I].Get()));
+		R.Close(Names[I]);
+		AS::CloseSender(Names[I]);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickImmediate, "SpoutPlugin.AsyncSend.ASingleSenderOrASendOutsideATickIsDispatchedAtOnce", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickImmediate::RunTest(const FString&)
+{
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	if (!TestEqual(TEXT("no other sender is alive"), FSpoutAsyncSendStream::GetLiveStreams(), 0)) return false;
+	const FName First = AS::UniqueName(TEXT("Single")), Second = AS::UniqueName(TEXT("Outside"));
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
+	AS::Upload(Source.Get(), 1);
+	int32 Dispatches = SpoutAsyncSendTestHooks::FillDispatches;
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		AS::SendNoFlush(First, Source.Get());
+		TestEqual(TEXT("a single sender's fill is dispatched during the tick"), SpoutAsyncSendTestHooks::FillDispatches.load(), Dispatches + 1);
+	});
+	AS::Send(Second, Source.Get());
+	Dispatches = SpoutAsyncSendTestHooks::FillDispatches;
+	AS::SendNoFlush(First, Source.Get());
+	AS::SendNoFlush(Second, Source.Get());
+	TestEqual(TEXT("sends outside a tick are dispatched one by one"), SpoutAsyncSendTestHooks::FillDispatches.load(), Dispatches + 2);
+	AS::CloseSender(First);
+	AS::CloseSender(Second);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickFlush, "SpoutPlugin.AsyncSend.AFlushDuringAWorldsTickResolvesTheFramesSentInIt", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickFlush::RunTest(const FString&)
+{
+	// The flush waits for every owed frame: a fill still collected would keep it waiting until the fill's timeout.
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	const FName Names[2] = { AS::UniqueName(TEXT("TickFlushA")), AS::UniqueName(TEXT("TickFlushB")) };
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
+	AS::Upload(Source.Get(), 1);
+	for (const FName& Name : Names) AS::Send(Name, Source.Get());
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		for (int32 Round = 1; Round <= 2; ++Round)
+		{
+			for (const FName& Name : Names) AS::SendNoFlush(Name, Source.Get());
+			const double Start = FPlatformTime::Seconds();
+			FlushRenderingCommands();
+			const double Took = FPlatformTime::Seconds() - Start;
+			TestTrue(FString::Printf(TEXT("the flush did not wait for a fill's timeout (%.1f ms)"), Took * 1000.0), Took < 0.5);
+			for (const FName& Name : Names)
+			{
+				const FSpoutAsyncSendStats S = AS::Stats(Name);
+				TestEqual(TEXT("nothing is owed after it"), S.InFlight, int64(0));
+				TestEqual(TEXT("and every frame was published"), S.Published(), int64(1 + Round));
+			}
+		}
+	});
+	for (const FName& Name : Names)
+	{
+		AS::CheckIdentity(*this, Name, TEXT("after the tick"));
+		AS::CloseSender(Name);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickClose, "SpoutPlugin.AsyncSend.ACloseOrAResizeDuringAWorldsTickLosesNoFill", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickClose::RunTest(const FString&)
+{
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	const int32 LiveBefore = FSpoutAsyncSendStream::GetLiveStreams();
+	const FName Closed = AS::UniqueName(TEXT("TickClosed")), Resized = AS::UniqueName(TEXT("TickResized"));
+	TStrongObjectPtr<UTextureRenderTarget2D> Small(AS::MakeSource(64, 32)), Large(AS::MakeSource(96, 48));
+	AS::Upload(Small.Get(), 1);
+	AS::Upload(Large.Get(), 2);
+	AS::Send(Closed, Small.Get());
+	AS::Send(Resized, Small.Get());
+	TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe> Kept = AS::Stream(Closed);
+	const FSpoutGpuRetirement::FStats Before = FSpoutGpuRetirement::Get().GetStats();
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		AS::SendNoFlush(Closed, Small.Get());
+		AS::SendNoFlush(Resized, Small.Get());
+		AS::SendNoFlush(Resized, Large.Get());
+		const double Start = FPlatformTime::Seconds();
+		USpoutBPFunctionLibrary::CloseSender(Closed);
+		const double Took = FPlatformTime::Seconds() - Start;
+		TestTrue(FString::Printf(TEXT("the close did not wait for a fill's timeout (%.1f ms)"), Took * 1000.0), Took < 0.5);
+	});
+	FlushRenderingCommands();
+	if (TestTrue(TEXT("the closed sender had a stream"), Kept.IsValid()))
+	{
+		const FSpoutAsyncSendStats S = Kept->GetStats();
+		TestTrue(TEXT("the close stopped it once its fill was dispatched"), Kept->IsStopped());
+		TestEqual(TEXT("the frame sent before the close was accepted"), S.Accepted, int64(2));
+		TestEqual(TEXT("nothing is owed"), S.InFlight, int64(0));
+		TestEqual(TEXT("and no fill failed"), AS::Outcome(S, AS::EOutcome::FailedFill), int64(0));
+	}
+	Kept.Reset();
+	const FSpoutAsyncSendStats S = AS::Stats(Resized);
+	TestEqual(TEXT("the resized sender's frames were accepted"), S.Accepted, int64(3));
+	TestEqual(TEXT("none failed"), S.Failed(), int64(0));
+	AS::CheckIdentity(*this, Resized, TEXT("after the tick"));
+	AS::FReceiver R;
+	TestTrue(TEXT("the new size's image arrives exactly"), R.ReceiveExact(Resized, Large.Get()));
+	R.Close(Resized);
+	AS::CloseSender(Resized);
+	TestEqual(TEXT("no stream object is left"), FSpoutAsyncSendStream::GetLiveStreams(), LiveBefore);
+	TestTrue(TEXT("every slot set was retired and released"), AS::WaitForReleases(Before.Released, 3, 5.0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickReopen, "SpoutPlugin.AsyncSend.ANameClosedAndSentAgainWithinATickPublishes", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickReopen::RunTest(const FString&)
+{
+	// The closed sender must give its name back before the new one registers it, or Spout refuses the new one.
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	const FName Other = AS::UniqueName(TEXT("ReopenOther")), Name = AS::UniqueName(TEXT("Reopen"));
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
+	AS::Upload(Source.Get(), 3);
+	AS::Send(Other, Source.Get());
+	AS::Send(Name, Source.Get());
+	AS::FTickedWorld World;
+	for (int32 Round = 0; Round < 10; ++Round)
+	{
+		World.Tick([&]
+		{
+			AS::SendNoFlush(Other, Source.Get());
+			AS::SendNoFlush(Name, Source.Get());
+			USpoutBPFunctionLibrary::CloseSender(Name);
+			AS::SendNoFlush(Name, Source.Get());
+		});
+		TestTrue(TEXT("the reopened name's only frame is published"), AS::WaitUntil([&] { return AS::Stats(Name).Published() == 1; }, 0.5) > 0.0);
+		TestEqual(TEXT("its registration was not refused"), AS::Stats(Name).Failed(), int64(0));
+	}
+	AS::FReceiver R;
+	TestTrue(TEXT("and its image arrives exactly"), R.ReceiveExact(Name, Source.Get()));
+	R.Close(Name);
+	AS::CloseSender(Name);
+	AS::CloseSender(Other);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickLong, "SpoutPlugin.AsyncSend.ATickLongerThanTheFillsBoundLosesNoFrame", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickLong::RunTest(const FString&)
+{
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	const FName Names[2] = { AS::UniqueName(TEXT("LongA")), AS::UniqueName(TEXT("LongB")) };
+	TStrongObjectPtr<UTextureRenderTarget2D> Source(AS::MakeSource(64, 32));
+	AS::Upload(Source.Get(), 4);
+	for (const FName& Name : Names) AS::Send(Name, Source.Get());
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		for (const FName& Name : Names) AS::SendNoFlush(Name, Source.Get());
+		FPlatformProcess::Sleep(FSpoutAsyncSendStream::FilledTimeoutMs / 1000.0f + 0.25f);
+	});
+	for (const FName& Name : Names)
+	{
+		TestTrue(TEXT("the frame is published after the tick"), AS::WaitUntil([&] { return AS::Stats(Name).Published() == 2; }, 0.5) > 0.0);
+		TestEqual(TEXT("and none failed"), AS::Stats(Name).Failed(), int64(0));
+		AS::CloseSender(Name);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FSpoutAsyncSendTickRepeat, "SpoutPlugin.AsyncSend.ANameSentSeveralTimesInATickPublishesTheLastFrame", SPOUT_ASYNC_SEND_FLAGS)
+bool FSpoutAsyncSendTickRepeat::RunTest(const FString&)
+{
+	namespace AS = SpoutAsyncSendTests;
+	if (!AS::RequireSharedSlot(*this)) return false;
+	const FName Other = AS::UniqueName(TEXT("RepeatOther")), Name = AS::UniqueName(TEXT("Repeat"));
+	TStrongObjectPtr<UTextureRenderTarget2D> Sources[4];
+	for (int32 I = 0; I < 4; ++I)
+	{
+		Sources[I].Reset(AS::MakeSource(64, 32));
+		AS::Upload(Sources[I].Get(), 20 + I);
+	}
+	AS::Send(Other, Sources[0].Get());
+	AS::Send(Name, Sources[0].Get());
+	AS::FTickedWorld World;
+	World.Tick([&]
+	{
+		for (int32 I = 1; I < 4; ++I)
+		{
+			AS::SendNoFlush(Name, Sources[I].Get());
+			// Time for a frame that is on its way to be published, as between separate sends.
+			FPlatformProcess::Sleep(0.05f);
+		}
+	});
+	TestTrue(TEXT("every frame is published"), AS::WaitUntil([&] { return AS::Stats(Name).Published() == 4; }, 0.5) > 0.0);
+	TestEqual(TEXT("no send found both slots taken"), AS::Refused(AS::Stats(Name), AS::ENotAccepted::NoSlot), int64(0));
+	AS::FReceiver R;
+	TestTrue(TEXT("the last image arrives exactly"), R.ReceiveExact(Name, Sources[3].Get()));
+	R.Close(Name);
+	AS::CloseSender(Name);
+	AS::CloseSender(Other);
 	return true;
 }
 

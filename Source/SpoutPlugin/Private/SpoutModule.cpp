@@ -172,7 +172,7 @@ void FSpoutModule::StartupModule()
 	{
 		StartSpoutSdkFrameSyncBackendPrewarm();
 	}
-	// The asynchronous sender's flush and frame-end hooks (the default render-target send). They do nothing
+	// The asynchronous sender's flush and world-tick hooks (the default render-target send). They do nothing
 	// while no asynchronous sender exists.
 	FSpoutAsyncSendStream::RegisterHooks();
 #endif

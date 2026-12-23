@@ -21,6 +21,7 @@
 #include "SpoutNativeWork.h"
 #include "SpoutStreamRegistry.h"
 #include "SpoutSharedSlot.h"
+#include "Engine/World.h"
 #include "HAL/Event.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformProcess.h"
@@ -74,6 +75,7 @@ struct FSpoutAsyncSendStream::FSet
 struct FSpoutAsyncSendStream::FWork
 {
 	FRingFrame Frame;
+	double DispatchedAt = 0.0; // when its fill was handed to the RHI thread
 	TSharedPtr<FSet, ESPMode::ThreadSafe> Set;
 	FSpoutStreamToken Token;
 };
@@ -88,6 +90,40 @@ namespace
 	TArray<TWeakPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>> GSendStreams;
 
 	FDelegateHandle GFlushEndHandle;
+	FDelegateHandle GFlushStartHandle;
+	FDelegateHandle GWorldPreActorTickHandle;
+	FDelegateHandle GWorldPostActorTickHandle;
+
+	/** Game thread: a world is ticking, and a send of this tick may have collected a fill not dispatched yet. */
+	bool GWorldTicking = false;
+	bool GFillsMayBeCollected = false;
+	/** Game thread: a flush has dispatched what was collected and waits. A send it lets in must not be collected. */
+	bool GFlushing = false;
+
+	/** A fill whose copy is recorded and whose signal is not. TRefCountPtr: ComPtr breaks UE containers on 5.3. */
+	struct FCollectedFill
+	{
+		TSharedPtr<FSpoutSenderEntry> Entry; // keeps Stream alive
+		FSpoutAsyncSendStream* Stream = nullptr;
+		uint64 Frame = 0;
+		TRefCountPtr<ID3D12Fence> Fence;
+		uint64 Value = 0;
+	};
+	/** Render thread. */
+	TArray<FCollectedFill> GCollectedFills;
+
+	/** Game thread: queues the dispatch of what this tick's sends collected. */
+	void QueueCollectedFillsDispatch()
+	{
+		if (GFillsMayBeCollected)
+		{
+			GFillsMayBeCollected = false;
+			ENQUEUE_RENDER_COMMAND(SpoutDispatchCollectedFills)([](FRHICommandListImmediate& RHICmdList)
+			{
+				FSpoutAsyncSendStream::DispatchCollectedFills(RHICmdList);
+			});
+		}
+	}
 
 #if SPOUT_WITH_TESTS
 	bool TakeHook(std::atomic<int32>& Counter)
@@ -608,11 +644,72 @@ TSharedPtr<FSpoutAsyncSendStream::FSet, ESPMode::ThreadSafe> FSpoutAsyncSendStre
 	return Set;
 }
 
-void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandListImmediate& RHICmdList, FRHITexture* Source, const SpoutRHIState::FCopyBracket& Bracket, const FIdentity& Identity,
+bool FSpoutAsyncSendStream::CollectFillsOfThisTick()
+{
+	check(IsInGameThread());
+	const bool bCollect = GWorldTicking && !GFlushing;
+	GFillsMayBeCollected |= bCollect;
+	return bCollect;
+}
+
+void FSpoutAsyncSendStream::DispatchCollectedFills(FRHICommandListImmediate& RHICmdList)
+{
+	check(IsInRenderingThread());
+	if (GCollectedFills.Num() == 0)
+	{
+		return;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendDispatch);
+	const TArray<FCollectedFill> Fills = MoveTemp(GCollectedFills);
+	GCollectedFills.Reset();
+	TArray<TPair<TRefCountPtr<ID3D12Fence>, uint64>, TInlineAllocator<8>> Signals;
+	for (const FCollectedFill& Fill : Fills)
+	{
+		Signals.Emplace(Fill.Fence, Fill.Value);
+	}
+	RHICmdList.EnqueueLambda([Signals = MoveTemp(Signals)](FRHICommandListImmediate& Cmd)
+	{
+		for (const TPair<TRefCountPtr<ID3D12Fence>, uint64>& Signal : Signals)
+		{
+			GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Signal.Key.GetReference(), Signal.Value);
+		}
+	});
+	// Handed to the RHI thread now, without waiting for it: the workers wait for the fences on the CPU, and dropping an
+	// entry below, or a close on this thread right after this command, must find the fills on their way to the GPU.
+	RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+#if SPOUT_WITH_TESTS
+	SpoutAsyncSendTestHooks::FillDispatches.fetch_add(1);
+	SpoutAsyncSendTestHooks::FillsDispatched.fetch_add(Fills.Num());
+#endif
+	for (const FCollectedFill& Fill : Fills)
+	{
+		Fill.Stream->FillDispatched(Fill.Frame);
+	}
+}
+
+void FSpoutAsyncSendStream::FillDispatched(uint64 Id)
+{
+	{
+		FSpoutScopeLock Lock(&StateMutex);
+		if (FFrameTrace* T = FindTraceLocked(Id))
+		{
+			T->DispatchedAt = FPlatformTime::Seconds();
+		}
+	}
+	WorkEvent->Trigger();
+}
+
+void FSpoutAsyncSendStream::Send(const TSharedPtr<FSpoutSenderEntry>& Holder, const FSpoutStreamToken& InToken, FRHICommandListImmediate& RHICmdList, FRHITexture* Source, const SpoutRHIState::FCopyBracket& Bracket, const FIdentity& Identity,
 	const FSpoutSendOrigin& Origin)
 {
 	check(IsInRenderingThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendAccept);
+	// A name sent again before the tick's end: its earlier frame goes now, so that it can be published and give its slot
+	// back, as separate sends do.
+	if (GCollectedFills.ContainsByPredicate([this](const FCollectedFill& Fill) { return Fill.Stream == this; }))
+	{
+		DispatchCollectedFills(RHICmdList);
+	}
 	FSpoutGpuRetirement::Get().Poll();
 	// The frame's acceptance time, for the bounds and the counters and for the outcome log's acceptQpc alike.
 	const double Now = FPlatformTime::Seconds();
@@ -693,7 +790,7 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 		}
 	}
 
-	// Unreal's copy of the source into the slot and the filled signal, on this thread's command list only.
+	// Unreal's copy of the source into the slot, on this thread's command list only.
 	FRHITexture* SlotTexture = Current->SlotTextures[Slot].GetReference();
 	// A source the render graph already holds in the copy state is left exactly as the graph tracks it.
 	if (Bracket.EntryBefore != Bracket.CopyAccess)
@@ -715,11 +812,6 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 	SPOUT_D3D_DIAG_TRANSITION("asyncsend.slot.to-srv", SlotTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask);
 	RHICmdList.Transition(FRHITransitionInfo(SlotTexture, ERHIAccess::CopyDest, ERHIAccess::SRVMask));
 	const uint64 FillValue = ++Current->FilledValue;
-	const ComPtr<ID3D12Fence> Filled = Current->FilledFence;
-	RHICmdList.EnqueueLambda([Filled, FillValue](FRHICommandListImmediate& Cmd)
-	{
-		GetID3D12DynamicRHI()->RHISignalManualFence(Cmd, Filled.Get(), FillValue);
-	});
 	{
 		FSpoutScopeLock Lock(&StateMutex);
 		Current->Outstanding.QueueSignalQueued(FillValue);
@@ -733,14 +825,18 @@ void FSpoutAsyncSendStream::Send(const FSpoutStreamToken& InToken, FRHICommandLi
 			T.RenderFrame = GFrameCounterRenderThread;
 			T.AcceptQpc = NowQpc;
 		}
+		FCollectedFill& Fill = GCollectedFills.AddDefaulted_GetRef();
+		Fill.Entry = Holder;
+		Fill.Stream = this;
+		Fill.Frame = Id;
+		Fill.Fence = Current->FilledFence.Get();
+		Fill.Value = FillValue;
 	}
-	// Hand the fill to the RHI thread now, without waiting for it: the worker waits for the fence on the CPU, and a
-	// close on this thread right after this command must find the fill on its way to the GPU.
+	// A single sender has no other native copy to follow: waiting for the end of the tick would only delay it.
+	if (!Origin.bCollectFill || GetLiveStreams() < 2)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendDispatch);
-		RHICmdList.ImmediateFlush(EImmediateFlushType::DispatchToRHIThread);
+		DispatchCollectedFills(RHICmdList);
 	}
-	WorkEvent->Trigger();
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -793,6 +889,15 @@ bool FSpoutAsyncSendStream::Step()
 		W.Frame = *Oldest;
 		W.Set = FindSetLocked(Oldest->SetGeneration);
 		W.Token = Token;
+		if (const FFrameTrace* T = FindTraceLocked(Oldest->Id))
+		{
+			if (T->DispatchedAt < 0.0)
+			{
+				// Its fill is still collected: the dispatch wakes this thread, and the fill's bound starts then.
+				return false;
+			}
+			W.DispatchedAt = T->DispatchedAt;
+		}
 	}
 	if (!ensureMsgf(W.Set.IsValid(), TEXT("Spout %s: a frame's slot set is missing"), *What))
 	{
@@ -817,7 +922,7 @@ void FSpoutAsyncSendStream::WaitForFill(const FWork& W)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Spout_AsyncSendFillWait);
 		const double Bound = double(FilledTimeoutMs) / 1000.0;
-		const double Elapsed = FPlatformTime::Seconds() - W.Frame.AcceptedAt;
+		const double Elapsed = FPlatformTime::Seconds() - W.DispatchedAt;
 		const uint32 LeftMs = Elapsed >= Bound ? 0u : static_cast<uint32>(Ms(Bound - Elapsed) + 0.999);
 		Wait = SpoutNativeWork::WaitForQueueFence(W.Set->FilledFence.Get(), W.Frame.FillValue, LeftMs, W.Set->Event);
 #if SPOUT_WITH_TESTS
@@ -1398,6 +1503,7 @@ void FSpoutAsyncSendStream::LogSummary() const
 
 void FSpoutAsyncSendStream::ResolveAllOwed()
 {
+	GFlushing = false;
 	TArray<TSharedPtr<FSpoutAsyncSendStream, ESPMode::ThreadSafe>> Live;
 	{
 		FSpoutScopeLock Lock(&GSendStreamsMutex);
@@ -1437,6 +1543,19 @@ void FSpoutAsyncSendStream::RegisterHooks()
 	if (!GFlushEndHandle.IsValid())
 	{
 		GFlushEndHandle = FCoreRenderDelegates::OnFlushRenderingCommandsEnd.AddStatic(&FSpoutAsyncSendStream::ResolveAllOwed);
+		// A flush during a world's tick waits for the frames sent so far, so their fills go first.
+		GFlushStartHandle = FCoreRenderDelegates::OnFlushRenderingCommandsStart.AddLambda([]()
+		{
+			GFlushing = true;
+			QueueCollectedFillsDispatch();
+		});
+		GWorldPreActorTickHandle = FWorldDelegates::OnWorldPreActorTick.AddLambda([](UWorld*, ELevelTick, float) { GWorldTicking = true; });
+		// Broadcast whenever the one above was, after every tick group.
+		GWorldPostActorTickHandle = FWorldDelegates::OnWorldPostActorTick.AddLambda([](UWorld*, ELevelTick, float)
+		{
+			GWorldTicking = false;
+			QueueCollectedFillsDispatch();
+		});
 	}
 	// A path set before the module registered the variable (an ini file, the command line) does not call its delegate.
 #if SPOUT_WITH_DEV_SETTINGS
@@ -1455,6 +1574,14 @@ void FSpoutAsyncSendStream::UnregisterHooks()
 	check(IsInGameThread());
 	FCoreRenderDelegates::OnFlushRenderingCommandsEnd.Remove(GFlushEndHandle);
 	GFlushEndHandle.Reset();
+	FCoreRenderDelegates::OnFlushRenderingCommandsStart.Remove(GFlushStartHandle);
+	GFlushStartHandle.Reset();
+	FWorldDelegates::OnWorldPreActorTick.Remove(GWorldPreActorTickHandle);
+	GWorldPreActorTickHandle.Reset();
+	FWorldDelegates::OnWorldPostActorTick.Remove(GWorldPostActorTickHandle);
+	GWorldPostActorTickHandle.Reset();
+	GWorldTicking = false;
+	GFlushing = false;
 	// Every stream stopped during the module's shutdown and queued its summary: write everything and stop the writer.
 	FSpoutSendOutcomeLog::Get().Shutdown();
 }
@@ -1489,6 +1616,8 @@ namespace SpoutAsyncSendTestHooks
 	std::atomic<int32> FailInstalls{0};
 	std::atomic<int32> FailCreations{0};
 	std::atomic<int32> AccessDeadlineMs{0};
+	std::atomic<int32> FillDispatches{0};
+	std::atomic<int32> FillsDispatched{0};
 	std::atomic<int32> FlushRequestsHolding{0};
 	std::atomic<int32> FlushRequestsTriggered{0};
 	std::atomic<int32> OutcomeLogEventsTaken{0};
