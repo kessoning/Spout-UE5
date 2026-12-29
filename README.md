@@ -121,8 +121,9 @@ Not covered by the automated release tests:
 
 - other GPU vendors and multi-GPU machines;
 - driver resets;
-- external applications such as TouchDesigner, Resolume or OBS;
-- installation into the engine's own plugin folder, which is how Fab installs plugins.
+- external applications such as TouchDesigner, Resolume or OBS.
+
+The Fab edition was also checked the way the launcher installs it, in the engine's own plugin folder: with a Blueprint-only project on UE 5.3 to 5.9 and a C++ project on UE 5.3 and 5.9, in packaged Development and Shipping games.
 
 Test the plugin with your own engine version, hardware and applications before relying on it for production or a live show. The details are in [Release readiness](Docs/RELEASE_READINESS.md) and [Limitations](Docs/LIMITATIONS.md).
 
