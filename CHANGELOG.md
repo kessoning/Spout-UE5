@@ -1,5 +1,27 @@
 # Changelog
 
+## 2.0.0 - 2026-12-29
+
+The stable release of 2.0. The plugin's code, shaders and content are those of 2.0.0-rc.2; only the version and the
+documentation changed. Everything new since 1.1.0 is described in the two release candidate entries below:
+2.0.0-rc.1 has the new features, the removals and Moving from 1.x, and 2.0.0-rc.2 the smoother sending with several
+senders. Supported engines: UE 5.3 to 5.9, Windows 64-bit, Direct3D 12.
+
+### Fixed since 1.1.0
+- **The UE 5.9 archive opens in the released UE 5.9 without a rebuild.** The UE 5.9 archives of 1.0.1 and 1.1.0 were
+  built before UE 5.9 was released, with an earlier build of it. Their module build ID (60351404) differs from the
+  released engine's (61469031), so the editor offered to rebuild the plugin. The archives of 2.0.0-rc.1 and later have
+  the released engine's build ID.
+
+### Checks
+On one desktop (NVIDIA GeForce RTX 4090, Windows 11), on UE 5.3 to 5.9:
+- Automation suite: 226 of 226 tests on every engine.
+- Release archives built and audited, and a test project built, played and packaged from each.
+- The Fab edition built with the compiler of Fab's build farm for each engine, installed into the engine's plugin folder
+  and used from there.
+- The performance comparisons, the long runs and the upgrade from 1.1.0 were not repeated; their results are in the
+  release candidate entries.
+
 ## 2.0.0-rc.2 - 2026-12-23
 
 Second release candidate for 2.0. It changes how several senders share the GPU with Unreal; everything else is

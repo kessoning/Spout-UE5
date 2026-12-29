@@ -128,7 +128,7 @@ window.RENDER_A = function () {
 
       <div class="tab-panel active" id="t0">
         ${C.steps([
-          { t: "Download the ZIP that matches your <b>exact</b> engine version.", note: "Free precompiled ZIPs, one per engine version, are on the project's GitHub Releases page. Fab: coming soon. Patreon is optional support, never required for a download." },
+          { t: "Download the ZIP that matches your <b>exact</b> engine version.", note: "Free precompiled ZIPs, one per engine version, are on the project's <a href='https://github.com/kessoning/Spout-UE5/releases/tag/v2.0.0'>GitHub Releases page</a>. The plugin is also free on <a href='https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56'>Fab</a>, which installs it into the engine. Patreon is optional support, never required for a download." },
           { t: "Extract the SpoutPlugin folder into your project's <code>Plugins/</code> folder, for example <code>MyProject/Plugins/SpoutPlugin/</code>." },
           { t: "Confirm <code>Spout.dll</code> is at <code>Plugins/SpoutPlugin/Binaries/Win64/Spout.dll</code>, beside <code>UnrealEditor-SpoutPlugin.dll</code>." },
           { t: "Set the project RHI to DirectX 12 (tab 03)." },

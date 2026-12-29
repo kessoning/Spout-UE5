@@ -1,7 +1,7 @@
 # Spout Texture Sharing for Unreal Engine 5
 
-![Fab: coming soon](https://img.shields.io/badge/Fab-coming%20soon-lightgrey)
-[![GitHub Releases: v1.1.0](https://img.shields.io/badge/GitHub%20Releases-v1.1.0-2ea44f)](https://github.com/kessoning/Spout-UE5/releases/latest)
+[![Fab: free](https://img.shields.io/badge/Fab-free-2ea44f)](https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56)
+[![GitHub Releases: v2.0.0](https://img.shields.io/badge/GitHub%20Releases-v2.0.0-2ea44f)](https://github.com/kessoning/Spout-UE5/releases/tag/v2.0.0)
 ![Unreal Engine 5.3 to 5.9](https://img.shields.io/badge/Unreal%20Engine-5.3%20to%205.9-313131)
 ![Windows 64-bit, DirectX 12](https://img.shields.io/badge/Windows%2064--bit-DirectX%2012-0078D6)
 ![License: MIT](https://img.shields.io/badge/License-MIT-green)
@@ -13,7 +13,7 @@ Hi, I'm Kesson, a new media artist and creative technologist. I built this plugi
 
 The plugin shares live GPU textures between Unreal Engine and other Windows applications through [Spout](https://spout.zeal.co/), with no disk or network transfer: send Unreal's game view or any render target out, and bring other applications' streams in.
 
-**Version 2.0.0-rc.2 (release candidate)** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
+**Version 2.0.0** · Unreal Engine 5.3 to 5.9 · Windows 64-bit · DirectX 12 · MIT License
 
 In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category Rendering).
 
@@ -36,6 +36,7 @@ In Unreal the plugin appears as **Spout Plugin** (module `SpoutPlugin`, category
 
 Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settings that only kept old behaviour available. Saved Blueprints and assets keep working, and every new option starts at a value that sends exactly what 1.1.0 sent, except one: a Spout Sender placed from now on starts with opaque alpha for viewport and camera sources. [Moving from 1.x](#moving-from-1x) below says what to check.
 
+- **Several senders run more smoothly:** the frames of two or more render-target or camera senders are handed to the GPU together instead of one by one. In a heavy test scene, ten 1024x1024 cameras went from about 50 to 60 frames per second on an RTX 4090.
 - **Frame data:** **Set Spout Frame Data** publishes a text with a sender's frames (a frame number, a cue, camera values as JSON) and **Get Spout Frame Data** reads it, from Unreal or from any application that uses the Spout SDK's memory buffer.
 - **Frame sync:** **Signal Frame Sync** in a sender's output options signals each published frame, and **Set Spout Receiver Wait For Sender Sync** makes a receiver take each frame as soon as it is signalled. Compatible with the Spout SDK's `SetFrameSync` and `WaitFrameSync`.
 - **Output options for senders:** the Spout Sender actor's new **Output** section, and the new **Spout Sender With Options** node, choose how frames are published: **Alpha** (Unchanged, Opaque, Invert, Premultiply, Auto), **Publish As** (Same As Source, 8-bit, 16-bit Float), **Color** (Auto, sRGB to match the viewport, Linear), **Output Size** (a percentage or a fixed size, with a filtered reduction), **Flip Vertically** and **Max Frame Rate**. With the defaults nothing extra runs; any other value adds one GPU pass per published frame.
@@ -46,6 +47,7 @@ Camera, alpha and colour, per-frame data and frame sync, and a cleanup of settin
 - **Alpha on receive:** the receive nodes and the Spout Receiver actor take **Alpha** (Use, Ignore, Invert).
 - **Media Framework:** a **Spout Media Source** asset plays a sender in a Media Player, so it shows on a Media Texture, and a **Spout Media Output** asset publishes a viewport or a render target through Media Capture (Create Media Capture, then Capture Active Scene Viewport or Capture Texture Render Target 2D). See [Media Framework](https://github.com/kessoning/Spout-UE5/blob/main/Docs/MEDIA_FRAMEWORK.md).
 - **Camera data:** **Publish Camera Data** on a camera sender sends, with every frame, the view it was rendered with (location, rotation, field of view, projection, frame number, time and timecode) as JSON. **Get Spout Camera Data** reads it in another Unreal game; other applications read the JSON from the sender's frame data.
+- **The UE 5.9 download matches the released engine.** The 1.0.1 and 1.1.0 ZIPs for UE 5.9 were built before UE 5.9 was released, with an earlier build of it, so the released editor offered to rebuild the plugin.
 - **Deprecated:** **Spout Info**, **Get Sender Info** and **Get Max Senders** still work but show a warning when a Blueprint that uses them is compiled. Use **List Spout Senders** and **Get Max Spout Senders** instead.
 - **Removed:** the D3D11-on-12 fallback path and its setting `r.Spout.SharedSlotInterop` (every stream uses the shared-slot path, the default since 1.0.0), the experimental new-frame wait of the synchronous receive (four console variables, off by default), and the settings that only kept old behaviour available. See [Moving from 1.x](#moving-from-1x).
 
@@ -113,7 +115,7 @@ The full list is in the [changelog](https://github.com/kessoning/Spout-UE5/blob/
 
 ## Status and testing
 
-2.0.0-rc.2 is the second release candidate: it is published for testing before 2.0 is declared stable. It makes projects with several senders run more smoothly and changes nothing else. It passed the full automated test suite on every supported engine version (UE 5.3 to 5.9), and a test project was built, played and packaged from each download, on a desktop with an NVIDIA GeForce RTX 4090. The first release candidate, 2.0.0-rc.1, was checked with the full automated test suite on every supported engine version (UE 5.3 to 5.9), on a laptop with an NVIDIA GeForce RTX 5080, and its release archives and Fab edition went through the release checks described in [Release readiness](Docs/RELEASE_READINESS.md), including a performance comparison with 1.1.0 and projects saved with 1.1.0 opened on 2.0.0-rc.1. 1.1.0 passed its release checks: the full automated test suite on every supported engine version (UE 5.3 to 5.9), the release archives built and audited, a test project built from each download, and projects saved with 1.0.x opened and run unchanged. Its downloads were rebuilt on 2026-11-30 with two small changes, for UE 5.6 to 5.9 (see the [changelog](https://github.com/kessoning/Spout-UE5/blob/main/CHANGELOG.md)); the full automated test suite passed with those changes on these four versions. 1.0.1 passed the full automated test suite on every supported engine version. 1.0.0 was tested on every supported engine version, with automated tests and packaged Development and Shipping test games. The two newest additions (the actors and Game Viewport Only) received focused checks. Testing used Spout's own demo applications and an independent native test sender on NVIDIA GPUs.
+2.0.0 is the stable release of 2.0, with the same plugin code as the second release candidate. It passed the full automated test suite on every supported engine version (UE 5.3 to 5.9), and a test project was built, played and packaged from each download, on a desktop with an NVIDIA GeForce RTX 4090. The longer checks ran on the first release candidate, on a laptop with an NVIDIA GeForce RTX 5080: a performance comparison with 1.1.0, two 30-minute runs, projects saved with 1.1.0 opened on 2.0, and Spout's own demo applications. Testing used NVIDIA GPUs only. [Release readiness](Docs/RELEASE_READINESS.md) lists the checks of this and of every earlier version.
 
 Not covered by the automated release tests:
 
@@ -130,11 +132,11 @@ The plugin is free.
 
 | Option | Best for | Where |
 |---|---|---|
-| **Fab** | Installing from the marketplace into your engine | Coming soon: the listing is awaiting Fab's review. Its link will be added here once it is live. |
-| **GitHub Releases** | Free precompiled ZIPs for UE 5.3 to 5.9, one per engine version | [Latest release](https://github.com/kessoning/Spout-UE5/releases/latest) |
+| **Fab** | Installing from the marketplace into your engine | [Spout Texture Sharing on Fab](https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56). Fab checks every update first, so it can be a version behind GitHub; the listing shows the engine versions it offers. |
+| **GitHub Releases** | Free precompiled ZIPs for UE 5.3 to 5.9, one per engine version | [2.0.0](https://github.com/kessoning/Spout-UE5/releases/tag/v2.0.0), or [all releases](https://github.com/kessoning/Spout-UE5/releases) |
 | **Source** | Custom builds and modifications | https://github.com/kessoning/Spout-UE5 |
 
-A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_2.0.0-rc.2_UE5.7_Win64.zip` for UE 5.7).
+A precompiled ZIP only works with the engine version it was built for. Download the one that matches your Unreal Engine version exactly (for example `SpoutPlugin_2.0.0_UE5.7_Win64.zip` for UE 5.7).
 
 ## Installation
 
@@ -154,7 +156,7 @@ A precompiled ZIP only works with the engine version it was built for. Download 
 
 ### Fab
 
-Once the Fab listing is live: install the plugin to your engine version from Fab, then enable **Spout Plugin** in Edit > Plugins and set the project to DirectX 12 as above. Fab builds the plugin from the same source.
+Install the plugin to your engine version from its [Fab listing](https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56), then enable **Spout Plugin** in Edit > Plugins and set the project to DirectX 12 as above. Fab builds the plugin from the same source.
 
 ### Build from source
 

@@ -33,8 +33,8 @@ Three tasks have different requirements:
 ## Option A - Precompiled binary release
 
 Free precompiled ZIPs, one per engine version (UE 5.3 to 5.9), are published on the project's GitHub Releases page
-(`https://github.com/kessoning/Spout-UE5/releases`). Once its Fab listing is live, Fab also offers the plugin and installs
-it into the engine.
+(`https://github.com/kessoning/Spout-UE5/releases`). The plugin is also free on
+[Fab](https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56), which installs it into the engine.
 
 1. Download the ZIP that matches your exact Unreal Engine version. A binary built for one
    engine version will not load in another.

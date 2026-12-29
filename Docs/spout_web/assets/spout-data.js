@@ -12,11 +12,11 @@
 window.SPOUT = {};
 
 SPOUT.facts = {
-  version: "2.0.0-rc.2",
+  version: "2.0.0",
   engine: "UE 5.3 - 5.9",
-  module: "SpoutPlugin, SpoutPluginShaders (Runtime) · SpoutPluginEditor (Editor)",
+  module: "SpoutPlugin, SpoutPluginShaders, SpoutMedia (Runtime) · SpoutPluginEditor (Editor)",
   platform: "Windows 64-bit, DirectX 12",
-  date: "2026-12-23"
+  date: "2026-12-29"
 };
 
 /* ---- Sidebar navigation groups ---- */

@@ -6,11 +6,15 @@ Hey! These are my casual, plain-English notes on what I've been changing in the 
 
 ## DECEMBER 2026 UPDATES
 
-I started on the next version, and it grew enough that it's now going to be 2.0 instead of 1.2. The
-final version isn't out yet, but you can already try the test builds, called release candidates, and there are two of
-them now. A lot of it is about how the picture looks once it leaves Unreal.
+Version 2.0 is out! It started as a small 1.2 and just kept growing. It's a free download on GitHub for Unreal 5.3 to 5.9,
+and the Fab version follows as soon as Fab has checked it. Before this I put out two test builds, called release
+candidates, and the final version is the second one with nothing changed under the hood. A lot of it is about how the
+picture looks once it leaves Unreal.
 
-The second one exists because someone tried the first with a lot of cameras at once and their game started to
+If you're on Unreal 5.9 and my older download kept asking you to rebuild the plugin: that was my mistake, not yours. I had
+made it before the final Unreal 5.9 came out, so the two didn't match. The 2.0 download is made for the real thing.
+
+The second test build exists because someone tried the first with a lot of cameras at once and their game started to
 stutter. That was a really useful report. It turned out every camera was tapping the graphics card on the shoulder
 separately, and with ten of them the game kept getting interrupted. Now they all go together, once per frame. In my
 test scene, ten cameras went from about 50 to a steady 60 frames per second. The pictures are the same and you don't
@@ -91,7 +95,7 @@ everything up to 2.0: the drag-and-drop actors, the camera sender, the new outpu
 the level, and an up-to-date troubleshooting list.
 
 I tested all of this on my laptop with Unreal 5.6 to 5.9 first, and now that I have 5.3, 5.4 and 5.5 installed again,
-on those too. Then, before calling it a release candidate, I ran my full set of release checks on every version from
+on those too. Then, before the first test build, I ran my full set of release checks on every version from
 5.3 to 5.9: building it, installing it the way Fab does, opening real test projects, packaging games and running
 them, and opening a project saved with 1.1.0 to make sure upgrading doesn't break anything. Those checks caught a
 couple of things I'd missed, and they're fixed now. So it works on every version from 5.3 to 5.9, same as before.

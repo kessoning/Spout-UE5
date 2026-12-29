@@ -6,12 +6,12 @@ that document as a chapter. The included documents are the same pages shipped an
 manual and the documentation cannot say different things.
 
 - Plugin: SpoutPlugin (Spout Plugin)
-- Version: 2.0.0-rc.2 (must match `SpoutPlugin.uplugin`; `Scripts/Validate-Documentation.ps1` fails the
+- Version: 2.0.0 (must match `SpoutPlugin.uplugin`; `Scripts/Validate-Documentation.ps1` fails the
   release when it does not)
 - Engine target: Unreal Engine 5.3 - 5.9 (Win64)
 - Modules: SpoutPlugin (Runtime), SpoutPluginShaders (Runtime), SpoutMedia (Runtime), SpoutPluginEditor (Editor)
 - Platform: Windows 64-bit, DirectX 12 RHI
-- Documentation date: 2026-12-23
+- Documentation date: 2026-12-29
 
 ---
 
@@ -69,8 +69,8 @@ It applies no gamma or colour change when sending, unless an output option asks 
 ## Requirements
 
 - Windows 64-bit.
-- Unreal Engine 5.3 to 5.9. Each prebuilt archive matches exactly one engine version. Once the Fab listing is live,
-  Fab lists the plugin for the engine versions it offers.
+- Unreal Engine 5.3 to 5.9. Each prebuilt archive matches exactly one engine version. The
+  [Fab listing](https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56) shows the engine versions it offers.
 - The DirectX 12 RHI. The plugin does not initialize on any other RHI; it logs
   `SpoutPlugin requires DX12 RHI; interop disabled for this session.` and stops.
 - Both applications sharing a stream on the same GPU. Spout's shared textures do not span GPUs.

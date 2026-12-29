@@ -1,8 +1,33 @@
 # Release readiness
 
-This page ships inside the 2.0.0-rc.2 release archives. It describes what qualification of a release
+This page ships inside the 2.0.0 release archives. It describes what qualification of a release
 consists of and what it does not cover. Do not treat historical releases or successful compilation
 as approval of changed source.
+
+## Release 2.0.0
+
+2.0.0 is the stable release of 2.0. Its plugin code, shaders and content are those of 2.0.0-rc.2; the version and the
+documentation changed. It was checked as follows, on one desktop (NVIDIA GeForce RTX 4090, Windows 11), on every
+declared engine (UE 5.3 through 5.9):
+
+- The complete automation suite, built with the test marker: 226 tests, all passed on every engine.
+- The release archives, built for every engine and audited; the shipped binaries loaded in an editor; and a test project
+  built, played and packaged (Development and Shipping) from each archive, with both packaged games run.
+- The Fab edition of every engine:
+  - built with BuildPlugin and the compiler that Epic publishes for that engine's build farm (MSVC 14.34 for UE 5.3, 14.38
+    for UE 5.4 to 5.6, 14.44 for UE 5.7 and 5.8). None is published for UE 5.9, which was built with MSVC 14.44;
+  - every source file compiled against the Windows SDK headers that match those engines, and on UE 5.8 and 5.9 also with
+    MSVC 14.50;
+  - the build output installed into the engine's own plugin folder, as the launcher does, and used from a Blueprint-only
+    project (UE 5.3 through 5.9) and a C++ project (UE 5.3 and 5.9): editor, Play, and packaged Development and Shipping
+    games. On UE 5.3 and 5.4 a script cannot start Play in a Blueprint-only project, so Play was checked there only in
+    the C++ project on UE 5.3;
+  - every asset loaded and every Blueprint compiled.
+
+Not repeated for 2.0.0, so the results below stand for the code it did not change: the comparisons with 1.1.0 and
+2.0.0-rc.1, the long runs, projects saved with 1.1.0, editor-time sending and the Spout demo applications. Not
+covered: other GPU vendors and multi-GPU machines, TouchDesigner, Resolume and other applications, driver resets, and
+Fab's own build and scan.
 
 ## Release 2.0.0-rc.2
 

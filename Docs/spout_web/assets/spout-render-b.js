@@ -202,7 +202,7 @@ window.RENDER_B = function () {
       "<strong>Keep Source/.</strong> Unreal Build Tool reads the module's .Build.cs on every compile and package, even with the prebuilt binaries; a source-less copy fails with \"Could not find definition for module 'SpoutPlugin'\". <code>Intermediate/Build</code> is kept as BuildPlugin produces it.",
       "<strong>Packaging a game</strong> is supported with Visual Studio 2022 (C++ workload, MSVC toolchain, a supported Windows SDK). In a Blueprint-only project with the plugin in its Plugins/ folder, add a C++ class (Tools &gt; New C++ Class) before packaging (verified workaround). The packaged game must run on DirectX 12.",
       "Releases are built per engine version with <code>RunUAT BuildPlugin ... -TargetPlatforms=Win64 -Rocket</code>; the repository's <code>build.ps1</code> does this for UE 5.3 through 5.9. A binary built for one engine version will not load in another.",
-      "Distribution: free precompiled ZIPs on GitHub Releases, one per engine version; Fab (coming soon); the source on GitHub. Patreon is optional support, never required for a download."
+      "Distribution: free precompiled ZIPs on GitHub Releases, one per engine version; <a href='https://www.fab.com/listings/ff45ced8-4700-4b23-8683-6bf187c05a56'>Fab</a>; the source on GitHub. Patreon is optional support, never required for a download."
     ])}</div>
     <h3 class="block-title reveal">Clean rebuild after an engine upgrade</h3>
     <div class="reveal"><p>Delete these four folders, regenerate project files and rebuild from scratch:</p>
